@@ -54,8 +54,10 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
   Uploaded photos become private (migrations 80 and 81): shown only through signed links, to signed-in people who can
   see what shows them. As of 2026-12-14: **79, 80 and 81 applied on staging and checked there** (scripts, the website
   in Chrome, the app on the Simulator); **79 and 80 live on production since 16:20 and 16:26 UTC**; PR #146 merged
-  2026-12-14 16:41 UTC and deployed (both sites send signed-out visitors to Log in; the bucket is still public). Next,
-  each on the owner's approval: an EAS update for the testers' builds, then 81 once the update has reached people. Left open: a link that cold-starts a store build (Expo Go cannot show it; check on a phone); one item about 81 is kept out of this public repository until it is resolved (the owner has it);
+  2026-12-14 16:41 UTC and deployed (both sites send signed-out visitors to Log in; the bucket is still public). The
+  app's EAS update went to the `preview` channel at about 16:55 UTC (both testers' builds). Next, on the owner's
+  approval: 81 once the update has reached people (a few days: a phone takes an update on one launch and runs it on
+  the next). Left open: a link that cold-starts a store build (Expo Go cannot show it; check on a phone); one item about 81 is kept out of this public repository until it is resolved (the owner has it);
   videos keep public Mux playback
   (signed playback is the owner's call); the Help & Support page needs a real contact address.
 - **UniBuzz Master Admin Portal** (the owner's approval of 2026-11-25): CampConnect Admin (`apps/admin`) grows into the

@@ -431,3 +431,8 @@ its file in `branches/`.
   to run the route and image guards. Expo counts `apps/mobile/package.json` scripts in the fingerprint, so no update
   would have reached an installed build. `mobile-typecheck-script` put the line back and runs both guards from the
   root's `typecheck` and `check`; both fingerprints then matched.
+- **2026-12-14 16:51 UTC:** PR #147 (`mobile-typecheck-script`) merged, deploying both sites unchanged (both
+  production builds of `ef30d22` succeeded). Then, with the owner's approval, an EAS update from `ef30d22` to the
+  `preview` channel (iOS group `51dbb202`, runtime `13d1b42f…`, build `02f69997`; Android group `1743b68f`, runtime
+  `cfe89d97…`, build `0f72ddb9`): the signed-in guard, links returning after login and signed photo links reach the
+  testers' builds. The bundles name production's project, not staging's. 81 waits for the update to reach people.
