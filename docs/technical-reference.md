@@ -112,8 +112,8 @@ database, and a student reads only their own rows.
 deterministic: a picked interest (+3), the categories the person keeps saving and opening (up to +2.5), a followed
 organization (+4), how soon it is (+3 tonight, half of that in a week), how many others saved or opened it, a picture, a
 verified organization; a cancellation counts against. Among the first five rows one organization does not take a third
-row in a row while something else scores within a point. The pills always apply on top. Signed out, time and popularity
-alone.
+row in a row while something else scores within a point. The pills always apply on top. (Signed out, before
+migration 79, time and popularity alone; since 79 nobody signed out reaches Events.)
 
 **Staff.** `/admin/events` in the Trust & Safety console: the counts, the feeds (status of the last sync, its error, Sync
 now, add, edit, delete), the organizations (verify, unverify, hide, restore, with a note) and the events (hide, cancel,
@@ -122,7 +122,7 @@ written in the same transaction by the `events_console_*` functions, which answe
 two-factor sign-in like the rest of the console.
 
 **Multi-campus.** Every event, feed and organization belongs to a university; every university has a time zone; the
-Events shows the signed-in student's campus (everything, signed out). A new campus is a seed row with its zone.
+Events shows the signed-in student's campus. A new campus is a seed row with its zone.
 
 ## Business portal
 

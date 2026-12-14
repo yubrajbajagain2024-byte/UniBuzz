@@ -6,6 +6,7 @@ import { requestPasswordResetAction, signInAction, signInWithGoogleAction, signU
 import { Button } from "@/components/ui/button";
 import { Field, FormMessage } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 
 function GoogleButton({ next }: { next: string }) {
   return (
@@ -53,7 +54,7 @@ export function LoginForm({ next, initialError, domains = [] }: { next: string; 
           />
         </Field>
         <Field label="Password" htmlFor="password" error={state?.fieldErrors?.password}>
-          <Input id="password" name="password" type="password" autoComplete="current-password" required />
+          <PasswordInput id="password" name="password" autoComplete="current-password" required />
         </Field>
         <p className="-mt-2 text-right text-sm">
           <Link href="/forgot-password" className="text-gray-600 hover:underline">
@@ -105,7 +106,7 @@ export function SignupForm({ next, domains = [] }: { next: string; domains?: str
           <Input id="email" name="email" type="email" autoComplete="email" required defaultValue={state?.values?.email} placeholder={domains[0] ? `you@${domains[0]}` : undefined} />
         </Field>
         <Field label="Password" htmlFor="password" error={state?.fieldErrors?.password} hint="At least 8 characters.">
-          <Input id="password" name="password" type="password" autoComplete="new-password" required minLength={8} />
+          <PasswordInput id="password" name="password" autoComplete="new-password" required minLength={8} />
         </Field>
         <Button type="submit" size="lg" loading={pending}>
           Create account

@@ -2,29 +2,10 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { getBusinessHost, getSupabaseEnv } from "@/lib/env";
 import { PORTAL_PREFIX } from "@/lib/business/paths";
-
-/** Routes that require a signed-in user. */
-const PROTECTED_PREFIXES = [
-  "/messages",
-  "/notifications",
-  "/settings",
-  "/saved",
-  "/profile/me",
-  "/apartments/new",
-  "/roommates/new",
-  "/marketplace/new",
-  "/posts/new",
-  "/reels/new",
-  "/buzz/new",
-];
+import { isSignedOutPath } from "@apartment-book/shared";
 
 /** The business portal's pages anyone may open; everything else in it needs a signed-in business account. */
 const PORTAL_PUBLIC = ["/login", "/signup", "/join"];
-
-function isProtectedPath(pathname: string): boolean {
-  if (pathname.endsWith("/edit")) return true;
-  return PROTECTED_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`));
-}
 
 /**
  * Is this request for the business portal's own host (NEXT_PUBLIC_BUSINESS_SITE_URL's)? There the portal answers at the
@@ -108,11 +89,15 @@ export async function proxy(request: NextRequest) {
     return response;
   }
 
-  if (!user && isProtectedPath(pathname)) {
+  // UniBuzz is for signed-in students only (migration 79; docs/decisions.md): a signed-out visitor sees the login page
+  // for every page but the few in SIGNED_OUT_PAGES (sign-in, recovery, the legal pages, Support), and comes back to
+  // the page they asked for after logging in. Someone whose session expired or who logged out lands here the same way.
+  // The (app) layout checks again on the server, and the database refuses the signed-out role whatever a page asks.
+  if (!user && !isSignedOutPath(pathname)) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/login";
     loginUrl.search = "";
-    loginUrl.searchParams.set("next", `${pathname}${search}`);
+    if (pathname !== "/" || search) loginUrl.searchParams.set("next", `${pathname}${search}`);
     return withCookies(NextResponse.redirect(loginUrl), response);
   }
 

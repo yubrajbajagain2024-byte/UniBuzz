@@ -84,3 +84,24 @@ test("newPasswordSchema: at least 8 characters, typed twice the same; resetReque
   assert.equal(S.createSignUpSchema(["txstate.edu"]).safeParse({ fullName: "Ann Author", email: "ann@txstate.edu ", password: "longenough1" }).success, true);
   assert.equal(S.resetRequestSchema.safeParse({ email: "not an email" }).success, false);
 });
+
+// UniBuzz is for signed-in students only (migration 79): which website addresses a signed-out visitor may open.
+test("isSignedOutPath: sign-in, recovery, legal and support pages are open", () => {
+  for (const p of ["/login", "/signup", "/forgot-password", "/reset-password", "/privacy", "/terms", "/guidelines", "/support", "/support/"]) {
+    assert.equal(A.isSignedOutPath(p), true, p);
+  }
+  assert.equal(A.SUPPORT_PATH, "/support");
+  assert.ok(A.SIGNED_OUT_PAGES.includes(A.RESET_PASSWORD_PATH));
+});
+
+test("isSignedOutPath: auth links, the API and files for other sites answer by their own rules", () => {
+  for (const p of ["/auth/callback", "/api/buzz", "/api/video/webhooks/mux", "/api/events/sync", "/.well-known/apple-app-site-association", "/sitemap.xml", "/robots.txt", "/manifest.webmanifest"]) {
+    assert.equal(A.isSignedOutPath(p), true, p);
+  }
+});
+
+test("isSignedOutPath: everything else needs a signed-in account", () => {
+  for (const p of ["/", "/?tab=buzz", "/posts/123", "/profile/abc", "/profile/me", "/events", "/events/1", "/organizations/2", "/apartments", "/marketplace", "/roommates", "/reels", "/buzz/9", "/search", "/deals", "/businesses/4", "/messages", "/settings", "/saved", "/notifications", "/admin", "/two-factor", "/design/posts", "/loginx", "/signup-now", "/privacy-x", "/apix", "/authx", "/supportive"]) {
+    assert.equal(A.isSignedOutPath(p.split("?")[0]), false, p);
+  }
+});

@@ -1,7 +1,13 @@
 // Migration 15 (comment threads with votes) against PGlite: replies, votes, score sync, notifications, deletion, blocking.
 import { boot, read, expectOk, expectError, done } from "./harness.mjs";
 const { db, mk, as, asAnon } = await boot();
-await expectOk("the comment-threads migration re-runs cleanly", async () => { await db.exec(read("migrations/20260924000000_comment_threads.sql")); });
+await expectOk("the comment-threads migration re-runs cleanly", async () => {
+  await db.exec(read("migrations/20260924000000_comment_threads.sql"));
+  // Its grants still name anon: migration 79 (signed in only) closes the API to signed-out callers again, as live.
+  await db.exec(read("migrations/20261213000000_signed_in_only.sql"));
+});
+// True when a signed-out caller is refused (migration 79, signed in only); anything else is a real failure.
+const refused = async (fn) => { try { await asAnon(fn); return false; } catch (e) { if (/permission denied/.test(e.message)) return true; throw e; } };
 const A = await mk("a@txstate.edu", "Alice"), B = await mk("b@txstate.edu", "Bob"), C = await mk("c@txstate.edu", "Carol");
 const one = async (p) => (await p).rows[0];
 const post = (await as(A, () => one(db.query("insert into public.feed_posts (author_id, body) values ($1,'Thread test') returning id", [A])))).id;
@@ -25,11 +31,12 @@ await expectOk("votes: up / down / clear through post_comment_vote(); the score 
   v = await vote(C, top, 0); if (Number(v.score) !== 1 || Number(v.my_vote) !== 0) throw new Error("clear: " + JSON.stringify(v));
   const stored = await one(db.query("select score from public.post_comments where id=$1", [top])); if (stored.score !== 1) throw new Error("stored score " + stored.score);
   const mine = (await as(A, () => db.query("select comment_id, value from public.post_comment_votes where user_id=$1", [A]))).rows; if (mine.length !== 1 || mine[0].value !== 1) throw new Error("my votes " + JSON.stringify(mine));
-  if ((await asAnon(() => db.query("select 1 from public.post_comment_votes"))).rows.length !== 1) throw new Error("votes should be readable like likes");
+  if ((await as(B, () => db.query("select 1 from public.post_comment_votes"))).rows.length !== 1) throw new Error("votes should be readable like likes");
+  if (!(await refused(() => db.query("select 1 from public.post_comment_votes")))) throw new Error("signed out read the votes");
 });
 await expectError("votes: the table cannot be written directly", () => as(B, () => db.query("insert into public.post_comment_votes (comment_id, user_id, value) values ($1,$2,1)", [top, B])), "row-level security");
 await expectError("votes: a value other than -1, 0, 1 is refused", () => vote(B, top, 5), "Invalid vote");
-await expectError("votes: signed out there is no voting", () => asAnon(() => db.query("select * from public.post_comment_vote($1,1)", [top])), "Not authenticated");
+await expectError("votes: signed out there is no voting", () => asAnon(() => db.query("select * from public.post_comment_vote($1,1)", [top])), "permission denied");
 await expectOk("notifications: the comment's author hears about the reply; the post owner is not told twice when they are the same person", async () => {
   const n = (await as(B, () => db.query("select title, data->>'parent_id' as parent from public.notifications where user_id=$1 and type='comment' order by created_at", [B]))).rows;
   if (n.length !== 1 || !n[0].title.includes("replied to your comment") || n[0].parent !== top) throw new Error(JSON.stringify(n));

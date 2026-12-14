@@ -16,7 +16,8 @@ const label = process.argv[2] ?? "";
 const state = JSON.parse(fs.readFileSync(new URL("../../../supabase/tests/staging/.rehearsal.json", import.meta.url), "utf8"));
 const A = state.accounts, I = state.ids;
 const ROLES = [
-  { who: "signed out", login: null, pages: ["/", "/login", "/signup", "/business/login", "/privacy", "/guidelines", `/businesses/${I.business}`, "/events"] },
+  // Signed out, only these open (migration 79); e2e/signed-in-only.mjs checks that every other page sends them to /login.
+  { who: "signed out", login: null, pages: ["/login", "/signup", "/forgot-password", "/business/login", "/privacy", "/terms", "/guidelines", "/support"] },
   { who: "student", login: ["/login", A.ben], pages: ["/", "/?tab=buzz", "/?tab=reels", "/?tab=posts", "/apartments", `/apartments/${I.apartment}`, `/businesses/${I.business}`, "/deals", "/messages", `/messages/${I.inquiry}`, `/messages/${I.direct}`, "/notifications", "/profile/me", `/profile/${A.cam.id}`, "/saved", "/search?q=river", `/buzz/${I.thread}`, "/settings/profile", "/events", "/events?view=all&when=week", "/events/saved"] },
   { who: "business owner", login: ["/business/login", A.owner], pages: ["/business", "/business/deals", "/business/deals/new", `/business/deals/${I.deal}/edit`, "/business/listings", `/business/listings/${I.apartment}/edit`, "/business/ads", "/business/ads/new", "/business/inbox", `/business/inbox/${I.inquiry}`, "/business/team", "/business/analytics", "/business/profile", "/business/notifications", "/business/billing", "/business/settings", "/business/settings/verification", "/business/settings/account", "/business/preview"] },
   { who: "business staffer", login: ["/business/login", A.staff], pages: ["/business", "/business/inbox", `/business/inbox/${I.inquiry}`, "/business/deals", "/business/settings", "/business/settings/account", "/business/preview"] },

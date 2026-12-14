@@ -7,7 +7,7 @@ import { updatePasswordAction } from "@/lib/actions/auth";
 import { createClient } from "@/lib/supabase/client";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Field, FormMessage } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 
 /** The page's address, read once on the client (the server has no fragment to read). */
 const noop = () => () => {};
@@ -89,10 +89,10 @@ export function ResetPasswordForm({ hasSession, initialError }: { hasSession: bo
     <form action={action} className="flex flex-col gap-4">
       <FormMessage error={state?.error} />
       <Field label="New password" htmlFor="password" error={state?.fieldErrors?.password} hint={`${PASSWORD_MIN} to ${PASSWORD_MAX} characters.`}>
-        <Input id="password" name="password" type="password" autoComplete="new-password" required minLength={PASSWORD_MIN} maxLength={PASSWORD_MAX} autoFocus />
+        <PasswordInput id="password" name="password" autoComplete="new-password" required minLength={PASSWORD_MIN} maxLength={PASSWORD_MAX} autoFocus />
       </Field>
       <Field label="Type it again" htmlFor="confirm" error={state?.fieldErrors?.confirm}>
-        <Input id="confirm" name="confirm" type="password" autoComplete="new-password" required minLength={PASSWORD_MIN} maxLength={PASSWORD_MAX} />
+        <PasswordInput id="confirm" name="confirm" autoComplete="new-password" required minLength={PASSWORD_MIN} maxLength={PASSWORD_MAX} />
       </Field>
       <Button type="submit" size="lg" loading={pending}>
         Save new password

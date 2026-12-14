@@ -6,7 +6,8 @@
 // accounts that accepted the guidelines, read through the v2 functions, and signed-out visitors
 // cannot read Buzz at all. Migration 15 itself no longer re-runs over Buzz v2 (migration 42
 // dropped v1 helpers it touched) and production will never re-run it; its re-run is checked on
-// the step-admin branch's own tree. Usage: node supabase/tests/moderation-support.test.mjs
+// the step-admin branch's own tree. Since migration 79 (signed in only) a signed-out caller is refused everywhere, so
+// "gone for visitors" is now "refused for visitors". Usage: node supabase/tests/moderation-support.test.mjs
 import { boot, expectOk, done } from "./harness.mjs";
 import { BUZZ_GUIDELINES_VERSION } from "../../packages/shared/src/buzz/constants.ts";
 const { db, mk, as, asAnon, asService } = await boot({ live: true });
@@ -104,7 +105,9 @@ await expectOk("internal helpers and worker functions are not executable through
   }
   await fails(() => asAnon(() => db.query("select * from public.my_restriction()")), /permission denied/);
   await fails(() => asAnon(() => db.query("select * from public.admin_user_search('sam')")), /permission denied/);
-  if ((await asAnon(() => one(db.query("select public.is_suspended($1) s, public.content_visible($1, null) v", [S1])))).s !== false) throw new Error("anon cannot evaluate is_suspended");
+  // The read policies call these helpers as the student reading; signed out there is nothing left to read (79).
+  if ((await as(S2, () => one(db.query("select public.is_suspended($1) s, public.content_visible($1, null) v", [S1])))).s !== false) throw new Error("a student cannot evaluate is_suspended");
+  await fails(() => asAnon(() => db.query("select public.is_suspended($1)", [S1])), /permission denied/);
   if ((await as(S1, () => one(db.query("select public.content_visible($1, now()) v", [S1])))).v !== true) throw new Error("authors must see their own hidden rows");
   if ((await as(S2, () => one(db.query("select public.content_visible($1, now()) v", [S1])))).v !== false) throw new Error("others see hidden rows");
 });
@@ -192,13 +195,13 @@ await expectOk("suspended: can still read feeds, but EVERY write path stops at o
 await expectOk("suspended: existing listings, posts and comments vanish for others (selects, apartments_within, reels_feed) but stay visible to them", async () => {
   for (const [t, id] of [["apartments", apt], ["items", item], ["roommate_posts", roommate], ["feed_posts", reel], ["feed_posts", post], ["post_comments", commentByS1]]) {
     if ((await as(S2, () => rows(db.query(`select 1 from public.${t} where id=$1`, [id])))).length !== 0) throw new Error(`${t} visible to another student`);
-    if ((await asAnon(() => rows(db.query(`select 1 from public.${t} where id=$1`, [id])))).length !== 0) throw new Error(`${t} visible to visitors`);
+    await fails(() => asAnon(() => db.query(`select 1 from public.${t} where id=$1`, [id])), /permission denied/);
     if ((await as(S1, () => rows(db.query(`select 1 from public.${t} where id=$1`, [id])))).length !== 1) throw new Error(`${t} hidden from its owner`);
   }
   if ((await as(S2, () => rows(db.query("select 1 from public.apartments_within($1, 5000) where id=$2", [TXST, apt])))).length !== 0) throw new Error("apartments_within");
   if ((await as(S1, () => rows(db.query("select 1 from public.apartments_within($1, 5000) where id=$2", [TXST, apt])))).length !== 1) throw new Error("apartments_within for the owner");
   if ((await as(S2, () => rows(db.query("select 1 from public.reels_feed() where source_id in ($1,$2)", [reel, apt])))).length !== 0) throw new Error("reels_feed");
-  if ((await asAnon(() => rows(db.query("select 1 from public.reels_feed() where source_id in ($1,$2)", [reel, apt])))).length !== 0) throw new Error("reels_feed for visitors");
+  await fails(() => asAnon(() => db.query("select 1 from public.reels_feed()")), /permission denied/);
   const e = await as(S2, () => one(db.query("select * from public.post_engagement('post', $1)", [s2Post]))); if (Number(e.comments) !== 0) throw new Error("engagement counts a suspended person's comment");
 });
 await expectOk("suspended: chat history stays; REGRESSION anonymity: Buzz threads and replies do NOT change for anyone", async () => {
@@ -313,7 +316,7 @@ for (const [type, id, table, owner, other] of TARGETS) {
   await expectOk(`hide/restore ${type}: gone for others, owner still sees it with the reason, back after restore`, async () => {
     await mod("select public.admin_content_hide($1,$2,$3)", [type, id, `Hidden ${type}`]);
     if ((await as(other, () => rows(db.query(`select 1 from public.${table} where id=$1`, [id])))).length !== 0) throw new Error("another user still sees it");
-    if (type !== "message" && (await asAnon(() => rows(db.query(`select 1 from public.${table} where id=$1`, [id])))).length !== 0) throw new Error("visitors still see it");
+    if (type !== "message") await fails(() => asAnon(() => db.query(`select 1 from public.${table} where id=$1`, [id])), /permission denied/);
     const mine = await as(owner, () => one(db.query(`select hidden_at, hidden_reason from public.${table} where id=$1`, [id])));
     if (!mine || !mine.hidden_at || mine.hidden_reason !== `Hidden ${type}`) throw new Error("owner: " + JSON.stringify(mine));
     // The owner cannot un-hide it (one PATCH with their own token): the moderation columns only move through the staff functions.

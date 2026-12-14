@@ -5,6 +5,12 @@ migration's production status is in [docs/migrations.md](../docs/migrations.md).
 
 ## Access rules
 
+- **Signed in only (migration 79).** The API's signed-out role, `anon`, has nothing in `public` except reading
+  `universities` and calling `allowed_email_domains()`, `university_for_email(text)` and `business_invite_lookup(text)`
+  (sign-up and the business join page). Grant new tables, views, columns and functions to `authenticated`, never
+  `anon`; a new function is executable by `PUBLIC` until you `revoke all on function … from public, anon` (Postgres's
+  default, which a schema default cannot change without breaking extensions). `tests/signed-in-only.test.mjs` fails on
+  anything `anon` can reach beyond that list. A replayed older migration in a test re-grants `anon`: run 79 after it.
 - Closed to the API entirely, read only through `security definer` functions: `user_activity`, the
   `buzz_*` tables, `snaps`, `staff*`, `account_restrictions`, `media_jobs`, `event_feeds` (staff
   read and write them through `events_console_*`; the website's sync uses the service role),
@@ -20,7 +26,7 @@ migration's production status is in [docs/migrations.md](../docs/migrations.md).
   `buzz_v2_*` functions deciding what leaves the database.
 - **Since migration 22, `profiles` and `notifications` are granted column by column.** A migration
   that adds a column to either must also
-  `grant select (that_column) on public.<table> to anon, authenticated`, or the API cannot read it
+  `grant select (that_column) on public.<table> to authenticated` (not `anon`, since 79), or the API cannot read it
   and `select *` on that table fails. Never grant SELECT on the whole table.
 - Helpers the API must not call: `revoke all on function … from public, anon, authenticated`. `staff_*` functions are
   always internal (`tests/permissions-audit.test.mjs` checks it); the portal's API ones are `admin_*` or `console_*`.
@@ -94,7 +100,9 @@ Supabase's `auth` and `storage` schemas.
   an owner opening and closing a throwaway domain, the rules refusing the rest (`--restore`);
   `staff-standing.mjs`, migration 78 the same way (needs 72): a staff admin under an account-wide
   Trust & Safety suspension refused everywhere, a Buzz-only ban and a mute ignored, powers back on lifting (`--restore`);
-  `admin-e2e-accounts.mjs`, the staging staff
+  `signed-in-only.mjs`, migration 79 the same way: Auth's settings read first, then the REST API and GraphQL
+  refused signed out, sign-up's calls answered, a student's reads and writes, an unconfirmed account refused
+  (`--restore`); `admin-e2e-accounts.mjs`, the staging staff
   admin, staff moderator and student for CampConnect Admin's browser check (`create`, `env`, `qr`, `delete`);
   `admin-authority.mjs`, migration 67 applied, checked through Auth and the REST API, rolled back and applied again
   (`--restore` leaves it rolled back); `event-engagement.mjs`, events' likes, comments and who is going (migration 69,

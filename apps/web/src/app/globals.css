@@ -43,6 +43,11 @@ body {
     outline: 2px solid var(--color-brand-500);
     outline-offset: 2px;
   }
+  /* Password fields have their own eye button (components/ui/password-input.tsx): Edge's built-in one would be a second. */
+  input::-ms-reveal,
+  input::-ms-clear {
+    display: none;
+  }
 }
 
 /*

@@ -6,6 +6,7 @@ import { businessJoinAction, businessSignInAction, businessSignUpAction } from "
 import { Button } from "@/components/ui/button";
 import { Field, FormMessage } from "@/components/ui/field";
 import { Input, Select } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { UniversitySelect } from "@/components/common/university-select";
 import { PortalLink } from "./portal-base";
 
@@ -20,7 +21,7 @@ export function BusinessLoginForm({ next, initialError }: { next: string; initia
           <Input id="email" name="email" type="email" autoComplete="email" required defaultValue={state?.values?.email} placeholder="you@yourbusiness.com" />
         </Field>
         <Field label="Password" htmlFor="password" error={state?.fieldErrors?.password}>
-          <Input id="password" name="password" type="password" autoComplete="current-password" required />
+          <PasswordInput id="password" name="password" autoComplete="current-password" required />
         </Field>
         <Button type="submit" size="lg" loading={pending}>
           Log in
@@ -96,7 +97,7 @@ export function BusinessSignupForm({ universities }: { universities: University[
           <Input id="email" name="email" type="email" autoComplete="email" required defaultValue={v?.email} placeholder="you@yourbusiness.com" />
         </Field>
         <Field label="Password" htmlFor="password" required error={err?.password} hint="At least 8 characters.">
-          <Input id="password" name="password" type="password" autoComplete="new-password" required minLength={8} />
+          <PasswordInput id="password" name="password" autoComplete="new-password" required minLength={8} />
         </Field>
       </fieldset>
       <Button type="submit" size="lg" loading={pending}>
@@ -138,7 +139,7 @@ export function BusinessJoinForm({ token, email, businessName }: { token: string
         <Input id="fullName" name="fullName" autoComplete="name" required maxLength={80} defaultValue={state?.values?.fullName} />
       </Field>
       <Field label="Password" htmlFor="password" required error={state?.fieldErrors?.password} hint="At least 8 characters.">
-        <Input id="password" name="password" type="password" autoComplete="new-password" required minLength={8} />
+        <PasswordInput id="password" name="password" autoComplete="new-password" required minLength={8} />
       </Field>
       <Button type="submit" size="lg" loading={pending}>
         Join {businessName}

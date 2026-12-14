@@ -46,6 +46,14 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
 
 ## Open work, in priority order
 
+- **Signed in only** (the owner's request of 2026-12-13; branch `signed-in-only`, details in
+  [branches/signed-in-only.md](branches/signed-in-only.md)): signed out, the website and the app show only Log in,
+  Sign up and the public pages (Privacy, Terms, Guidelines, a new Help & Support); a returning session opens Home;
+  logging out or an ended session goes back to Log in; migration 79 makes the database refuse the rest; an eye button
+  on every password field. As of 2026-12-14: written and checked offline, **not yet run on staging, not on
+  production**. Still to do: staging (the script, the website in a browser, the app), then with the owner's approval
+  a backup, 79 on production, the PR merged, and an EAS update for the installed apps. Left open: a deep link opened
+  signed out does not return to its screen after logging in; the Help & Support page needs a real contact address.
 - **UniBuzz Master Admin Portal** (the owner's approval of 2026-11-25): CampConnect Admin (`apps/admin`) grows into the
   one staff portal, in phases, each its own branch and PR, each migration rehearsed offline and on staging and applied
   to production only with the owner's approval and a backup; the decisions are in [decisions.md](decisions.md).
@@ -402,7 +410,7 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
 | `db:setup` token mode resets the production auth Site URL to localhost by default | [supabase/CLAUDE.md](../supabase/CLAUDE.md) |
 | Supabase CLI history empty on production; `supabase db push` would re-run everything | `supabase/applied-outside-repo/README.md` |
 | Calls are paused and hidden for the launch (operating costs, 2026-11-02); switching them on also needs an Apple Developer Program membership (USD 99/yr), and the native ring (CallKit/PushKit, Android full-screen intent) is not built. Since migration 66 went live (2026-11-05) the database refuses new calls too; switching calls on takes its rollback as well as a build with `EXPO_PUBLIC_CALLS_ENABLED=1` | README §"Calls"; "Calls hidden for the launch" above |
-| `is_suspended(uuid)` callable while signed out (low severity) | applied-outside-repo README §"Security review" |
+| `is_suspended(uuid)` callable while signed out (low severity); migration 79 (signed in only, not on production) closes it with everything else signed out | applied-outside-repo README §"Security review" |
 | Buzz's `admin.spam` rule pack flags ordinary phrases (staff can turn it off under Rules) | README §"Buzz (anonymous)" |
 | A Buzz photo can be dated by Storage's `Last-Modified` despite the publication delay | same |
 | Supabase CDN may serve a just-deleted Snap to the same viewer for ~1 minute | README §"Snaps" |

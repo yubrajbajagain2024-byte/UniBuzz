@@ -1,5 +1,6 @@
 // "Test before launch": the user's seven checks, each proven in PGlite on production's order (CampConnect Admin's
-// migrations from supabase/applied-outside-repo/, Buzz v2 on top). Usage: node supabase/tests/launch-checklist.test.mjs
+// migrations from supabase/applied-outside-repo/, Buzz v2 on top). Since migration 79 (signed in only) visitors who are
+// not signed in are refused outright. Usage: node supabase/tests/launch-checklist.test.mjs
 import { boot, read, expectOk, done } from "./harness.mjs";
 import { BUZZ_GUIDELINES_VERSION } from "../../packages/shared/src/buzz/constants.ts";
 const { db, mk, as, asAnon, asService } = await boot({ live: true });
@@ -106,7 +107,8 @@ await expectOk("3. Suspensions work on web and mobile, including existing sessio
   // Sam can still read, and sees their own listing with the reason it is gone for others; Tina does not see it at all.
   if ((await as(S, () => rows(db.query("select id from public.apartments where id=$1", [apt])))).length !== 1) throw new Error("owner lost sight of own listing");
   if ((await as(T, () => rows(db.query("select id from public.apartments where id=$1", [apt])))).length !== 0) throw new Error("suspended user's listing still public");
-  if ((await asAnon(() => rows(db.query("select id from public.feed_posts where id=$1", [reel])))).length !== 0) throw new Error("suspended user's reel still public");
+  if ((await as(T, () => rows(db.query("select id from public.feed_posts where id=$1", [reel])))).length !== 0) throw new Error("suspended user's reel still public");
+  await fails(() => asAnon(() => db.query("select id from public.feed_posts where id=$1", [reel])), /permission denied/);
   // Buzz is anonymous: the suspension changes nothing there (otherwise it would point at the author).
   if ((await buzzRoot(T, buzz)).status !== "active" || !(await buzzFeedIds(T)).includes(buzz)) throw new Error("Buzz thread changed with the suspension");
   // Lifting it brings everything back, on the same session.
@@ -121,7 +123,11 @@ await expectOk("4. Removed content cannot be fetched through another route", asy
   await as(MOD, () => db.query("select public.admin_content_hide('apartment',$1,'Scam listing reported twice')", [apt]), MFA);
   await as(MOD, () => db.query("select public.admin_content_hide('post',$1,'Not a campus tour')", [reel]), MFA);
   await as(MOD, () => db.query("select public.admin_content_hide('buzz',$1,'Doxxing')", [buzz]), MFA);
-  for (const who of [(fn) => as(T, fn), (fn) => asAnon(fn), (fn) => as(MOD, fn, MFA)]) { // other users, visitors, and staff reading as ordinary users
+  // Visitors who are not signed in reach none of these routes at all (migration 79).
+  for (const q of ["select id from public.apartments", "select id from public.feed_posts", "select source_id from public.reels_feed()", `select id from public.apartments_within('${TX}', 5000)`]) {
+    await fails(() => asAnon(() => db.query(q)), /permission denied/);
+  }
+  for (const who of [(fn) => as(T, fn), (fn) => as(MOD, fn, MFA)]) { // other users, and staff reading as ordinary users
     if ((await who(() => rows(db.query("select id from public.apartments where id=$1", [apt])))).length) throw new Error("detail page: hidden listing readable by id");
     if ((await who(() => rows(db.query("select id from public.apartments where title ilike '%river%'")))).length) throw new Error("search: hidden listing found by text");
     if ((await who(() => rows(db.query("select id from public.apartments where owner_id=$1", [S])))).length) throw new Error("profile: hidden listing listed under its owner");
@@ -149,7 +155,7 @@ await expectOk("5. Restoring content works", async () => {
   await as(MOD, () => db.query("select public.admin_content_restore('post',$1)", [reel]), MFA);
   await as(MOD, () => db.query("select public.admin_content_restore('buzz',$1)", [buzz]), MFA);
   if ((await as(T, () => rows(db.query("select id, hidden_at from public.apartments where id=$1", [apt])))).length !== 1) throw new Error("listing not back for others");
-  if (!(await asAnon(() => rows(db.query("select source_id from public.reels_feed()")))).some((r) => r.source_id === reel)) throw new Error("reel not back in the feed");
+  if (!(await as(T, () => rows(db.query("select source_id from public.reels_feed()")))).some((r) => r.source_id === reel)) throw new Error("reel not back in the feed");
   if ((await buzzRoot(T, buzz)).status !== "active" || !(await buzzFeedIds(T)).includes(buzz)) throw new Error("Buzz thread not back");
   const pending = await rows(db.query("select kind, ref from public.media_jobs where done_at is null order by id"));
   if (pending.some((j) => j.kind === "quarantine" || j.kind === "mux_disable")) throw new Error("hide jobs still pending after restore: " + JSON.stringify(pending));

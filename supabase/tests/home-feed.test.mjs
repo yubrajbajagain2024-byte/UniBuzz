@@ -8,6 +8,10 @@ await expectOk("the Home-feed migrations re-run cleanly, in order", async () => 
 await db.exec(read("migrations/20261103000100_buzz_v2.sql"));
 // Migration 22 replaced migration 11's touch_presence (activity times are private now): put it back on top.
 await db.exec(read("migrations/20261011000000_activity_status.sql"));
+// The replays' grants still name anon: migration 79 (signed in only) closes the API to signed-out callers again.
+await db.exec(read("migrations/20261213000000_signed_in_only.sql"));
+// True when a signed-out caller is refused (migration 79, signed in only); anything else is a real failure.
+const refused = async (fn) => { try { await asAnon(fn); return false; } catch (e) { if (/permission denied/.test(e.message)) return true; throw e; } };
 // Publication jitter off for most checks (it has its own test below).
 await db.exec("update public.buzz_secrets set thread_jitter_seconds = 0, reply_jitter_seconds = 0");
 const A = await mk("a@txstate.edu", "Alice"), B = await mk("b@txstate.edu", "Bob"), C = await mk("c@txstate.edu", "Carol");
@@ -34,8 +38,9 @@ const fails = async (fn) => { try { await fn(); return false; } catch { return t
 
 // ---- posts and reels -------------------------------------------------------------
 const post = (await as(A, () => one(db.query("insert into public.feed_posts (author_id, body) values ($1,'First week on campus!') returning id", [A])))).id;
-await expectOk("posts: everyone reads them; likes, comments, saves and views work with target 'post'; author is notified with a /posts link", async () => {
-  if ((await asAnon(() => db.query("select 1 from public.feed_posts"))).rows.length !== 1) throw new Error("anon cannot read");
+await expectOk("posts: every student reads them, signed out nobody does; likes, comments, saves and views work with target 'post'; author is notified with a /posts link", async () => {
+  if ((await as(C, () => db.query("select 1 from public.feed_posts"))).rows.length !== 1) throw new Error("a student cannot read");
+  if (!(await refused(() => db.query("select 1 from public.feed_posts")))) throw new Error("signed out read the posts");
   await as(B, () => db.query("insert into public.post_likes (target_type, target_id, user_id) values ('post',$1,$2)", [post, B]));
   await as(B, () => db.query("insert into public.post_comments (target_type, target_id, user_id, body) values ('post',$1,$2,'welcome!')", [post, B]));
   await as(B, () => db.query("insert into public.saved_listings (target_type, target_id, user_id) values ('post',$1,$2)", [post, B]));
@@ -66,7 +71,8 @@ await expectOk("reels_feed mixes posted reels with listing video tours, newest f
   const r = await as(A, () => db.query("select source_type, author_name, title, caption, video->>'playback_id' as pb, likes, liked_by_me from public.reels_feed()"));
   if (r.rows.length !== 2 || r.rows[0].source_type !== "post" || r.rows[1].source_type !== "apartment") throw new Error(JSON.stringify(r.rows));
   if (r.rows[0].author_name !== "Bob" || Number(r.rows[0].likes) !== 1 || r.rows[0].liked_by_me !== true || r.rows[0].pb !== "pb1abcdef" || r.rows[1].title !== "Tour flat") throw new Error(JSON.stringify(r.rows));
-  if ((await asAnon(() => db.query("select 1 from public.reels_feed()"))).rows.length !== 2) throw new Error("anon cannot read reels");
+  if ((await as(C, () => db.query("select 1 from public.reels_feed()"))).rows.length !== 2) throw new Error("a student cannot read reels");
+  if (!(await refused(() => db.query("select 1 from public.reels_feed()")))) throw new Error("signed out read reels");
 });
 await expectOk("posts: blocking hides posts and reels, and blocked people cannot like or comment (so cannot notify)", async () => {
   await as(A, () => db.query("insert into public.blocks (blocker_id, blocked_id) values ($1,$2)", [A, C]));

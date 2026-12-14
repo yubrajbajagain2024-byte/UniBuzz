@@ -1,6 +1,8 @@
 // Migration 38 (Reels like counts) against PGlite, twice: on this repo's migrations alone, where it must change
 // nothing, and on the schema the live project has (this repo's migrations with the two in supabase/applied-outside-repo
 // after 36, as they ran live), where it must put every like back in reels_feed()'s count and change nothing else.
+// The live-schema half stops before migration 79 (signed in only), so its signed-out reads are those of that time; the
+// repo half has 79, where a signed-out caller is refused and a student who did not like the reel reads the count.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,8 +28,10 @@ const fnState = (db) => db.query("select md5(prosrc) as body, prosecdef as defin
     const A = await mk("ann@txstate.edu", "Ann"), B = await mk("ben@txstate.edu", "Ben"), C = await mk("cat@txstate.edu", "Cat");
     const reel = (await as(A, () => db.query(`insert into public.feed_posts (author_id, kind, body, videos) values ($1, 'reel', 'Tour', ${VIDEO}) returning id`, [A]))).rows[0].id;
     for (const u of [B, C]) await as(u, () => db.query("insert into public.post_likes (target_type, target_id, user_id) values ('post', $1, $2)", [reel, u]));
-    const likes = Number((await asAnon(() => db.query("select likes from public.reels_feed() where source_id = $1", [reel]))).rows[0].likes);
-    if (likes !== 2) throw new Error(`signed out: ${likes}`);
+    const likes = Number((await as(A, () => db.query("select likes from public.reels_feed() where source_id = $1", [reel]))).rows[0].likes);
+    if (likes !== 2) throw new Error(`the author: ${likes}`);
+    try { await asAnon(() => db.query("select likes from public.reels_feed()")); throw new Error("signed out was answered"); }
+    catch (e) { if (!/permission denied/.test(e.message)) throw e; }
   });
 }
 

@@ -2,15 +2,18 @@
 // students cannot; everyone reads them on an approved business's profile, and no one on a pending one's but its team;
 // the database keeps the shape the portal's form sends (a listed time zone, every weekday, HH:MM times, real and unique
 // special dates, closed or with hours) and refuses anything else; the audit log records the change; the migration
-// re-runs, and its rollback removes the column and the check.
+// re-runs, and its rollback removes the column and the check. Since migration 79 (signed in only) a signed-out caller
+// reads no business at all; 57's grant still names anon, so each re-run here is followed by 79, as live.
 import { isDeepStrictEqual } from "node:util";
 import { boot, read, expectOk, expectError, done } from "./harness.mjs";
 
 const MIGRATION = "migrations/20261110000000_business_hours.sql";
 const ROLLBACK = "rollbacks/20261110000000_business_hours.down.sql";
+const SIGNED_IN_ONLY = "migrations/20261213000000_signed_in_only.sql";
 
 const { db, mk, as, asAnon } = await boot();
 const one = async (p) => (await p).rows[0];
+const refused = async (fn) => { try { await asAnon(fn); return false; } catch (e) { if (/permission denied/.test(e.message)) return true; throw e; } };
 const signUp = async (email, meta) => (await db.query("insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id", [email, JSON.stringify(meta)])).rows[0].id;
 const confirm = (id) => db.query("update auth.users set email_confirmed_at = now() where id = $1", [id]);
 const review = (admin, business, decision) => as(admin, () => db.query("select public.admin_review_business($1, $2, null)", [business, decision]));
@@ -51,7 +54,7 @@ const changesNothing = async (fn) => {
   if (r.rows.length) throw new Error("it changed the hours");
 };
 
-await expectOk("the migration re-runs cleanly", () => db.exec(read(MIGRATION)));
+await expectOk("the migration re-runs cleanly", async () => { await db.exec(read(MIGRATION)); await db.exec(read(SIGNED_IN_ONLY)); });
 
 // --- Who sets them -------------------------------------------------------------------------------------------------
 await expectOk("the owner sets the hours while the business waits for review; they read back as sent", async () => {
@@ -71,19 +74,19 @@ await expectOk("the audit log records the change, by field", async () => {
 });
 
 // --- Who reads them ------------------------------------------------------------------------------------------------
-await expectOk("before approval, students and visitors see no hours (no profile at all); the team does", async () => {
+await expectOk("before approval, students see no hours (no profile at all), signed out nobody does; the team does", async () => {
   const s = await as(student, () => db.query("select hours from public.businesses where id = $1", [business]));
-  const a = await asAnon(() => db.query("select hours from public.businesses where id = $1", [business]));
-  if (s.rows.length || a.rows.length) throw new Error("a pending business's hours are public");
+  if (s.rows.length) throw new Error("a pending business's hours are public");
+  if (!(await refused(() => db.query("select hours from public.businesses where id = $1", [business])))) throw new Error("signed out was answered");
   const e = await as(editor, () => one(db.query("select hours from public.businesses where id = $1", [business])));
   if (!e?.hours) throw new Error("the editor cannot read them");
 });
 await review(admin, business, "approved");
-await expectOk("once approved, students and signed-out visitors read the hours with the public profile", async () => {
+await expectOk("once approved, students read the hours with the public profile; signed out is still refused", async () => {
   const cols = "id, name, category, description, website, phone, address, city, logo_url, university_ids, status, verified_partner, created_at, hours";
   const s = await as(student, () => one(db.query(`select ${cols} from public.businesses where id = $1`, [business])));
-  const a = await asAnon(() => one(db.query(`select ${cols} from public.businesses where id = $1`, [business])));
-  if (s?.hours?.timezone !== "America/Chicago" || a?.hours?.week?.sat?.[0]?.close !== "24:00") throw new Error(JSON.stringify({ s, a }));
+  if (s?.hours?.timezone !== "America/Chicago" || s?.hours?.week?.sat?.[0]?.close !== "24:00") throw new Error(JSON.stringify(s));
+  if (!(await refused(() => db.query("select hours from public.businesses where id = $1", [business])))) throw new Error("signed out read the hours");
 });
 await expectOk("the private columns stay private: a student still cannot read the contact email", async () => {
   try {
@@ -143,6 +146,7 @@ await expectOk("the rollback removes the column, the check and its functions; th
   const r = await as(owner, () => one(db.query("select public.my_business() as m")));
   if ("hours" in r.m.business) throw new Error("my_business() still has hours");
   await db.exec(read(MIGRATION));
+  await db.exec(read(SIGNED_IN_ONLY));
   await mustChange(() => setHours(owner, HOURS));
 });
 

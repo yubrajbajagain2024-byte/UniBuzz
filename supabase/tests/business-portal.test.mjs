@@ -4,7 +4,8 @@
 // promotion running; listings, deals, inquiries and the no-cold-messages rules; business sessions kept off the student
 // side; and the portal's numbers. The same rules on a real Supabase project: supabase/tests/staging/business-portal.mjs.
 // Since migrations 49 and 50 (UniBuzz Business v2) these rules run on every migration, so they also check that v2 kept
-// them; v2's own rules are in business-teams.test.mjs and business-ads.test.mjs.
+// them; v2's own rules are in business-teams.test.mjs and business-ads.test.mjs. Since migration 79 (signed in only)
+// a signed-out caller reads none of it; only the join page's invite lookup still answers signed out.
 import { boot, read, expectOk, expectError, done } from "./harness.mjs";
 const MIGRATION = "migrations/20261101000000_business_portal.sql";
 // Re-run on a database that stops at this migration: re-running it over later ones would bring back the functions they
@@ -19,6 +20,8 @@ await expectOk("the migration re-runs cleanly, with the confirmation trigger aut
 const { db, mk, as, asAnon } = await boot();
 const one = async (p) => (await p).rows[0];
 const rows = async (p) => (await p).rows;
+/** True when a signed-out caller is refused (migration 79); anything but a permission error is a real failure. */
+const refused = async (fn) => { try { await asAnon(fn); return false; } catch (e) { if (/permission denied/.test(e.message)) return true; throw e; } };
 const signUp = async (email, meta) => (await db.query("insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id", [email, JSON.stringify(meta)])).rows[0].id;
 const confirm = (id) => db.query("update auth.users set email_confirmed_at = now() where id = $1", [id]);
 const roleOf = (id) => one(db.query("select role, university_id from public.profiles where id = $1", [id]));
@@ -74,9 +77,10 @@ const listing = (biz, by = owner) => as(by, () => db.query("insert into public.a
 await expectError("a pending business cannot post a listing", () => listing(business), "row-level security");
 await expectError("a business account cannot post a listing as a plain student either", () => listing(null), "row-level security");
 await expectOk("a pending business is invisible to students; its own team sees it", async () => {
-  const anon = await asAnon(() => rows(db.query("select id from public.businesses where id = $1", [business])));
+  const student = await as(ben, () => rows(db.query("select id from public.businesses where id = $1", [business])));
   const mine = await as(owner, () => rows(db.query("select id, status from public.businesses where id = $1", [business])));
-  if (anon.length !== 0 || mine.length !== 1) throw new Error(`${anon.length} / ${mine.length}`);
+  if (student.length !== 0 || mine.length !== 1) throw new Error(`${student.length} / ${mine.length}`);
+  if (!(await refused(() => db.query("select id from public.businesses where id = $1", [business])))) throw new Error("signed out was answered");
 });
 await expectOk("a pending business drafts a deal, which no student sees", async () => {
   await as(owner, () => db.query("insert into public.deals (business_id, created_by, title, university_ids) values ($1, $2, 'Opening week', array[$3::uuid])", [business, owner, txstate]));
@@ -106,7 +110,7 @@ await expectOk("the owner edits the profile but cannot touch the standing, the m
   if (b.description !== "Student housing two blocks from campus." || b.status !== "approved" || !b.verified_partner || b.verification_note.includes("self") || b.owner_id !== owner) throw new Error(JSON.stringify(b));
 });
 await expectOk("students read the mark, never the contact address, the review or the verification evidence", async () => {
-  const pub = await asAnon(() => one(db.query("select name, verified_partner from public.businesses where id = $1", [business])));
+  const pub = await as(ben, () => one(db.query("select name, verified_partner from public.businesses where id = $1", [business])));
   if (!pub.verified_partner) throw new Error("no mark");
   for (const col of ["contact_email", "review_note", "verification_note", "verified_by", "reviewed_by"]) {
     try {
@@ -127,10 +131,11 @@ await expectOk("the team reads every column through my_business()", async () => 
 let apt, studentApt, promo;
 // The label itself, whoever may see the row (a suspended business's listing is hidden from everyone but admins).
 const sponsored = async (id) => (await one(db.query("select public.listing_sponsored(a) as s from public.apartments a where a.id = $1", [id]))).s;
-await expectOk("the approved business posts a listing; a signed-out visitor sees it with the business, not sponsored", async () => {
+await expectOk("the approved business posts a listing; a student sees it with the business, not sponsored; signed out nobody does", async () => {
   apt = (await one(listing(business))).id;
-  const seen = await asAnon(() => one(db.query("select b.name, b.verified_partner from public.apartments a join public.businesses b on b.id = a.business_id where a.id = $1", [apt])));
+  const seen = await as(cat, () => one(db.query("select b.name, b.verified_partner from public.apartments a join public.businesses b on b.id = a.business_id where a.id = $1", [apt])));
   if (seen.name !== "River Rock Apartments" || !seen.verified_partner || (await sponsored(apt)) !== false) throw new Error(JSON.stringify(seen));
+  if (!(await refused(() => db.query("select id from public.apartments where id = $1", [apt])))) throw new Error("signed out read the listing");
 });
 await expectOk("a student's own listing still works (no business)", async () => {
   studentApt = (await as(ben, () => one(db.query("insert into public.apartments (owner_id, title, description, price_per_month, address) values ($1, 'Room in a house', 'Quiet street, bus stop outside.', 600, '2 Oak St') returning id", [ben])))).id;
@@ -286,14 +291,15 @@ await expectOk("students still post, follow and save as before", async () => {
 
 // --- Deals --------------------------------------------------------------------------------------------------------
 let deal;
-const dealSponsored = async (id) => (await asAnon(() => one(db.query("select public.deal_sponsored(d) as s from public.deals d where d.id = $1", [id])))).s;
+const dealSponsored = async (id) => (await as(ben, () => one(db.query("select public.deal_sponsored(d) as s from public.deals d where d.id = $1", [id])))).s;
 await expectOk("the team posts a deal for Texas State; students there see it, nobody sees it paused", async () => {
   deal = (await as(staff, () => one(db.query("insert into public.deals (business_id, created_by, title, discount_label, university_ids) values ($1, $2, 'First month free', '1 month free', array[$3::uuid]) returning id", [business, staff, txstate])))).id;
-  const here = await asAnon(() => rows(db.query("select 1 from public.deals where id = $1 and (university_ids = '{}' or university_ids @> array[$2::uuid])", [deal, txstate])));
-  const there = await asAnon(() => rows(db.query("select 1 from public.deals where id = $1 and (university_ids = '{}' or university_ids @> array[$2::uuid])", [deal, utsa])));
+  const here = await as(ben, () => rows(db.query("select 1 from public.deals where id = $1 and (university_ids = '{}' or university_ids @> array[$2::uuid])", [deal, txstate])));
+  const there = await as(ben, () => rows(db.query("select 1 from public.deals where id = $1 and (university_ids = '{}' or university_ids @> array[$2::uuid])", [deal, utsa])));
+  if (!(await refused(() => db.query("select 1 from public.deals where id = $1", [deal])))) throw new Error("signed out read the deal");
   if (here.length !== 1 || there.length !== 0) throw new Error(`${here.length} / ${there.length}`);
   await as(owner, () => db.query("update public.deals set status = 'paused' where id = $1", [deal]));
-  if ((await asAnon(() => rows(db.query("select 1 from public.deals where id = $1", [deal])))).length) throw new Error("paused deal shown");
+  if ((await as(ben, () => rows(db.query("select 1 from public.deals where id = $1", [deal])))).length) throw new Error("paused deal shown");
   await as(owner, () => db.query("update public.deals set status = 'active' where id = $1", [deal]));
 });
 await expectOk("a deal is Sponsored only while a paid promotion runs", async () => {
@@ -311,7 +317,8 @@ await expectOk("a student opens a chat from a deal too", async () => {
 await expectOk("views count once per viewer; the team's own do not; the numbers carry the promotion's end", async () => {
   await as(ben, () => db.query("select public.record_view('apartment', $1, null)", [apt]));
   await as(ben, () => db.query("select public.record_view('apartment', $1, null)", [apt]));
-  await asAnon(() => db.query("select public.record_view('deal', $1, 'visitor-1')", [deal]));
+  await as(cat, () => db.query("select public.record_view('deal', $1, null)", [deal]));
+  if (!(await refused(() => db.query("select public.record_view('deal', $1, 'visitor-1')", [deal])))) throw new Error("a signed-out view was counted");
   await as(staff, () => db.query("select public.record_view('apartment', $1, null)", [apt]));
   await as(ben, () => db.query("select public.record_contact('apartment', $1)", [apt]));
   const l = await as(owner, () => one(db.query("select * from public.business_listing_stats($1) where listing_id = $2", [business, apt])));
@@ -333,7 +340,7 @@ await expectOk("suspending the business: listings archived and hidden, deals pau
   const a = await one(db.query("select status from public.apartments where id = $1", [apt]));
   const d = await one(db.query("select status from public.deals where id = $1", [deal]));
   const b = await one(db.query("select status, verified_partner, verification_note from public.businesses where id = $1", [business]));
-  const seen = await asAnon(() => rows(db.query("select id from public.apartments where business_id = $1", [business])));
+  const seen = await as(ben, () => rows(db.query("select id from public.apartments where business_id = $1", [business])));
   if (a.status !== "archived" || d.status !== "paused" || b.status !== "suspended" || b.verified_partner || b.verification_note || seen.length || (await sponsored(apt))) throw new Error(JSON.stringify({ a, d, b, seen }));
 });
 for (const [label, who] of [["the owner", () => owner], ["the staff", () => staff]]) {

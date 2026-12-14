@@ -24,6 +24,12 @@ src/lib/          app-only helpers: calls.ts, home-scope.ts, stories-store.ts, e
 e2e/              Maestro flows (flows/*.yaml, run.sh), seed and lifecycle scripts
 ```
 
+- **Signed in only.** `src/app/_layout.tsx` puts every screen in one of two `Stack.Protected` groups: signed out,
+  only `(auth)/login`, `signup` and `forgot-password`; signed in, everything else (`reset-password` opens either way).
+  Expo Router adds a screen file nobody declared without a guard, so declare each new screen in the signed-in group:
+  `scripts/check-route-guard.mjs` (part of `npm run typecheck`) fails otherwise. Logging in or out needs no
+  navigation of its own; the groups switch by themselves.
+
 ## Commands (from `apps/mobile/`)
 
 ```bash

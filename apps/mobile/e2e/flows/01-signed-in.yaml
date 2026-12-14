@@ -11,24 +11,15 @@ env:
   EMAIL: ${EMAIL}
   PASSWORD: ${PASSWORD}
 ---
+# Signed out the app opens on Log in (migration 79): log in there (skipped when a session is already stored, which opens
+# Home). Signed in, the Profile tab is your own profile, with "Edit profile" under the numbers.
 - extendedWaitUntil:
-    visible: "Create, .*"
+    visible: "Welcome back|Create, .*"
     timeout: 120000
-- swipe:
-    start: "88%,10%"
-    end: "12%,62%"
-    duration: 800
-# Log in through the Profile tab in the bottom bar (skipped when a session is already stored). Signed in, the tab is your own
-# profile, with "Edit profile" under the numbers.
-- tapOn: "Profile.*"
-- extendedWaitUntil:
-    visible: "Join UniBuzz|Edit profile"
-    timeout: 30000
 - runFlow:
     when:
-      visible: "Join UniBuzz"
+      visible: "Welcome back"
     commands:
-      - tapOn: "Log in"
       - tapOn: "you@txstate.edu"
       - inputText: ${EMAIL}
       - tapOn: "••••••••"
@@ -36,6 +27,19 @@ env:
       - tapOn:
           text: "Log in"
           index: 1
+- extendedWaitUntil:
+    visible: "Create, .*|Not Now"
+    timeout: 60000
+- runFlow:
+    when:
+      visible: "Not Now"
+    commands:
+      - tapOn: "Not Now"
+- swipe:
+    start: "88%,10%"
+    end: "12%,62%"
+    duration: 800
+- tapOn: "Profile.*"
 # SAFETY: never act as a real person who happens to be signed in on this simulator. Signed in, the Profile tab is your
 # profile ("Edit profile"): your name at the top ("…, account options") opens the account sheet, titled with the signed-in email.
 - extendedWaitUntil:

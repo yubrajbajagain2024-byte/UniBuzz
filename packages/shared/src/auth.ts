@@ -18,6 +18,33 @@ export function resetPasswordUrl(siteUrl: string): string {
   return `${siteUrl.replace(/\/$/, "")}${RESET_PASSWORD_PATH}`;
 }
 
+/** The website's help page: how to join, sign in and get help. Open to everyone, like the legal pages. */
+export const SUPPORT_PATH = "/support";
+
+/**
+ * UniBuzz is for signed-in students only (migration 79; docs/decisions.md): these are the only website pages anyone may
+ * open signed out. Every other page sends a signed-out visitor to /login (apps/web/src/proxy.ts), and the app shows
+ * only its own sign-in screens until someone signs in. The business portal decides for itself (its login, sign-up and
+ * invitation pages).
+ */
+export const SIGNED_OUT_PAGES = ["/login", "/signup", "/forgot-password", RESET_PASSWORD_PATH, "/privacy", "/terms", "/guidelines", SUPPORT_PATH] as const;
+
+/**
+ * Addresses that are not pages and answer signed out by their own rules: Supabase's links back (/auth/callback), the
+ * API (each route checks the caller itself: a session, Mux's signature or the cron secret), and files other sites and
+ * phones read (app links in /.well-known, the sitemap, robots.txt, the web manifest).
+ */
+const SIGNED_OUT_PREFIXES = ["/auth/", "/api/", "/.well-known/"];
+const SIGNED_OUT_FILES = ["/sitemap.xml", "/robots.txt", "/manifest.webmanifest"];
+
+/** May a signed-out visitor open this path on the website (outside the business portal)? */
+export function isSignedOutPath(pathname: string): boolean {
+  const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  if (SIGNED_OUT_PREFIXES.some((p) => path.startsWith(p) || `${path}/` === p)) return true;
+  if (SIGNED_OUT_FILES.includes(path)) return true;
+  return (SIGNED_OUT_PAGES as readonly string[]).some((p) => path === p || path.startsWith(`${p}/`));
+}
+
 /** A new password: at least 8 characters (the sign-up rule), at most 72 (bcrypt's limit). */
 export const PASSWORD_MIN = 8;
 export const PASSWORD_MAX = 72;
