@@ -441,3 +441,12 @@ its file in `branches/`.
   photos now open only through links signed for a signed-in person who may see them. Before it: a full verified backup
   (`before-migration-81`), staging with the same code; after it: every file refused signed out at each kind of
   address, each account reading what it read before, `verify.mjs --live` with no difference (85 migrations).
+- **2026-12-14:** `signed-in-only` (Sunil, written by an AI session) retired after PRs #146 to #148, with
+  `mobile-typecheck-script` and `docs-eas-update-2026-12-14`; all three deleted. What it brought: signed in only on the
+  website (`proxy.ts`, `isSignedOutPath()`) and in the app (`Stack.Protected`, `scripts/check-route-guard.mjs`), the
+  database refusing signed-out callers (79); show/hide on every password field; a new Help & Support page; links opened
+  signed out returning after login (`+native-intent.tsx`, `lib/link-target.ts`); private uploads (80's
+  `upload_visible()`, 81's private bucket) shown through `/api/uploads/…` on the websites and a batch signer and `Image`
+  wrapper in the app (`scripts/check-image-imports.mjs`). Tests: `signed-in-only` and `private-uploads` PGlite suites
+  and staging scripts, the websites' e2e checks, the app on the Simulator against staging, testers' phones after the
+  EAS update. Each migration went live alone after a full verified backup (docs/migrations.md has the checks).
