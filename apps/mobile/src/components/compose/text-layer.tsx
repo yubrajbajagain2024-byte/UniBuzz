@@ -1,6 +1,6 @@
 import { forwardRef, useCallback, useImperativeHandle, useRef, useState } from "react";
 import { KeyboardAvoidingView, NativeModules, PixelRatio, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TurboModuleRegistry, View, type ViewInstance } from "react-native";
-import { Image } from "expo-image";
+import { Image } from "@/components/image";
 import { captureRef } from "react-native-view-shot";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, { runOnJS, useAnimatedStyle, useSharedValue } from "react-native-reanimated";

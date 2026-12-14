@@ -46,14 +46,18 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
 
 ## Open work, in priority order
 
-- **Signed in only** (the owner's request of 2026-12-13; branch `signed-in-only`, details in
-  [branches/signed-in-only.md](branches/signed-in-only.md)): signed out, the website and the app show only Log in,
-  Sign up and the public pages (Privacy, Terms, Guidelines, a new Help & Support); a returning session opens Home;
-  logging out or an ended session goes back to Log in; migration 79 makes the database refuse the rest; an eye button
-  on every password field. As of 2026-12-14: written and checked offline, **not yet run on staging, not on
-  production**. Still to do: staging (the script, the website in a browser, the app), then with the owner's approval
-  a backup, 79 on production, the PR merged, and an EAS update for the installed apps. Left open: a deep link opened
-  signed out does not return to its screen after logging in; the Help & Support page needs a real contact address.
+- **Signed in only, and private uploads** (the owner's requests of 2026-12-13 and 2026-12-14; branch `signed-in-only`,
+  details in [branches/signed-in-only.md](branches/signed-in-only.md)): signed out, the website and the app show only
+  Log in, Sign up and the public pages (Privacy, Terms, Guidelines, a new Help & Support); a returning session opens
+  Home; logging out or an ended session goes back to Log in; migration 79 makes the database refuse the rest; an eye
+  button on every password field. A link opened signed out in the app returns to its screen after logging in.
+  Uploaded photos become private (migrations 80 and 81): shown only through signed links, to signed-in people who can
+  see what shows them. As of 2026-12-14: **79, 80 and 81 applied on staging and checked there** (scripts, the website
+  in Chrome, the app on the Simulator); **79 and 80 live on production since 16:20 and 16:26 UTC** (the old website's
+  signed-out pages load empty until the PR deploys; the bucket is still public); branch local and unpushed. Next, each
+  on the owner's approval: the PR merged and an EAS update, then 81 once the update has reached people. Left open: a link that cold-starts a store build (Expo Go cannot show it; check on a phone); one item about 81 is kept out of this public repository until it is resolved (the owner has it);
+  videos keep public Mux playback
+  (signed playback is the owner's call); the Help & Support page needs a real contact address.
 - **UniBuzz Master Admin Portal** (the owner's approval of 2026-11-25): CampConnect Admin (`apps/admin`) grows into the
   one staff portal, in phases, each its own branch and PR, each migration rehearsed offline and on staging and applied
   to production only with the owner's approval and a backup; the decisions are in [decisions.md](decisions.md).
@@ -414,6 +418,7 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
 | Buzz's `admin.spam` rule pack flags ordinary phrases (staff can turn it off under Rules) | README §"Buzz (anonymous)" |
 | A Buzz photo can be dated by Storage's `Last-Modified` despite the publication delay | same |
 | Supabase CDN may serve a just-deleted Snap to the same viewer for ~1 minute | README §"Snaps" |
+| After migration 81 (not on production): one item about 81 is kept out of this public repository until it is resolved (the owner has it); the website shows uploads at their stored size (no optimizer for private photos) | [decisions.md](decisions.md), [branches/signed-in-only.md](branches/signed-in-only.md) |
 | Supabase free projects pause after a week idle (Pro, USD 25/mo, before real users); built-in auth email is rate-limited (custom SMTP needed) | README §"Production checklist" |
 | Vercel Hobby optimizes 5,000 source images a month | README §"Photos" |
 | Testers' app: EAS updates reach only builds with the same native fingerprint (since `828b9d3`); today that is Android build `0493abcf` alone (update of 2026-11-05 03:13 UTC), whose install link stops working on 2026-11-17 (installed apps keep working); the old Android build gets no more updates; the iPhone build is `preview` build `d30b8306` (2026-11-21, from `828e0a4`, internal distribution to the four iPhones registered so far: the owner's and three testers', team `H7F8K4XUB4`, install link valid until 2026-12-05; it has expo-gl for the beauty filters, so updates from `main` since then reach it alone, and the older iPhone builds `8f77d85f` (2026-11-11) and `b2aaee9d` (2026-11-10) get no more); more testers' iPhones need `eas device:create` and a new build and no store build (the last Play Store build is on SDK 57) | "Ads refresh with the feed" above |

@@ -105,3 +105,22 @@ test("isSignedOutPath: everything else needs a signed-in account", () => {
     assert.equal(A.isSignedOutPath(p.split("?")[0]), false, p);
   }
 });
+
+test("appPathOfLink: Expo Go, the app's scheme, a universal link and a bare path give the same app path", () => {
+  const cases = [
+    ["exp://127.0.0.1:8082/--/posts/abc", "/posts/abc"],
+    ["exp://u.expo.dev/update/x/--/messages/42?focus=1", "/messages/42?focus=1"],
+    ["apartmentbook://posts/abc", "/posts/abc"],
+    ["apartmentbook:///profile/u1", "/profile/u1"],
+    ["https://unibuzz.example/events/7?from=share#top", "/events/7?from=share"],
+    ["/organizations/3", "/organizations/3"],
+    ["notifications", "/notifications"],
+  ];
+  for (const [href, path] of cases) assert.equal(A.appPathOfLink(href), path, href);
+});
+
+test("appPathOfLink: the sign-in screens and the project's bare address are not remembered", () => {
+  for (const href of ["exp://127.0.0.1:8082", "exp://127.0.0.1:8082/--/", "apartmentbook://", "https://unibuzz.example/", "/login", "/signup/", "apartmentbook://forgot-password", "/reset-password?code=1", "exp://127.0.0.1:8082/--/dev-login?email=a", "/(auth)/login", "apartmentbook://expo-development-client/?url=x"]) {
+    assert.equal(A.appPathOfLink(href), null, href);
+  }
+});

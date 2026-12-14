@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View, type TextInputInstance } from "react-native";
 import { Stack, useNavigation, useRouter } from "expo-router";
-import { Image } from "expo-image";
+import { Image } from "@/components/image";
 import Animated, { FadeIn, FadeOut, LinearTransition } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { DEFAULT_POST_AUDIENCE, POST_TITLE_MAX, captionParts, createFeedPost, createReel, createStory, isMissingRelation, feedPostSchema, postDetailsAvailable, reelSchema, sharedPostFromFeedPost, startingAudience, verifiedCampus, type FeedPostWithAuthor, type ListingVideo, type PhotoMeta } from "@apartment-book/shared";

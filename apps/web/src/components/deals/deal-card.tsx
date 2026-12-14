@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import Image from "next/image";
+import Image from "@/components/ui/image";
 import Link from "next/link";
 import { ExternalLink, MessageCircle, Ticket } from "lucide-react";
 import { businessLabel, inquiryPrefill, isPlainBusinessLabel, type DealWithBusiness } from "@apartment-book/shared";

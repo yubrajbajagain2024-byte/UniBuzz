@@ -20,9 +20,11 @@ migration's production status is in [docs/migrations.md](../docs/migrations.md).
   migration 72: read by `staff_can()`, `admin_my_permissions()`). `universities` is read by everyone and written by no API role (migration 70):
   its `email_domain` decides who may sign up, so only the owner, the service role and staff functions write it.
   `event_engagement` is written by `record_event_click()` alone and read by its own student.
-  `anonymous_listing_owners` is readable by the poster alone. In the `uploads` bucket (public: an
-  address serves to anyone who has it), a file is read and listed through the API by its uploader
-  only (migration 60); a post's and a story's photos must be their author's own uploads. Buzz anonymity depends on only the
+  `anonymous_listing_owners` is readable by the poster alone. The `uploads` bucket is private (migration 81): a file
+  is read, listed and signed for its uploader (migration 60) and for a signed-in person who can see a row that shows it
+  (`upload_visible()`, migration 80, run as the reader; staff with their second factor see all). A new table or column
+  that holds an upload's address must be added to `upload_visible()`, or its photo is blank for everyone but the
+  uploader. A post's and a story's photos must be their author's own uploads. Buzz anonymity depends on only the
   `buzz_v2_*` functions deciding what leaves the database.
 - **Since migration 22, `profiles` and `notifications` are granted column by column.** A migration
   that adds a column to either must also
@@ -102,7 +104,8 @@ Supabase's `auth` and `storage` schemas.
   Trust & Safety suspension refused everywhere, a Buzz-only ban and a mute ignored, powers back on lifting (`--restore`);
   `signed-in-only.mjs`, migration 79 the same way: Auth's settings read first, then the REST API and GraphQL
   refused signed out, sign-up's calls answered, a student's reads and writes, an unconfirmed account refused
-  (`--restore`); `admin-e2e-accounts.mjs`, the staging staff
+  (`--restore`); `private-uploads.mjs`, migrations 80 and 81 the same way (needs 79): who gets a signed link to whose
+  photo through the apps' own upload code, nothing signed out (`--restore`); `admin-e2e-accounts.mjs`, the staging staff
   admin, staff moderator and student for CampConnect Admin's browser check (`create`, `env`, `qr`, `delete`);
   `admin-authority.mjs`, migration 67 applied, checked through Auth and the REST API, rolled back and applied again
   (`--restore` leaves it rolled back); `event-engagement.mjs`, events' likes, comments and who is going (migration 69,

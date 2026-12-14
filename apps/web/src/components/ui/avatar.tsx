@@ -1,4 +1,4 @@
-import Image from "next/image";
+import Image from "@/components/ui/image";
 import { initials } from "@apartment-book/shared";
 import { cn } from "@/lib/utils";
 

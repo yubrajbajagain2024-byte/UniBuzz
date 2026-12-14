@@ -28,7 +28,8 @@ e2e/              Maestro flows (flows/*.yaml, run.sh), seed and lifecycle scrip
   only `(auth)/login`, `signup` and `forgot-password`; signed in, everything else (`reset-password` opens either way).
   Expo Router adds a screen file nobody declared without a guard, so declare each new screen in the signed-in group:
   `scripts/check-route-guard.mjs` (part of `npm run typecheck`) fails otherwise. Logging in or out needs no
-  navigation of its own; the groups switch by themselves.
+  navigation of its own; the groups switch by themselves. A link opened signed out is remembered
+  (`src/app/+native-intent.tsx`, `src/lib/link-target.ts`) and opened after logging in.
 
 ## Commands (from `apps/mobile/`)
 
@@ -77,6 +78,10 @@ Why each exists: [docs/decisions.md](../../docs/decisions.md).
 
 ## Media, gestures and the keyboard
 
+- **Uploaded photos are private** (migrations 80 and 81): draw every picture with `Image` from
+  `@/components/image`, never expo-image's own (`scripts/check-image-imports.mjs`, in `npm run typecheck`, fails
+  otherwise). It swaps an upload's address for a signed link (`src/lib/upload-links.ts`) cached under the file's path;
+  `Image.prefetch` signs too. Anything else that needs an upload's bytes (a download, a share) must sign it first.
 - A photo that zooms uses `src/components/zoomable.tsx`; a video's timeline and its "2×" pill are
   `src/components/video-controls.tsx` (1× always, 2× only while a finger is held on it). In the
   full-screen viewer a double tap on a photo zooms it; in the feeds a double tap likes (`photoDoubleTap`); on the

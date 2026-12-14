@@ -4,7 +4,7 @@ import { StatusBar } from "expo-status-bar";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { CameraView, useCameraPermissions, useMicrophonePermissions, type CameraType, type FlashMode, type PermissionResponse } from "expo-camera";
 import * as Device from "expo-device";
-import { Image } from "expo-image";
+import { Image } from "@/components/image";
 import * as ImagePicker from "expo-image-picker";
 import * as MediaLibrary from "expo-media-library/legacy";
 import { Directions, Gesture, GestureDetector } from "react-native-gesture-handler";

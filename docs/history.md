@@ -411,3 +411,14 @@ its file in `branches/`.
   (`before-migration-77`); the owner's answers and every university row identical before and after (hashed),
   read-only checks and `verify.mjs --live` with no difference (82 migrations). Owners and admins can now edit campus
   details in the portal; only owners open or close a sign-up domain.
+- **2026-12-14 16:20 UTC (10:20 CST):** migration 79 (`signed-in-only`: signed in only) went live alone with the
+  owner's approval. The API's signed-out role now reads only `universities` and calls only sign-up's three lookups;
+  signed-in students, the service role and the staff keep exactly what they had. The branch is kept local and
+  unpushed. Before it: staging 14/14, a full verified backup (`before-migration-79`); after it: privileges compared
+  with a snapshot, a visitor refused through the REST API, every row count as before, `verify.mjs --live` with no
+  difference (83 migrations). Until the branch's PR deploys, the old website shows signed-out visitors empty pages.
+- **2026-12-14 16:26 UTC (10:26 CST):** migration 80 (`signed-in-only`: who may read an uploaded photo) went live
+  alone with the owner's approval, after 79. The bucket stays public until 81, so nobody sees a change yet. Before it:
+  staging 14/14, a full verified backup (`before-migration-80`); after it: the rule's objects and grants, every row
+  count as before, `verify.mjs --live` with no difference (84 migrations), and every file a row shows today covered
+  by the rule (the 42 it does not cover are unused files and one Buzz post removed by moderation).

@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
-import { Image } from "expo-image";
+import { Image } from "@/components/image";
 import Reanimated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from "react-native-reanimated";
 import { BlurView } from "expo-blur";
 import { GlassView } from "expo-glass-effect";

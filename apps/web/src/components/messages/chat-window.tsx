@@ -1,7 +1,8 @@
 "use client";
 
+import { uploadSrc } from "@apartment-book/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Image from "next/image";
+import Image from "@/components/ui/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -125,7 +126,7 @@ function SharedPostCard({
       {story && shared.image_url && !gone ? (
         // eslint-disable-next-line @next/next/no-img-element -- a story's photo is deleted with the story: the card must notice
         <img
-          src={shared.image_url}
+          src={uploadSrc(shared.image_url)}
           alt=""
           loading="lazy"
           decoding="async"
@@ -147,7 +148,7 @@ function SharedPostCard({
         ) : (
           // eslint-disable-next-line @next/next/no-img-element -- a snapshot URL from a host next/image does not serve
           <img
-            src={shared.image_url}
+            src={uploadSrc(shared.image_url)}
             alt=""
             loading="lazy"
             decoding="async"
@@ -857,7 +858,7 @@ export function ChatWindow({
                     ) : null}
                     {m.image_url ? (
                       <a
-                        href={m.image_url}
+                        href={uploadSrc(m.image_url)}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="relative mb-1 block h-48 w-48 overflow-hidden rounded-2xl bg-gray-100"

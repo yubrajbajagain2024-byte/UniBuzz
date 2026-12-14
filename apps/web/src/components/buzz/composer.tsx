@@ -8,6 +8,7 @@
  * "Buzz it". No avatar, no handle. Photos are re-encoded on the device
  * (no camera metadata) and go to the anonymous folder. The draft lives in memory only, for the session.
  */
+import { uploadSrc } from "@apartment-book/shared";
 import { useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { BarChart3, Clapperboard, ImagePlus, Plus, RotateCw, Sparkles, VenetianMask, X } from "lucide-react";
@@ -128,7 +129,7 @@ function PhotoTray({
         {images.map((img, i) => (
           <div key={`${img.url}-${i}`} className="relative size-24 shrink-0 overflow-hidden rounded-[14px] bg-incog-surface-2">
             {/* eslint-disable-next-line @next/next/no-img-element -- the re-encoded copy that was uploaded */}
-            <img src={img.url} alt={`Photo ${i + 1}`} className="size-full object-cover" draggable={false} />
+            <img src={uploadSrc(img.url)} alt={`Photo ${i + 1}`} className="size-full object-cover" draggable={false} />
             {!disabled ? <IconButton icon={X} aria-label={`Remove photo ${i + 1}`} size="sm" variant="glass" onClick={() => onRemove(i)} className="absolute top-1 right-1 size-7" /> : null}
           </div>
         ))}

@@ -1,12 +1,14 @@
 # signed-in-only
 
 - **Owner:** Sunil. **As of 2026-12-14:** branched from `main` at `7b73861` (PR #138). Written by an AI session. Kept
-  local and unpushed until staging has passed and the owner has approved migration 79 for production.
+  local and unpushed until the owner has approved migrations 79 to 81 for production (staging has passed, below).
 - **Purpose:** UniBuzz becomes signed-in only, like Facebook or Instagram (the owner's request, 2026-12-13): someone who
   is not signed in sees only Log in, Sign up and the public pages (Privacy Policy, Terms of Service, Community
   Guidelines, Help & Support), on the website and in the app; a returning session goes straight to Home; logging out or
   a session that ends goes back to Log in. The database enforces it too, so neither a typed address nor a direct API
-  request gets around it. Every password field gets an eye button to show or hide it (hidden by default).
+  request gets around it. Every password field gets an eye button to show or hide it (hidden by default). Then (the
+  owner's request of 2026-12-14): a link opened signed out returns to its screen after logging in, and uploaded photos
+  are private, so nobody signed out (or not allowed to see them) opens one by its address.
 
 ## What changes
 
@@ -46,6 +48,35 @@
   - Maestro: `e2e/flows/00-signed-out.yaml` (login first, the eye, a deep link landing on login, sign-up, Forgot
     password); `01-signed-in.yaml` logs in from the login screen.
 
+- **Links after logging in** (app): `src/app/+native-intent.tsx` hands every incoming link to `src/lib/link-target.ts`,
+  which remembers it while nobody is signed in (for an hour, in memory); after a login the root layout opens it over
+  Home. `appPathOfLink()` in `packages/shared/src/auth.ts` turns an Expo Go, `apartmentbook://` or https link into the
+  app path and ignores the sign-in screens. The website already did this (`/login?next=`).
+- **Private uploads, migrations 80 and 81** (`20261214000000_private_uploads.sql`, `20261215000000_uploads_bucket_private.sql`;
+  rollbacks beside them, 81's first):
+  - 80, the read rule: a file of the `uploads` bucket is read through the API (which Storage asks before it signs a
+    link) by its uploader, by a signed-in person who can see something that shows it (`upload_visible()`, run as the
+    reader so each table's row-level security decides: a post's audience, blocks, moderation, a story's expiry, a
+    chat's members, a business apartment posted by a teammate), and by staff with their second factor
+    (`upload_staff_reader()`); Buzz photos through `upload_buzz_visible()` (published, active threads only). Never
+    signed out. Listing a folder follows it. The bucket stays public with 80 alone, so builds that load stored
+    addresses keep working.
+  - 81 makes the bucket private: a stored address (`…/object/public/uploads/…`, kept in every row) opens nothing.
+  - Signed links expire on time. One item about 81 is kept out of this public repository until it is resolved (the owner has it).
+  - `packages/shared/src/uploads.ts`: `uploadPathOf()`, `uploadSrc()` (the website's `/api/uploads/<path>`),
+    `signUpload()` and `createUploadSigner()` (batches, reuse until five minutes before the hour, nothing kept across a
+    sign-out).
+  - Website and staff app: `/api/uploads/[...path]` checks the session, signs as the visitor and redirects (kept
+    private by the browser for 50 minutes, `Vary: Cookie`); 401 signed out, 404 when refused.
+    `apps/web/src/components/ui/image.tsx` wraps next/image (an ESLint rule forbids importing `next/image` elsewhere):
+    uploads load through the route **unoptimized** (Next's optimizer caches for everyone, and Next advises it for images
+    behind a sign-in), other pictures as before. Plain `<img>` and links to a photo use `uploadSrc()`.
+  - App: `src/components/image.tsx` wraps expo-image's `Image` (signed source and placeholder, cached on the device under
+    the file's path; `Image.prefetch` signs too); `scripts/check-image-imports.mjs` (in `npm run typecheck`) fails on a
+    direct import. `src/lib/upload-links.ts` clears the links and the image caches on signing out or switching account.
+  - Videos: posts', reels' and listing tours' play from Mux with public playback IDs, as before; chat videos and Snaps
+    are in private buckets. Signed Mux playback needs a signing key and new settings: the owner's decision.
+
 ## Tests
 
 - Offline (PGlite): new `supabase/tests/signed-in-only.test.mjs` (both orders: signed-out reads before 79, refused
@@ -56,27 +87,43 @@
   private-follow-lists, profile-page, profile-privacy, course-groups, comment-threads, home-feed, business-hours,
   reels-feed-like-counts, discover-audience, discover, moderation-support, launch-checklist, admin-authority,
   business-portal.
-- `packages/shared/tests/auth.test.mjs`: `isSignedOutPath()`.
-- Staging (not run yet): `supabase/tests/staging/signed-in-only.mjs [--restore]` (Auth settings read first; then 79
-  applied, the REST API and GraphQL refused signed out, sign-up's calls, a student's reads and writes, an unconfirmed
-  account refused, the rollback, 79 again, the cleanup); `apps/web/e2e/signed-in-only.mjs` in a browser against a site
-  pointed at staging; the app's Maestro flows against staging.
+- `packages/shared/tests/auth.test.mjs`: `isSignedOutPath()` and `appPathOfLink()`; `uploads.test.mjs`: the upload
+  helpers and the signer.
+- Offline (PGlite): `supabase/tests/private-uploads.test.mjs` (both orders: each folder's rule, audiences, blocks,
+  deletion, replaced photos, story expiry, chats, shared cards, events, a business teammate's photo, Buzz held and
+  active, hidden posts and the staff exception with and without the second factor or under a suspension, listing,
+  function grants, 80 leaving the bucket public, 81, both rollbacks, both again); 80 and 81 in the rollout suites'
+  lists.
+- Staging, run 2026-12-14 on `campconnect-staging` (79, 80 and 81 left applied there):
+  - `supabase/tests/staging/signed-in-only.mjs`: 14/14.
+  - `supabase/tests/staging/private-uploads.mjs [--restore]`: 14/14 (before 80 the addresses open signed out; 80 alone
+    keeps them open and lets a stranger sign a Global photo; after 81 nothing opens signed out, Ana reads hers, Cy the
+    Global and profile photos only, Bo the Friends-only one too, listing, a replaced photo, uploads, moves and deletes,
+    both rollbacks, both again, every row count and the bucket's file count back).
+  - `apps/web/e2e/signed-in-only.mjs` (48/48) and `apps/web/e2e/private-uploads.mjs` (9/9) with Chrome
+    (`PLAYWRIGHT_CHANNEL=chrome`) against `next dev` pointed at staging.
+  - The app in Expo Go on the iOS Simulator against staging, signed in through the login form: Home's card, the post
+    screen, Maya's profile and grid, and Leo's Friends-only story draw their private photos; the post's public address
+    answers 400. Logged out, a post link opened while the app runs lands on Log in; logging in opens that post. A link
+    that cold-starts Expo Go lands on Home after logging in: Expo Go starts a project at its root and drops a cold-start
+    link's path (it ignores `dev-login` the same way), so that case needs a development or store build.
 
-Results as of 2026-12-14 ([../testing.md](../testing.md)): `npm run db:test` 75 suites, 2,821 checks, 0 failures;
-`npm run test:shared` 324/324; `npm run check` 9/9. Signed out, with no real project reachable (a placeholder Supabase
-address): the website's dev server sends `/`, `/messages`, a post, `/profile/me`, Housing, Buzz, Events, search,
-Settings and the design page to `/login` (with `next`), answers the eight public pages, the sitemap and robots, and
-the business portal's login; the eye button is on login, sign-up and the business login. The app on the iOS Simulator
-opens on Log in, sends five signed-in deep links there, opens Sign up and Forgot password, and the eye shows and hides
-a typed password. Staging is next.
+Results as of 2026-12-14 ([../testing.md](../testing.md)): `npm run test:shared` 333/333; `npm run db:test` 76 suites,
+2860 checks, 0 failures; `npm run check` 9/9.
+Earlier, signed out with no real project reachable: the website sent every student page to `/login` and served the
+public pages; the app opened on Log in.
 
 ## Rollout
 
-1. Staging: the script, the browser check and the app, as above.
-2. With the owner's approval: a full backup (`before-migration-79`), then 79 alone on production, then this branch's
-   PR merged (the website deploys with it). The app's guard reaches installed builds with an EAS update (a production
-   write, also on approval); until then an installed app signed out shows its screens empty, since the database
-   refuses them.
-3. Left open: a deep link opened signed out lands on Log in but does not return to the linked screen after logging
-   in; the `uploads` bucket still serves a file to anyone who has its address (migration 60's decision); the Help &
-   Support page names no contact address yet (none exists in the repo).
+Each step below is a production write and waits for the owner's approval, one at a time, with a backup first.
+
+1. 79 and 80 on production, each alone, a backup before each. **79 done 2026-12-14 16:20 UTC** (backup
+   `before-migration-79`; checks in [../migrations.md](../migrations.md)); until step 2 the old website's pages open to
+   signed-out visitors load empty. **80 done 2026-12-14 16:26 UTC** (backup `before-migration-80`): it changes nothing
+   for builds that load stored addresses; every photo a row shows today is covered by its rule.
+2. This branch's PR merged (the website and the staff app deploy) and an EAS update for the app (the guard, the link
+   return and signed photos).
+3. Once the update has reached people: 81 (the bucket private). Builds without the update then show uploaded photos
+   blank, and signed out they already show nothing (79).
+4. Left open: a cold-start link in a store build (check on a phone after the update); the item about 81 kept out
+   of the repository (above); signed Mux playback for videos; the Help & Support page names no contact address yet.

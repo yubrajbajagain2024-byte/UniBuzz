@@ -1,5 +1,5 @@
-import { useEffect } from "react";
-import { Stack } from "expo-router";
+import { useEffect, useRef } from "react";
+import { router, Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { Platform, StyleSheet } from "react-native";
 import { StatusBar } from "expo-status-bar";
@@ -9,6 +9,7 @@ import { ActionSheetProvider } from "@/components/action-sheet";
 import { CallProvider } from "@/components/calls/call-provider";
 import { ShareSheetProvider } from "@/components/share-sheet";
 import { phosphor } from "@/lib/palette";
+import { setLinkSession, takeLinkTarget } from "@/lib/link-target";
 import { PresenceProvider } from "@/lib/presence";
 import { SessionProvider, useSession } from "@/lib/session";
 import { AppThemeProvider, useAppTheme } from "@/lib/theme-provider";
@@ -39,6 +40,8 @@ export default function RootLayout() {
 
 /** Never keep the app behind the splash screen longer than this, even if the stored session does not answer. */
 const SESSION_WAIT_MS = 4000;
+/** After a login, how long the guards get to move from Log in to Home before a remembered link opens over it. */
+const LINK_AFTER_LOGIN_MS = 250;
 
 /**
  * The status bar and every pushed screen's header and background in the current theme; rendered under AppThemeProvider
@@ -51,11 +54,13 @@ const SESSION_WAIT_MS = 4000;
  * stored session is read behind the splash screen, so a returning student goes straight to Home and never sees Log in.
  * Every screen file under app/ must be declared here, in a group or as one of the few open to both
  * (scripts/check-route-guard.mjs, run by `npm run typecheck`): one left out would be open signed out. The database
- * refuses the signed-out role whatever a screen asks for.
+ * refuses the signed-out role whatever a screen asks for. A link opened while signed out is remembered
+ * (app/+native-intent.tsx, lib/link-target.ts) and opened over Home as soon as the person logs in.
  */
 function ThemedStack() {
   const { colors, isDark } = useAppTheme();
   const { session, loading } = useSession();
+  const isSignedIn = session !== null;
   useEffect(() => {
     if (!loading) {
       SplashScreen.hideAsync().catch(() => {});
@@ -64,6 +69,21 @@ function ThemedStack() {
     const timer = setTimeout(() => SplashScreen.hideAsync().catch(() => {}), SESSION_WAIT_MS);
     return () => clearTimeout(timer);
   }, [loading]);
+  // Whether someone was signed in the last time the session was known: null before the stored session is read.
+  const wasSignedIn = useRef<boolean | null>(null);
+  useEffect(() => {
+    if (loading) return;
+    setLinkSession(isSignedIn);
+    const before = wasSignedIn.current;
+    wasSignedIn.current = isSignedIn;
+    if (!isSignedIn) return;
+    // Signed in: a remembered link is taken either way. On a cold start already signed in, Expo Router opened the link
+    // itself; after logging in (signed out a moment ago) it is opened here, over Home, once the guards have moved there.
+    const target = takeLinkTarget();
+    if (before !== false || !target) return;
+    const timer = setTimeout(() => router.push(target as never), LINK_AFTER_LOGIN_MS);
+    return () => clearTimeout(timer);
+  }, [loading, isSignedIn]);
   const content = { backgroundColor: colors.bg };
   // Android's header edge is an elevation shadow, which cannot show between a black bar and a black screen, so in dark mode
   // the content of a screen with a header starts with a hairline instead (iOS draws its own separator line).
@@ -76,7 +96,7 @@ function ThemedStack() {
   const settings = { headerStyle: { backgroundColor: grouped }, headerShadowVisible: false, contentStyle: { backgroundColor: grouped } };
   // Until the stored session is read, nothing: the splash screen is still up, so no screen is shown to the wrong person.
   if (loading) return null;
-  const signedIn = session !== null;
+  const signedIn = isSignedIn;
   return (
     <>
       <StatusBar style={isDark ? "light" : "dark"} />

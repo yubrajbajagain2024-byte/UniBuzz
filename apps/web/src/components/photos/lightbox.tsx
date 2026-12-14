@@ -1,6 +1,7 @@
 "use client";
 
-import Image from "next/image";
+import { uploadSrc } from "@apartment-book/shared";
+import Image from "@/components/ui/image";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { ChevronLeft, ChevronRight, Download, X } from "lucide-react";
 import type { PhotoMeta } from "@apartment-book/shared";
@@ -56,7 +57,7 @@ export function Lightbox({
       const p = photos[i];
       if (p) {
         const img = new window.Image();
-        img.src = p.url;
+        img.src = uploadSrc(p.url);
       }
     });
   }, [index, photos]);
@@ -102,7 +103,7 @@ export function Lightbox({
           {index + 1} / {count}
         </span>
         <div className="flex items-center gap-1">
-          <a href={photo.url} target="_blank" rel="noopener noreferrer" className="flex h-10 items-center gap-1.5 rounded-full px-3 hover:bg-white/10" title="Open the original file">
+          <a href={uploadSrc(photo.url)} target="_blank" rel="noopener noreferrer" className="flex h-10 items-center gap-1.5 rounded-full px-3 hover:bg-white/10" title="Open the original file">
             <Download className="h-4 w-4" /> <span className="hidden sm:inline">Original</span>
           </a>
           <button type="button" onClick={onClose} className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-white/10" aria-label="Close">
@@ -121,7 +122,7 @@ export function Lightbox({
         {!loaded ? <div className="absolute inset-0 ab-skeleton opacity-30" /> : null}
         {/* eslint-disable-next-line @next/next/no-img-element -- the original file, exactly as uploaded */}
         <img
-          src={photo.url}
+          src={uploadSrc(photo.url)}
           alt={`${alt} (photo ${index + 1})`}
           draggable={false}
           onLoad={() => setLoadedUrl(photo.url)}

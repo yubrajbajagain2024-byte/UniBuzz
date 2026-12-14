@@ -1,6 +1,6 @@
 import { memo, useCallback } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { Image } from "expo-image";
+import { Image } from "@/components/image";
 import { useRouter } from "expo-router";
 import { categoryLabel, compactCount, eventWhen, isEventLive, type EventGoing, type EventSummary, type PostEngagement } from "@apartment-book/shared";
 import { useLike } from "@/components/engagement";

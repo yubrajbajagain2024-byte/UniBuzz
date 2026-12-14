@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ExternalLink, EyeOff, Lock, User } from "lucide-react";
-import { formatDate, formatPrice, muxPosterUrl, muxPlaybackUrl, videosFor, type ContentSnapshot } from "@apartment-book/shared";
+import { formatDate, formatPrice, muxPosterUrl, muxPlaybackUrl, videosFor, type ContentSnapshot, uploadSrc } from "@apartment-book/shared";
 import { reviewImageUrls } from "@/lib/quarantine";
 import { siteUrlFor } from "@/lib/site-links";
 import { safeHttpUrl, safePlaybackId } from "@/lib/utils";
@@ -115,8 +115,8 @@ export async function ContentView({ snapshot }: { snapshot: ContentSnapshot }) {
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             {images.map((url, i) =>
               url ? (
-                <a key={`${url}-${i}`} href={url} target="_blank" rel="noreferrer noopener" className="block overflow-hidden rounded-lg bg-gray-100 ring-1 ring-gray-200">
-                  <img src={url} alt={`Photo ${i + 1}`} className="aspect-square h-full w-full object-cover" loading="lazy" />
+                <a key={`${url}-${i}`} href={uploadSrc(url)} target="_blank" rel="noreferrer noopener" className="block overflow-hidden rounded-lg bg-gray-100 ring-1 ring-gray-200">
+                  <img src={uploadSrc(url)} alt={`Photo ${i + 1}`} className="aspect-square h-full w-full object-cover" loading="lazy" />
                 </a>
               ) : null,
             )}

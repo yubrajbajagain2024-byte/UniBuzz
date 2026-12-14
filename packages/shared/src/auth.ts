@@ -45,6 +45,41 @@ export function isSignedOutPath(pathname: string): boolean {
   return (SIGNED_OUT_PAGES as readonly string[]).some((p) => path === p || path.startsWith(`${p}/`));
 }
 
+/** App screens a link never needs to be remembered for: the sign-in screens and the ones open signed out. */
+const APP_SIGNED_OUT_SCREENS = new Set(["/", "/login", "/signup", "/forgot-password", RESET_PASSWORD_PATH, "/dev-login"]);
+
+/**
+ * The app path of a link that opened the app, so one that arrived signed out can be opened after logging in (the app's
+ * lib/link-target.ts): `exp://host:port/--/posts/1` (Expo Go), `apartmentbook://posts/1` (the app's own scheme),
+ * `https://<site>/posts/1` (a universal link) or `/posts/1` all give `/posts/1`, the query kept and a fragment dropped.
+ * Null for a link that is not one of the app's signed-in screens (the sign-in screens, the project's bare address).
+ */
+export function appPathOfLink(href: string): string | null {
+  let rest = href.trim().split("#")[0];
+  const expo = rest.indexOf("/--/");
+  if (expo >= 0) rest = rest.slice(expo + 3);
+  else {
+    const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(rest);
+    if (scheme) {
+      const afterScheme = rest.slice(scheme[0].length);
+      if (/^https?$/i.test(scheme[1])) {
+        const slash = afterScheme.indexOf("/");
+        rest = slash >= 0 ? afterScheme.slice(slash) : "/";
+      } else if (/^exps?$/i.test(scheme[1])) {
+        rest = "/"; // Expo Go's address with no app path: the project itself.
+      } else {
+        rest = `/${afterScheme}`; // A custom scheme's first segment is the first part of the path.
+      }
+    }
+  }
+  if (!rest.startsWith("/")) rest = `/${rest}`;
+  rest = rest.replace(/\/{2,}/g, "/");
+  const route = rest.split("?")[0];
+  const bare = route.length > 1 ? route.replace(/\/+$/, "") : route;
+  if (APP_SIGNED_OUT_SCREENS.has(bare) || bare.startsWith("/(auth)") || bare.startsWith("/expo-development-client")) return null;
+  return rest;
+}
+
 /** A new password: at least 8 characters (the sign-up rule), at most 72 (bcrypt's limit). */
 export const PASSWORD_MIN = 8;
 export const PASSWORD_MAX = 72;

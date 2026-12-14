@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Image as NativeImage, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
-import { Image } from "expo-image";
+import { Image } from "@/components/image";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";

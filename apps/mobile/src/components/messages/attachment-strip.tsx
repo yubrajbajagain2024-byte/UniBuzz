@@ -1,5 +1,5 @@
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { Image } from "expo-image";
+import { Image } from "@/components/image";
 import { formatFileSize } from "@apartment-book/shared";
 import { fileExtension, formatDuration, type PendingAttachment } from "@/lib/message-attachments";
 import { radius } from "@/lib/theme";
