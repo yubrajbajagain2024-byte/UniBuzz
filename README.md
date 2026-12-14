@@ -224,7 +224,7 @@ Moderation and Trust & Safety:
     - A review never closes a self-harm report (it is about the person, not the content) or a queue item about someone's wellbeing or on legal hold; an escalated item is closed only when an admin acts.
     - As in the console, nobody reviews content they wrote or reported, and a moderator cannot act on an escalated item or one on legal hold.
     - The console's Approve, Restore and granted appeals bring back only what reports hid, never a hide staff made by hand, and write CampConnect Admin's audit log when they do.
-  - **Not covered:** a hidden photo's Storage URL keeps working until the media worker quarantines it.
+  - **Photos:** since migration 81 a hidden item's photo opens only for its uploader and staff (`upload_visible()` follows the row's own rules), and never signed out; the media worker still quarantines it.
 - **Sanctions outside Buzz.** As in UniVerse, sanctions also hold outside Buzz:
   - a mute, a suspension, a ban or an unacknowledged warning refuses new posts, reels, comments, listings and roommate posts at the database;
   - suspended and banned accounts cannot send messages, but muted people can still answer in their chats.

@@ -123,7 +123,9 @@ Each step below is a production write and waits for the owner's approval, one at
    for builds that load stored addresses; every photo a row shows today is covered by its rule.
 2. This branch's PR merged (the website and the staff app deploy) and an EAS update for the app (the guard, the link
    return and signed photos).
-3. Once the update has reached people: 81 (the bucket private). Builds without the update then show uploaded photos
-   blank, and signed out they already show nothing (79).
-4. Left open: a cold-start link in a store build (check on a phone after the update); the item about 81 kept out
-   of the repository (above); signed Mux playback for videos; the Help & Support page names no contact address yet.
+3. Once the update has reached people: 81 (the bucket private). **Done 2026-12-14 21:24 UTC** (backup
+   `before-migration-81`; checks in [../migrations.md](../migrations.md)). Builds without the update show uploaded
+   photos blank.
+4. Left open: a recheck that old photo addresses stay refused signed out (the owner has the details); signed Mux
+   playback for videos; the Help & Support page names no contact address yet. The link that cold-starts the app was
+   checked on testers' phones after the update (the owner's report, 2026-12-14).
