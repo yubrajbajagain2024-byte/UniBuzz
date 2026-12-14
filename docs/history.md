@@ -422,3 +422,12 @@ its file in `branches/`.
   staging 14/14, a full verified backup (`before-migration-80`); after it: the rule's objects and grants, every row
   count as before, `verify.mjs --live` with no difference (84 migrations), and every file a row shows today covered
   by the rule (the 42 it does not cover are unused files and one Buzz post removed by moderation).
+- **2026-12-14 16:41 UTC:** PR #146 (`signed-in-only`) merged, deploying the website and the Master Admin Portal
+  (both production builds of `5649cea` succeeded). Signed out, both now send every page but the public ones to Log in
+  (with `next`), and `/api/uploads/…` answers 401 (not cached). It brought 79 and 80 (live since 16:20 and 16:26
+  UTC); 81 waits for the app's update.
+- **2026-12-14:** before the app's EAS update, `fingerprint:compare` against the testers' builds (iOS `02f69997`,
+  Android `0f72ddb9`, 2026-11-27) found one difference: the app's `typecheck` script, lengthened on `signed-in-only`
+  to run the route and image guards. Expo counts `apps/mobile/package.json` scripts in the fingerprint, so no update
+  would have reached an installed build. `mobile-typecheck-script` put the line back and runs both guards from the
+  root's `typecheck` and `check`; both fingerprints then matched.

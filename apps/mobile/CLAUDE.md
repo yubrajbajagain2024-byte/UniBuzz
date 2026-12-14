@@ -27,7 +27,7 @@ e2e/              Maestro flows (flows/*.yaml, run.sh), seed and lifecycle scrip
 - **Signed in only.** `src/app/_layout.tsx` puts every screen in one of two `Stack.Protected` groups: signed out,
   only `(auth)/login`, `signup` and `forgot-password`; signed in, everything else (`reset-password` opens either way).
   Expo Router adds a screen file nobody declared without a guard, so declare each new screen in the signed-in group:
-  `scripts/check-route-guard.mjs` (part of `npm run typecheck`) fails otherwise. Logging in or out needs no
+  `scripts/check-route-guard.mjs` (run by the root's `npm run typecheck` and `npm run check`) fails otherwise. Logging in or out needs no
   navigation of its own; the groups switch by themselves. A link opened signed out is remembered
   (`src/app/+native-intent.tsx`, `src/lib/link-target.ts`) and opened after logging in.
 
@@ -47,7 +47,9 @@ npx eas-cli@latest update --channel preview --environment preview   # publish JS
 - `eas update` publishes JavaScript only. A change to native configuration (`app.json` plugins,
   permissions, SDK) needs a new native build; `npx eas-cli@latest build:list` shows which exist.
   The runtime version is the native fingerprint, so an update reaches only builds with the same
-  native code: before publishing, `npx eas-cli@latest fingerprint:compare --build-id <id>` against
+  native code. The fingerprint counts `apps/mobile/package.json` whole, its `scripts` included: put a new check in
+  the root's scripts, not the app's (2026-12-14: a longer `typecheck` line there would have kept an update from every
+  installed build). Before publishing, `npx eas-cli@latest fingerprint:compare --build-id <id>` against
   the testers' build should say the fingerprints match.
 - Publishing an update reaches real testers, so it is a production write.
 
@@ -79,8 +81,8 @@ Why each exists: [docs/decisions.md](../../docs/decisions.md).
 ## Media, gestures and the keyboard
 
 - **Uploaded photos are private** (migrations 80 and 81): draw every picture with `Image` from
-  `@/components/image`, never expo-image's own (`scripts/check-image-imports.mjs`, in `npm run typecheck`, fails
-  otherwise). It swaps an upload's address for a signed link (`src/lib/upload-links.ts`) cached under the file's path;
+  `@/components/image`, never expo-image's own (`scripts/check-image-imports.mjs`, run by the root's `npm run typecheck`
+  and `npm run check`, fails otherwise). It swaps an upload's address for a signed link (`src/lib/upload-links.ts`) cached under the file's path;
   `Image.prefetch` signs too. Anything else that needs an upload's bytes (a download, a share) must sign it first.
 - A photo that zooms uses `src/components/zoomable.tsx`; a video's timeline and its "2×" pill are
   `src/components/video-controls.tsx` (1× always, 2× only while a finger is held on it). In the
