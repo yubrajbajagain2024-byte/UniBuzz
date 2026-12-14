@@ -1,5 +1,5 @@
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
-import { Image } from "expo-image";
+import { Image } from "@/components/image";
 import { replyKindLabel, replyText, type MessageReply, type MessageReplyKind } from "@apartment-book/shared";
 import { Icon, type IconName } from "@/components/icon";
 import { makeStyles, useColors } from "@/lib/theme-provider";

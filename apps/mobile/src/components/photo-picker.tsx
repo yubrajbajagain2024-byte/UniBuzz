@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { Image } from "expo-image";
+import { Image } from "@/components/image";
 import { MAX_IMAGES_PER_LISTING, type ListingVideo, type PhotoMeta, type UploadKind } from "@apartment-book/shared";
 import { pickPhotos, takePhoto, uploadPickedPhoto } from "@/lib/photos";
 import { pickVideo, uploadVideo } from "@/lib/video";

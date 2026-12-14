@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputInstance, type HostInstance } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { Image } from "expo-image";
+import { Image } from "@/components/image";
 import { StatusBar } from "expo-status-bar";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BUZZ_CATEGORIES, BUZZ_CATEGORY_COPY, BUZZ_COMPOSER_COPY, BUZZ_FEED_COPY, BUZZ_LIMITS, BUZZ_PROMPT_COPY, buzzCategory, buzzErrorMessage, deleteImageByUrl, type Buzz, type BuzzScope } from "@apartment-book/shared";

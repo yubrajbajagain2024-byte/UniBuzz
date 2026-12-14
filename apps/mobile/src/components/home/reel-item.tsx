@@ -1,6 +1,7 @@
 import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Alert, Animated, Easing, Pressable, StyleSheet, Text, View, type GestureResponderEvent } from "react-native";
-import { Image, type ImageLoadEventData } from "expo-image";
+import type { ImageLoadEventData } from "expo-image";
+import { Image } from "@/components/image";
 import type { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useVideoPlayer, VideoView, type VideoPlayer } from "expo-video";

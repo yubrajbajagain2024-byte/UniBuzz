@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { FlatList, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
-import { Image } from "expo-image";
+import { Image } from "@/components/image";
 import { Icon } from "@/components/icon";
 import { useActionSheet } from "@/components/action-sheet";
 import { Sheet, SheetHeader } from "@/components/sheet";

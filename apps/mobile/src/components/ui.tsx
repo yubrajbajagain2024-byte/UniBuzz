@@ -1,4 +1,4 @@
-import { useMemo, useRef, type ReactNode, type Ref } from "react";
+import { useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { ActivityIndicator, Animated, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type LayoutChangeEvent, type PressableProps, type StyleProp, type TextInputProps, type ViewInstance, type ViewStyle } from "react-native";
 import Reanimated, { FadeIn } from "react-native-reanimated";
 import type { Ionicons } from "@expo/vector-icons";
@@ -130,6 +130,47 @@ export function Field({ label, error, hint, style, multiline, ...props }: TextIn
         style={[styles.input, multiline && { minHeight: 96, textAlignVertical: "top" }, error ? { borderColor: colors.red } : null, style]}
         {...props}
       />
+      {error ? <Text style={styles.error}>{error}</Text> : hint ? <Text style={styles.hint}>{hint}</Text> : null}
+    </View>
+  );
+}
+
+/**
+ * A password field: hidden while typed, with an eye button at its end that shows what was typed and, pressed again
+ * (eye with a slash), hides it. Announced as "Show password" / "Hide password". Every password field in the app is one.
+ */
+export function PasswordField({ label, error, hint, style, ...props }: Omit<TextInputProps, "secureTextEntry"> & { label?: string; error?: string | null; hint?: string }) {
+  const styles = useStyles();
+  const { colors, isDark } = useAppTheme();
+  const [shown, setShown] = useState(false);
+  return (
+    <View style={{ gap: 6 }}>
+      {label ? <Text style={styles.label}>{label}</Text> : null}
+      <View style={{ justifyContent: "center" }}>
+        <TextInput
+          placeholderTextColor={colors.faint}
+          keyboardAppearance={isDark ? "dark" : "light"}
+          autoCapitalize="none"
+          autoCorrect={false}
+          spellCheck={false}
+          accessibilityLabel={label}
+          {...props}
+          secureTextEntry={!shown}
+          style={[styles.input, { paddingRight: 48 }, error ? { borderColor: colors.red } : null, style]}
+        />
+        <Pressable
+          onPress={() => {
+            hapticSelect();
+            setShown((s) => !s);
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={shown ? "Hide password" : "Show password"}
+          hitSlop={6}
+          style={({ pressed }) => [{ position: "absolute", right: 0, top: 0, bottom: 0, width: 46, alignItems: "center", justifyContent: "center" }, pressed && { opacity: 0.6 }]}
+        >
+          <Icon name={shown ? "eye-off-outline" : "eye-outline"} size={20} color={colors.muted} />
+        </Pressable>
+      </View>
       {error ? <Text style={styles.error}>{error}</Text> : hint ? <Text style={styles.hint}>{hint}</Text> : null}
     </View>
   );

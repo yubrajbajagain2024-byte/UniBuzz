@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Platform, View, type StyleProp, type ViewStyle } from "react-native";
-import { Image } from "expo-image";
+import { Image } from "@/components/image";
 import { createVideoPlayer, type VideoThumbnail } from "expo-video";
 import { makeStyles } from "@/lib/theme-provider";
 

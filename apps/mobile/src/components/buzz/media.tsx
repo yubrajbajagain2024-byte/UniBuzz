@@ -1,6 +1,6 @@
 import { createContext, memo, useContext, useEffect, useRef } from "react";
 import { Pressable, StyleSheet, View, type GestureResponderEvent, type StyleProp, type ViewInstance, type ViewStyle } from "react-native";
-import { Image } from "expo-image";
+import { Image } from "@/components/image";
 import { useRouter } from "expo-router";
 import { muxPosterUrl, type Buzz, type BuzzMedia } from "@apartment-book/shared";
 import { DOUBLE_TAP_MS, HeartBursts, type HeartBurstsHandle } from "@/components/heart-burst";

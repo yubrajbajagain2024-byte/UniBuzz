@@ -6,7 +6,11 @@ import { boot, read, expectOk, expectError, done } from "./harness.mjs";
 const { db, mk, as, asAnon } = await boot();
 await expectOk("the course-chat migrations re-run cleanly", async () => {
   for (const f of ["20261017000000_course_groups.sql", "20261018000000_course_groups_rollover_params.sql"]) await db.exec(read(`migrations/${f}`));
+  // Their grants still name anon: migration 79 (signed in only) closes the API to signed-out callers again, as live.
+  await db.exec(read("migrations/20261213000000_signed_in_only.sql"));
 });
+// True when a signed-out caller is refused (migration 79, signed in only); anything else is a real failure.
+const refused = async (fn) => { try { await asAnon(fn); return false; } catch (e) { if (/permission denied/.test(e.message)) return true; throw e; } };
 const one = async (p) => (await p).rows[0];
 const rows = async (p) => (await p).rows;
 const count = async (sql, params = []) => Number((await one(db.query(sql, params))).n);
@@ -68,11 +72,10 @@ await expectOk("a forged course_group_id on a class is ignored: the trigger deci
   if (!c2.course_group_id) throw new Error("no group of its own");
   if ((await members(g1.conversation_id)).includes(C)) throw new Error("C got into A's chat");
 });
-await expectOk("only members can read a course group row; strangers and visitors see nothing", async () => {
+await expectOk("only members can read a course group row; strangers see nothing and signed-out callers are refused", async () => {
   const seen = await as(C, () => rows(db.query("select id from public.course_groups where id = $1", [g1.id])));
   if (seen.length !== 0) throw new Error("C can read A's group");
-  const anon = await asAnon(() => rows(db.query("select id from public.course_groups where id = $1", [g1.id])));
-  if (anon.length !== 0) throw new Error("anon can read a group");
+  if (!(await refused(() => db.query("select id from public.course_groups where id = $1", [g1.id])))) throw new Error("signed out was answered");
   const mine = await as(A, () => rows(db.query("select id from public.course_groups where id = $1", [g1.id])));
   if (mine.length !== 1) throw new Error("A cannot read their own group");
 });

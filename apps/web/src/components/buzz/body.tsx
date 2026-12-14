@@ -6,10 +6,10 @@
  * feed card and the thread page. A placeholder arrives with no title and no media.
  */
 import { useEffect, useRef, useState } from "react";
-import Image from "next/image";
+import Image from "@/components/ui/image";
 import Link from "next/link";
 import { Play } from "lucide-react";
-import { BUZZ_FEED_COPY, type Buzz, type BuzzMedia } from "@apartment-book/shared";
+import { BUZZ_FEED_COPY, type Buzz, type BuzzMedia, uploadSrc } from "@apartment-book/shared";
 import { isOptimizableImage } from "@/lib/images";
 import { cn } from "@/lib/utils";
 import { Lightbox } from "@/components/photos/lightbox";
@@ -75,7 +75,7 @@ function Tile({ photo, index, count, aspect, onOpen, className }: { photo: Photo
         <Image src={photo.url} alt="" fill sizes="(min-width: 640px) 470px, 100vw" placeholder={photo.blur ? "blur" : "empty"} blurDataURL={photo.blur ?? undefined} className="object-cover" />
       ) : (
         // eslint-disable-next-line @next/next/no-img-element -- a host next/image does not serve (local previews, drawn fixtures)
-        <img src={photo.url} alt="" loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover" />
+        <img src={uploadSrc(photo.url)} alt="" loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover" />
       )}
     </button>
   );

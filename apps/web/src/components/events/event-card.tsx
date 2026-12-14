@@ -1,4 +1,4 @@
-import Image from "next/image";
+import Image from "@/components/ui/image";
 import Link from "next/link";
 import { BadgeCheck, Briefcase, CalendarDays, Church, Cpu, Globe2, GraduationCap, HandHeart, HeartPulse, MapPin, Music, Palette, PartyPopper, Trophy, type LucideIcon } from "lucide-react";
 import { categoryLabel, eventPath, eventWhen, type EventSummary } from "@apartment-book/shared";

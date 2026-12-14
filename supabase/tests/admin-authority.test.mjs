@@ -109,10 +109,9 @@ async function pendingBusiness(db, email) {
     check((await standing(EX)) === null, "still an admin");
   });
 
-  await expectOk("signed out: not an admin, and no pending business", async () => {
-    check((await asAnon(() => val(db.query("select public.is_admin()")))) === false, "is_admin");
-    check((await asAnon(async () => (await db.query("select id from public.businesses where id = $1", [business])).rows.length)) === 0, "read it");
-  });
+  // Since migration 79 (signed in only) a signed-out caller is refused outright, so neither question gets an answer.
+  await expectError("signed out: is_admin() is not callable", () => asAnon(() => db.query("select public.is_admin()")), "permission denied");
+  await expectError("signed out: no business is readable, a pending one included", () => asAnon(() => db.query("select id from public.businesses where id = $1", [business])), "permission denied");
   await expectError("admin_standing() is not callable signed out", () => asAnon(() => db.query("select public.admin_standing()")), "permission denied");
   await expectError("require_admin() is still not callable through the API", () => as(ADMIN, () => db.query("select public.require_admin()"), MFA), "permission denied");
 

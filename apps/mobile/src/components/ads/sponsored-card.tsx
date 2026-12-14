@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Alert, Pressable, Text, View } from "react-native";
-import { Image } from "expo-image";
+import { Image } from "@/components/image";
 import { useRouter } from "expo-router";
 import {
   BUSINESS_REPORT_REASONS,

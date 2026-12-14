@@ -1,5 +1,5 @@
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
-import { Image } from "expo-image";
+import { Image } from "@/components/image";
 import { formatDuration, type UploadStatus } from "@/lib/message-attachments";
 import { textStyle } from "@/lib/theme";
 import { makeStyles, useColors } from "@/lib/theme-provider";

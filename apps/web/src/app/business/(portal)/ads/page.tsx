@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Megaphone, Plus } from "lucide-react";
-import { AD_PLACEMENTS, adDisplayStatus, clickRate, formatCents, getAdStats, listAds, mediaCover, mediaItems, teamRoleAllows, type Ad } from "@apartment-book/shared";
+import { AD_PLACEMENTS, adDisplayStatus, clickRate, formatCents, getAdStats, listAds, mediaCover, mediaItems, teamRoleAllows, type Ad, uploadSrc } from "@apartment-book/shared";
 import { requireBusiness } from "@/lib/business/portal";
 import { createClient } from "@/lib/supabase/server";
 import { formatDate } from "@/lib/utils";
@@ -82,7 +82,7 @@ function AdRow({ ad, stats }: { ad: Ad; stats: { impressions: number; reach: num
       <span className="relative h-14 w-14 shrink-0 overflow-hidden rounded-2xl bg-biz-surface-3">
         {thumb ? (
           // eslint-disable-next-line @next/next/no-img-element -- the business's own upload or the provider's poster
-          <img src={thumb} alt="" width={56} height={56} loading="lazy" decoding="async" className="h-full w-full object-cover" />
+          <img src={uploadSrc(thumb)} alt="" width={56} height={56} loading="lazy" decoding="async" className="h-full w-full object-cover" />
         ) : (
           <Megaphone className="absolute inset-0 m-auto h-5 w-5 text-biz-ink-4" />
         )}

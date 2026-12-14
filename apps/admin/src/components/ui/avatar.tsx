@@ -1,4 +1,4 @@
-import { initials } from "@apartment-book/shared";
+import { initials, uploadSrc } from "@apartment-book/shared";
 import { cn, safeHttpUrl } from "@/lib/utils";
 
 const sizes = {
@@ -17,7 +17,7 @@ export function Avatar({ name, src, size = "md", className }: { name: string | n
       className={cn("relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand-100 font-semibold text-brand-800", sizes[size], className)}
       title={name ?? undefined}
     >
-      {url ? <img src={url} alt={name ?? "Avatar"} className="h-full w-full object-cover" loading="lazy" /> : initials(name)}
+      {url ? <img src={uploadSrc(url)} alt={name ?? "Avatar"} className="h-full w-full object-cover" loading="lazy" /> : initials(name)}
     </span>
   );
 }

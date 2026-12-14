@@ -1,5 +1,5 @@
 import { Text, View } from "react-native";
-import { Image } from "expo-image";
+import { Image } from "@/components/image";
 import { initials } from "@apartment-book/shared";
 import { makeStyles, useColors } from "@/lib/theme-provider";
 import { useIsOnline } from "@/lib/presence";

@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, FlatList, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
-import { Image } from "expo-image";
+import { Image } from "@/components/image";
 import * as MediaLibrary from "expo-media-library/legacy";
 import Animated, { FadeIn, FadeOut, LinearTransition, ZoomIn, useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
 import { Icon } from "@/components/icon";

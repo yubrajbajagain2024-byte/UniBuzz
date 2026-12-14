@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BadgeCheck, Bookmark, Heart, MessageCircle, Play, Plus, Share2, Volume2, VolumeX } from "lucide-react";
-import { muxPlaybackUrl, muxPosterUrl, reelPath, sharedPostFromReel, timeAgo, type BusinessSummary, type Reel } from "@apartment-book/shared";
+import { muxPlaybackUrl, muxPosterUrl, reelPath, sharedPostFromReel, timeAgo, type BusinessSummary, type Reel, uploadSrc } from "@apartment-book/shared";
 import { canShareAudience, postLink } from "@/lib/post-details";
 import { cn } from "@/lib/utils";
 import { useSaveToggle } from "@/components/common/save-button";
@@ -411,7 +411,7 @@ export function ReelVideo({ src, poster, active, near, eager, onDoubleTap }: { s
     <>
       <video ref={ref} poster={poster} muted={!sound} loop playsInline preload={near ? "auto" : "none"} onPlaying={() => setStarted(true)} className="absolute inset-0 h-full w-full object-cover" />
       {/* eslint-disable-next-line @next/next/no-img-element -- poster frame from the video provider */}
-      <img src={poster} alt="" loading={eager ? "eager" : "lazy"} className={cn("pointer-events-none absolute inset-0 h-full w-full object-cover transition-opacity duration-200", started ? "opacity-0" : "opacity-100")} />
+      <img src={uploadSrc(poster)} alt="" loading={eager ? "eager" : "lazy"} className={cn("pointer-events-none absolute inset-0 h-full w-full object-cover transition-opacity duration-200", started ? "opacity-0" : "opacity-100")} />
       <button type="button" onClick={onTap} aria-label={userPaused ? "Play" : "Pause"} className="absolute inset-0 z-10 flex cursor-pointer items-center justify-center focus:outline-none">
         {userPaused ? (
           <span className="flex h-16 w-16 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur">

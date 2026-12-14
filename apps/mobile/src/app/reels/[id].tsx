@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, PixelRatio, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, type ListViewToken } from "react-native";
-import { Image } from "expo-image";
+import { Image } from "@/components/image";
 import { useIsFocused, useLocalSearchParams, useNavigation, usePreventRemove, useRouter } from "expo-router";
 import { GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
 import Animated, { Easing, runOnJS, useAnimatedReaction, useAnimatedStyle, useDerivedValue, useSharedValue, withDelay, withSpring, withTiming, type SharedValue } from "react-native-reanimated";

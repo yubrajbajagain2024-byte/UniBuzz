@@ -1,4 +1,4 @@
-import Image from "next/image";
+import Image from "@/components/ui/image";
 import Link from "next/link";
 import { ArrowUpRight, BadgeCheck, Building2, Globe, MapPin, MessageCircle, MoreHorizontal, Phone, Store } from "lucide-react";
 import {

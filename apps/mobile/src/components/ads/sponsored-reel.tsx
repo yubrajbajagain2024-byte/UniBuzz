@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
-import { Image } from "expo-image";
+import { Image } from "@/components/image";
 import { useVideoPlayer, VideoView } from "expo-video";
 import { adCtaLabel, muxPlaybackUrl, muxPosterUrl, type FeedAd } from "@apartment-book/shared";
 import { Avatar } from "@/components/avatar";

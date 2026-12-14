@@ -3,10 +3,12 @@
 import { boot, read, expectOk, expectError, done } from "./harness.mjs";
 const { db, mk, as, asAnon } = await boot();
 // Migrations 19 and 21 replace some of these functions (21 closes are_friends), so a re-run replays all three in order,
-// as a fresh setup would.
+// as a fresh setup would, then 79, which closes them to signed-out visitors (the old migrations grant them to anon).
 await expectOk("the profile-page migration re-runs cleanly", async () => {
-  for (const f of ["20260927000000_profile_page.sql", "20260928000000_profile_page_tuning.sql", "20261010000000_private_follow_lists.sql"]) await db.exec(read(`migrations/${f}`));
+  for (const f of ["20260927000000_profile_page.sql", "20260928000000_profile_page_tuning.sql", "20261010000000_private_follow_lists.sql", "20261213000000_signed_in_only.sql"]) await db.exec(read(`migrations/${f}`));
 });
+// Signed-out visitors are refused outright since migration 79 (UniBuzz is for signed-in students only).
+const refused = async (fn) => { try { await asAnon(fn); return false; } catch (e) { if (/permission denied/.test(e.message)) return true; throw e; } };
 const one = async (p) => (await p).rows[0];
 const rows = async (p) => (await p).rows;
 const A = await mk("a@txstate.edu", "Sunil Sherpa"), B = await mk("b@txstate.edu", "Bob Builder"), C = await mk("c@txstate.edu", "Carol Chen"), D = await mk("d@txstate.edu", "Sunil Sherpa");
@@ -52,7 +54,7 @@ await expectError("settings: only public, friends or private", () => setVis(A, "
 await expectOk("access: the owner sees everything; a stranger sees only what is public; friends see friends-only parts", async () => {
   let r = await access(A, A); if (!r.classes || !r.saved || !r.liked) throw new Error("owner: " + JSON.stringify(r));
   r = await access(B, A); if (r.classes || r.saved || !r.liked) throw new Error("stranger: " + JSON.stringify(r));
-  r = await access(null, A); if (r.classes || r.saved || !r.liked) throw new Error("signed out: " + JSON.stringify(r));
+  if (!(await refused(() => db.query("select * from public.profile_section_access($1)", [A])))) throw new Error("signed out was not refused");
   await follow(A, B); r = await access(B, A); if (r.classes) throw new Error("one-way follow counted as friends");
   await follow(B, A); r = await access(B, A); if (!r.classes || r.saved) throw new Error("friend: " + JSON.stringify(r));
 });
@@ -67,13 +69,13 @@ await expectOk("classes: the owner adds 'cs3358 ' and it is stored as 'CS 3358';
 await expectError("classes: the same class twice in a semester is refused", () => as(A, () => db.query("insert into public.profile_classes (user_id, term, code) values ($1, 'Fall 2026', 'CS3358')", [A])), "already on your Fall 2026 classes");
 await expectError("classes: a made-up semester name is refused", () => as(A, () => db.query("insert into public.profile_classes (user_id, term, code) values ($1, 'Autumn 2026', 'CS 1428')", [A])), "profile_classes_term_check");
 await expectError("classes: nobody adds classes to someone else's profile", () => as(B, () => db.query("insert into public.profile_classes (user_id, term, code) values ($1, 'Fall 2026', 'CS 1428')", [A])), "row-level security");
-await expectOk("classes: friends-only shows them to a friend (Bob) and hides them from a stranger (Carol) and from signed-out visitors", async () => {
+await expectOk("classes: friends-only shows them to a friend (Bob) and hides them from a stranger (Carol); signed-out visitors are refused", async () => {
   const sel = "select code from public.profile_classes where user_id = $1 order by code";
   if ((await as(B, () => rows(db.query(sel, [A])))).length !== 2) throw new Error("friend sees none");
   if ((await as(C, () => rows(db.query(sel, [A])))).length !== 0) throw new Error("stranger sees classes");
-  if ((await asAnon(() => rows(db.query(sel, [A])))).length !== 0) throw new Error("signed-out visitor sees classes");
+  if (!(await refused(() => db.query(sel, [A])))) throw new Error("signed-out visitor was not refused");
   await setVis(A, "classes_visibility", "public");
-  if ((await asAnon(() => rows(db.query(sel, [A])))).length !== 2) throw new Error("public classes hidden");
+  if ((await as(C, () => rows(db.query(sel, [A])))).length !== 2) throw new Error("public classes hidden from a stranger");
   await setVis(A, "classes_visibility", "private");
   if ((await as(B, () => rows(db.query(sel, [A])))).length !== 0) throw new Error("private classes shown to a friend");
   if ((await as(A, () => rows(db.query(sel, [A])))).length !== 2) throw new Error("owner lost their own classes");
@@ -160,9 +162,10 @@ await expectOk("profile numbers: posts, reels and every like received (posts, re
   const s = await as(B, () => one(db.query("select * from public.profile_stats($1)", [A])));
   if (Number(s.posts) !== 1 || Number(s.reels) !== 1 || Number(s.likes_received) !== 4) throw new Error(JSON.stringify(s));
 });
-await expectOk("views: counted per post for anyone to read", async () => {
+await expectOk("views: counted per post for any student to read (signed out, refused)", async () => {
   await db.query("insert into public.post_views (target_type, target_id, viewer_key) values ('post',$1,'k1'),('post',$1,'k2')", [p1]);
-  const v = await asAnon(() => one(db.query("select views from public.post_view_counts('post', array[$1]::uuid[])", [p1])));
+  const v = await as(C, () => one(db.query("select views from public.post_view_counts('post', array[$1]::uuid[])", [p1])));
+  if (!(await refused(() => db.query("select views from public.post_view_counts('post', array[$1]::uuid[])", [p1])))) throw new Error("signed out was not refused");
   if (Number(v.views) !== 2) throw new Error("views " + v.views);
 });
 await expectOk("pins: the author pins (the time is stamped), a new post never starts pinned, re-pinning keeps the order", async () => {

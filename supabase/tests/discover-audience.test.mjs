@@ -2,7 +2,7 @@
 // trending topics, accounts to follow) are built from Global posts only, so a campus, friends-only or chosen-people
 // post never trends and its #tags never show to anyone in Discover; the readers still show each post to exactly the
 // people its audience allows (topic pages, as the caller). The migration re-runs, and its rollback restores Discover's
-// own refresh (which ranks every post again).
+// own refresh (which ranks every post again). Since migration 79 (signed in only) a signed-out caller is refused.
 import { boot, read, expectOk, done } from "./harness.mjs";
 
 const MIGRATION = "migrations/20261104000100_discover_audience.sql";
@@ -47,9 +47,10 @@ await expectOk("only the Global post's tag trends", async () => {
   check(tags.includes("openmic"), JSON.stringify(tags));
   for (const t of PRIVATE_TAGS) check(!tags.includes(t), `#${t} trends`);
 });
-await expectOk("nobody finds a non-public tag through Discover's topic search, signed in or out", async () => {
+await expectOk("nobody finds a non-public tag through Discover's topic search; signed out it is refused", async () => {
+  try { await asAnon(() => db.query("select tag from public.discover_search_topics('surpr', 10)")); throw new Error("signed out was answered"); }
+  catch (e) { if (!/permission denied/.test(e.message)) throw e; }
   for (const [who, run] of [
-    ["signed out", (fn) => asAnon(fn)],
     ["a stranger", (fn) => as(CY, fn)],
     ["a friend", (fn) => as(BO, fn)],
     ["the author", (fn) => as(ANA, fn)],

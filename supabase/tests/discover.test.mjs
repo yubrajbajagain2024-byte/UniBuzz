@@ -1,8 +1,9 @@
 // Migration 44 (Discover, 20261103000300_discover.sql) against PGlite, in production's order (CampConnect Admin's
 // moderation included): hashtags match the apps' captions, the rankings cover every campus and order by engagement and
 // age, and every reader still obeys the rules on posts and profiles (blocks either way, posts hidden by moderators,
-// suspended authors), signed in or out. Clients cannot write the rankings or run the refresh. The migration re-runs, its
-// rollback removes it, and a database without CampConnect Admin's moderation runs it too.
+// suspended authors). Since migration 79 (signed in only) a signed-out caller is refused. Clients cannot write the
+// rankings or run the refresh. The migration re-runs, its rollback removes it, and a database without CampConnect
+// Admin's moderation runs it too.
 import { register } from "node:module";
 import { boot, read, expectOk, expectError, done } from "./harness.mjs";
 
@@ -181,13 +182,11 @@ await expectOk("a suspended author's posts and account leave Discover", async ()
   await db.query("update public.account_restrictions set lifted_at = now() where user_id = $1", [D]);
   await refresh();
 });
-await expectOk("signed out, Discover still shows posts, topics and people", async () => {
-  const got = await asAnon(async () => ({
-    posts: ids((await db.query("select post_id from public.discover_feed(null, 50, 0)")).rows),
-    topics: (await db.query("select tag from public.discover_topics(10)")).rows.length,
-    people: (await db.query("select id from public.discover_accounts(null, 20, 0)")).rows.length,
-  }));
-  check(got.posts.includes(pA) && got.posts.includes(pC) && got.topics > 0 && got.people === 5, JSON.stringify(got));
+await expectOk("signed out, Discover's posts, topics and people are refused (migration 79)", async () => {
+  for (const sql of ["select post_id from public.discover_feed(null, 50, 0)", "select tag from public.discover_topics(10)", "select id from public.discover_accounts(null, 20, 0)"]) {
+    try { await asAnon(() => db.query(sql)); throw new Error(`signed out was answered: ${sql}`); }
+    catch (e) { if (!/permission denied/.test(e.message)) throw e; }
+  }
 });
 
 // --- Only the database writes the rankings ----------------------------------------------------------------------------
@@ -223,7 +222,7 @@ await expectOk("without CampConnect Admin's hidden_at and suspensions, the refre
   await bare.as(E, () => bare.db.query("insert into public.feed_posts (author_id, kind, body) values ($1, 'post', 'Hello #campus')", [E]));
   const r = (await bare.db.query("select public.discover_refresh() as r")).rows[0].r;
   check(r.posts === 1 && r.topics === 1 && r.accounts === 1, JSON.stringify(r));
-  const rows = (await bare.asAnon(() => bare.db.query("select post_id from public.discover_feed(null, 10, 0)"))).rows;
+  const rows = (await bare.as(E, () => bare.db.query("select post_id from public.discover_feed(null, 10, 0)"))).rows;
   check(rows.length === 1, JSON.stringify(rows));
 });
 

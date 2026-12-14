@@ -1,6 +1,6 @@
 import { memo, useCallback, useRef } from "react";
 import { Pressable, StyleSheet, Text, View, type GestureResponderEvent, type ViewInstance } from "react-native";
-import { Image } from "expo-image";
+import { Image } from "@/components/image";
 import type { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { compactCount, type ProfileTile, type ProfileTileType } from "@apartment-book/shared";

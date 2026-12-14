@@ -1,11 +1,10 @@
 # CLAUDE.md — UniBuzz
 
-Shared instructions for every AI session (and person) working in this repository: what the project
-is, how to work in it, and the rules that do not change week to week. **This file is the single
-source of truth on `main`**: branches inherit it unchanged, and nothing branch-specific or
-status-like belongs in it. Never add a per-branch copy or another instruction file on a branch;
-change these files through a PR into `main`. Keep it under 200 lines. Status, history and branch
-notes live in [docs/](docs/README.md).
+Shared instructions for every AI session (and person) working in this repository: what the project is, how to
+work in it, and the rules that do not change week to week. **This file is the single source of truth on `main`**:
+branches inherit it unchanged, and nothing branch-specific or status-like belongs in it. Never add a per-branch copy
+or another instruction file on a branch; change these files through a PR into `main`. Keep it under 200 lines.
+Status, history and branch notes live in [docs/](docs/README.md).
 
 More specific instructions load when you work in these folders:
 [apps/mobile/CLAUDE.md](apps/mobile/CLAUDE.md), [supabase/CLAUDE.md](supabase/CLAUDE.md), and
@@ -14,9 +13,10 @@ that `next dev` writes itself. Leave those alone.
 
 ## The project
 
-**UniBuzz** is a private social network for verified university students, launching at Texas
-State University. Sign-up is limited to the email domains on the `universities` table
-(`txstate.edu` today), checked by the form and by a `before insert` trigger on `auth.users`.
+**UniBuzz** is a private social network for verified university students, launching at Texas State University.
+Sign-up is limited to the email domains on the `universities` table (`txstate.edu` today), checked by the form and by
+a `before insert` trigger on `auth.users`. **Signed in only:** signed out, the apps show only Log in, Sign up and the
+public pages (Privacy, Terms, Guidelines, Support); the database answers almost nothing (migration 79).
 
 - **Social network first.** Lead with people, posts, Stories, Orbit, Buzz, Reels and messages. The
   app's bar is icons only (Home, Explore, Create, Messages, Profile); the calendar and magnifier by

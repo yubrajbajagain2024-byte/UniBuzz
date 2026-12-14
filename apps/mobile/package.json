@@ -68,7 +68,7 @@
     "ios": "expo start --ios",
     "android": "expo start --android",
     "web": "expo start --web",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && node scripts/check-route-guard.mjs && node scripts/check-image-imports.mjs",
     "export:ios": "expo export --platform ios",
     "ios:device": "node scripts/ios-device.mjs"
   },

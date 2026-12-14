@@ -2,7 +2,8 @@ import { useState } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { authErrorMessage, signInSchema } from "@apartment-book/shared";
-import { Button, Field, Screen } from "@/components/ui";
+import { AuthLinks } from "@/components/auth-links";
+import { Button, Field, PasswordField, Screen } from "@/components/ui";
 import { supabase } from "@/lib/supabase";
 import { textStyle } from "@/lib/theme";
 import { useColors } from "@/lib/theme-provider";
@@ -23,9 +24,7 @@ export default function LoginScreen() {
     const { error: err } = await supabase.auth.signInWithPassword(parsed.data);
     setBusy(false);
     if (err) return setError(authErrorMessage(err.message));
-    // Close only this modal: the screen underneath (a tab, the inbox, a search) re-renders signed in.
-    if (router.canGoBack()) router.back();
-    else router.replace("/(tabs)");
+    // Nothing to do here: the session flips the root layout's guards, which take the student Home (app/_layout.tsx).
   }
 
   return (
@@ -34,7 +33,7 @@ export default function LoginScreen() {
         <Text style={{ ...textStyle.title1, color: colors.text }}>Welcome back</Text>
         <Text style={{ color: colors.muted }}>Log in with your university email.</Text>
         <Field label="University email" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" textContentType="emailAddress" placeholder="you@txstate.edu" />
-        <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="password" textContentType="password" placeholder="••••••••" onSubmitEditing={submit} />
+        <PasswordField label="Password" value={password} onChangeText={setPassword} autoComplete="password" textContentType="password" placeholder="••••••••" onSubmitEditing={submit} />
         {error ? <Text style={{ color: colors.red }}>{error}</Text> : null}
         <Button title="Log in" size="large" onPress={submit} loading={busy} />
         <Pressable onPress={() => router.replace("/(auth)/signup")}>
@@ -43,6 +42,7 @@ export default function LoginScreen() {
         <Pressable onPress={() => router.push({ pathname: "/(auth)/forgot-password", params: email.trim() ? { email: email.trim() } : {} })} accessibilityRole="button">
           <Text style={{ textAlign: "center", color: colors.muted }}>Forgot password?</Text>
         </Pressable>
+        <AuthLinks />
         <View style={{ height: 24 }} />
       </KeyboardAvoidingView>
     </Screen>

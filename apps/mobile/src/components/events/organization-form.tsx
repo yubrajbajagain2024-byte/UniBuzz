@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Alert, ScrollView, StyleSheet, View } from "react-native";
-import { Image } from "expo-image";
+import { Image } from "@/components/image";
 import { createOrganization, ORGANIZATION_KINDS, organizationFormSchema, updateOrganization, type Organization, type OrganizationKind, type PhotoMeta } from "@apartment-book/shared";
 import { FormSection, Segmented } from "@/components/form";
 import { MediaPicker } from "@/components/photo-picker";
