@@ -1,7 +1,7 @@
 # signed-in-only
 
 - **Owner:** Sunil. **As of 2026-12-14:** branched from `main` at `7b73861` (PR #138). Written by an AI session. Kept
-  local and unpushed until the owner has approved migrations 79 to 81 for production (staging has passed, below).
+  local until 79 and 80 were live on production (2026-12-14); pushed then, PR #146, merged with the owner's approval.
 - **Purpose:** UniBuzz becomes signed-in only, like Facebook or Instagram (the owner's request, 2026-12-13): someone who
   is not signed in sees only Log in, Sign up and the public pages (Privacy Policy, Terms of Service, Community
   Guidelines, Help & Support), on the website and in the app; a returning session goes straight to Home; logging out or

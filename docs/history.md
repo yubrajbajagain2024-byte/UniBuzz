@@ -413,8 +413,8 @@ its file in `branches/`.
   details in the portal; only owners open or close a sign-up domain.
 - **2026-12-14 16:20 UTC (10:20 CST):** migration 79 (`signed-in-only`: signed in only) went live alone with the
   owner's approval. The API's signed-out role now reads only `universities` and calls only sign-up's three lookups;
-  signed-in students, the service role and the staff keep exactly what they had. The branch is kept local and
-  unpushed. Before it: staging 14/14, a full verified backup (`before-migration-79`); after it: privileges compared
+  signed-in students, the service role and the staff keep exactly what they had. The branch was kept local and
+  unpushed until 80 was live too. Before it: staging 14/14, a full verified backup (`before-migration-79`); after it: privileges compared
   with a snapshot, a visitor refused through the REST API, every row count as before, `verify.mjs --live` with no
   difference (83 migrations). Until the branch's PR deploys, the old website shows signed-out visitors empty pages.
 - **2026-12-14 16:26 UTC (10:26 CST):** migration 80 (`signed-in-only`: who may read an uploaded photo) went live

@@ -54,7 +54,7 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
   Uploaded photos become private (migrations 80 and 81): shown only through signed links, to signed-in people who can
   see what shows them. As of 2026-12-14: **79, 80 and 81 applied on staging and checked there** (scripts, the website
   in Chrome, the app on the Simulator); **79 and 80 live on production since 16:20 and 16:26 UTC** (the old website's
-  signed-out pages load empty until the PR deploys; the bucket is still public); branch local and unpushed. Next, each
+  signed-out pages load empty until the PR deploys; the bucket is still public); PR #146. Next, each
   on the owner's approval: the PR merged and an EAS update, then 81 once the update has reached people. Left open: a link that cold-starts a store build (Expo Go cannot show it; check on a phone); one item about 81 is kept out of this public repository until it is resolved (the owner has it);
   videos keep public Mux playback
   (signed playback is the owner's call); the Help & Support page needs a real contact address.
