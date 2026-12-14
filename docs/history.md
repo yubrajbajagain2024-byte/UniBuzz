@@ -431,3 +431,13 @@ its file in `branches/`.
   to run the route and image guards. Expo counts `apps/mobile/package.json` scripts in the fingerprint, so no update
   would have reached an installed build. `mobile-typecheck-script` put the line back and runs both guards from the
   root's `typecheck` and `check`; both fingerprints then matched.
+- **2026-12-14 16:51 UTC:** PR #147 (`mobile-typecheck-script`) merged, deploying both sites unchanged (both
+  production builds of `ef30d22` succeeded). Then, with the owner's approval, an EAS update from `ef30d22` to the
+  `preview` channel (iOS group `51dbb202`, runtime `13d1b42f…`, build `02f69997`; Android group `1743b68f`, runtime
+  `cfe89d97…`, build `0f72ddb9`): the signed-in guard, links returning after login and signed photo links reach the
+  testers' builds. The bundles name production's project, not staging's. 81 waits for the update to reach people.
+- **2026-12-14 21:24 UTC (15:24 CST):** migration 81 (`signed-in-only`: the `uploads` bucket private) went live alone
+  with the owner's approval, after the testers had taken the app's update and checked it (the owner's report). Uploaded
+  photos now open only through links signed for a signed-in person who may see them. Before it: a full verified backup
+  (`before-migration-81`), staging with the same code; after it: every file refused signed out at each kind of
+  address, each account reading what it read before, `verify.mjs --live` with no difference (85 migrations).
