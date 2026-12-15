@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Alert, Linking, Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
-import { Image } from "expo-image";
+import { Image } from "@/components/image";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import {
   BUSINESS_REPORT_REASONS,

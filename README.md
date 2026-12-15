@@ -8,6 +8,17 @@ UniBuzz is a **social network for verified university students**. Students conne
 
 It launches first at **Texas State University (TXST)**, with plans to expand to campuses worldwide.
 
+**Signed in only.** Like Facebook and Instagram, nothing inside UniBuzz shows before you sign in with a confirmed
+university email. Signed out, the website and the app open on Log in, and only Sign up, Forgot password and the public
+pages (Privacy Policy, Terms of Service, Community Guidelines, Help & Support) open besides; a returning session goes
+straight to Home, and logging out or a session that ends goes back to Log in. The website's `proxy.ts` and its
+signed-in layout send everyone else to `/login` (the public paths are `isSignedOutPath()` in
+`packages/shared/src/auth.ts`); the app's `_layout.tsx` guards every screen with `Stack.Protected`; and the database
+refuses the API's signed-out role everything but sign-up's lookups (migration 79), so neither a typed address nor a
+direct API request gets around the pages. A link opened while signed out (a post, a profile) opens after
+logging in, on the website (`?next=`) and in the app (`+native-intent.tsx`). Uploaded photos are private too (see
+"Photos" below). Every password field has an eye button to show or hide it.
+
 **Mission:** connect students, clubs, organizations and campus communities in one place, so university life is more social, more connected and more convenient.
 
 Facebook began as a network for college students and then became a network for everyone. UniBuzz brings back that university-only feel. It isn't a general social network, and it isn't an apartment or marketplace app. It's the digital home of campus life.
@@ -96,13 +107,14 @@ The sections below describe how each feature is built, the social network first 
 Photos are the product, so the pipeline never degrades them:
 
 - **Originals are stored untouched.** The browser uploads the exact file to Supabase Storage (JPG, PNG, WEBP, GIF or HEIC, up to 25 MB each, up to 12 per listing). Nothing is resized or re-encoded on upload.
-- **Sharp on every screen.** Feeds and detail pages render through Next.js image optimization at quality 85 to 90 in AVIF/WebP with a size chosen for the viewer's screen (`images.qualities`, `deviceSizes` and `formats` in `apps/web/next.config.ts`). The full-screen viewer shows the original file itself, and its "Original" button opens it directly.
+- **Private to signed-in students** (migrations 80 and 81). The `uploads` bucket is private: a photo opens for its uploader and for a signed-in person who can see a post, story, listing, message, event or profile that shows it (`upload_visible()`, run with the reader's own row-level security; staff with their second factor see all). The website's `/api/uploads/<path>` (in `apps/web` and `apps/admin`) checks the session and answers with a one-hour signed link, 401 signed out and 404 refused; pages point there through `uploadSrc()` and the `Image` wrapper (`apps/web/src/components/ui/image.tsx`; ESLint forbids `next/image` elsewhere). The app signs addresses in batches (`createUploadSigner` in `packages/shared/src/uploads.ts`, through `apps/mobile/src/components/image.tsx`) and caches each picture under its file's path, and clears links and caches when you log out.
+- **Sharp on every screen.** An upload is shown as its original file (`unoptimized`, as Next.js advises for images behind a sign-in, so each signed link is not cached for everyone); other pictures render through Next.js image optimization at quality 85 to 90 in AVIF/WebP with a size chosen for the viewer's screen (`images.qualities`, `deviceSizes` and `formats` in `apps/web/next.config.ts`). The full-screen viewer shows the original file itself, and its "Original" button opens it directly.
 - **No blank boxes.** At upload time the browser reads each photo's dimensions and builds a tiny blurred preview (about 1 KB) that is saved as `image_meta` next to the listing. Feeds show the blur instantly and fade in the real photo, and layouts never jump.
 - **Instagram-style feed.** Cards are photo-first with swipeable multi-photo carousels, a photo counter and dots, price overlaid on the photo, a bookmark button, and double-tap to save with a burst animation. Feeds load more as you scroll ("You're all caught up" at the end) and open with a stories-style strip: closest to campus on Home, fresh finds on Marketplace.
 - **Detail pages.** Swipeable hero, thumbnail strip, and a full-screen viewer with swipe, arrow keys, double-tap zoom and the original download.
 - **Uploader.** Drag and drop or pick files, instant previews while uploading, per-photo progress and errors, reorder, and "Make cover".
 
-Vercel's Hobby plan optimizes up to 5,000 distinct source images per month. If the site outgrows that, upgrade the Vercel plan or move rendition generation to Supabase image transformations (Pro plan).
+Uploads no longer go through Vercel's optimizer (its Hobby plan allows 5,000 distinct source images a month). If originals prove too heavy on phones, Supabase image transformations (Pro plan) can make sized renditions behind the same signed links.
 
 ## Notifications
 
@@ -212,7 +224,7 @@ Moderation and Trust & Safety:
     - A review never closes a self-harm report (it is about the person, not the content) or a queue item about someone's wellbeing or on legal hold; an escalated item is closed only when an admin acts.
     - As in the console, nobody reviews content they wrote or reported, and a moderator cannot act on an escalated item or one on legal hold.
     - The console's Approve, Restore and granted appeals bring back only what reports hid, never a hide staff made by hand, and write CampConnect Admin's audit log when they do.
-  - **Not covered:** a hidden photo's Storage URL keeps working until the media worker quarantines it.
+  - **Photos:** since migration 81 a hidden item's photo opens only for its uploader and staff (`upload_visible()` follows the row's own rules), and never signed out; the media worker still quarantines it.
 - **Sanctions outside Buzz.** As in UniVerse, sanctions also hold outside Buzz:
   - a mute, a suspension, a ban or an unacknowledged warning refuses new posts, reels, comments, listings and roommate posts at the database;
   - suspended and banned accounts cannot send messages, but muted people can still answer in their chats.
@@ -287,8 +299,8 @@ database, and a student reads only their own rows.
 deterministic: a picked interest (+3), the categories the person keeps saving and opening (up to +2.5), a followed
 organization (+4), how soon it is (+3 tonight, half of that in a week), how many others saved or opened it, a picture, a
 verified organization; a cancellation counts against. Among the first five rows one organization does not take a third
-row in a row while something else scores within a point. The pills always apply on top. Signed out, time and popularity
-alone.
+row in a row while something else scores within a point. The pills always apply on top. (Signed out, before
+migration 79, time and popularity alone; since 79 nobody signed out reaches Events.)
 
 **Staff.** `/admin/events` in the Trust & Safety console: the counts, the feeds (status of the last sync, its error, Sync
 now, add, edit, delete), the organizations (verify, unverify, hide, restore, with a note) and the events (hide, cancel,
@@ -297,7 +309,7 @@ written in the same transaction by the `events_console_*` functions, which answe
 two-factor sign-in like the rest of the console.
 
 **Multi-campus.** Every event, feed and organization belongs to a university; every university has a time zone; the
-Events shows the signed-in student's campus (everything, signed out). A new campus is a seed row with its zone.
+Events shows the signed-in student's campus. A new campus is a seed row with its zone.
 
 ## Business portal
 

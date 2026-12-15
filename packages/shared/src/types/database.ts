@@ -2264,6 +2264,19 @@ export type Database = {
         Args: { p_email: string };
         Returns: string | null;
       };
+      // Migration 80: who may read a file of the uploads bucket (Storage's read rule calls it; the apps sign links instead).
+      upload_visible: {
+        Args: { p_name: string };
+        Returns: boolean;
+      };
+      upload_buzz_visible: {
+        Args: { p_name: string };
+        Returns: boolean;
+      };
+      upload_staff_reader: {
+        Args: Record<string, never>;
+        Returns: boolean;
+      };
       allowed_email_domains: {
         Args: Record<PropertyKey, never>;
         Returns: string[];

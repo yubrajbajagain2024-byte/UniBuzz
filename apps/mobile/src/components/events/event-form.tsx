@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import DateTimePicker, { DateTimePickerAndroid } from "@react-native-community/datetimepicker";
-import { Image } from "expo-image";
+import { Image } from "@/components/image";
 import { useRouter } from "expo-router";
 import { createEvent, EVENT_CATEGORIES, eventFormSchema, listMyOrganizations, updateEvent, type EventCategory, type EventSummary, type PhotoMeta } from "@apartment-book/shared";
 import { CheckRow, FormSection, Segmented } from "@/components/form";

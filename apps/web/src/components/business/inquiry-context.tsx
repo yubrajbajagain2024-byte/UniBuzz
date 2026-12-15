@@ -1,4 +1,4 @@
-import Image from "next/image";
+import Image from "@/components/ui/image";
 import { ChevronRight } from "lucide-react";
 import { inquiryKindLabel, type InquiryTarget } from "@apartment-book/shared";
 import { isOptimizableImage } from "@/lib/images";

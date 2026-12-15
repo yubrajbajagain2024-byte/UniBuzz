@@ -2,11 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import Image from "next/image";
+import Image from "@/components/ui/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Check, Link2, Search, Share, Users, X } from "lucide-react";
-import { APP_NAME, listFriends, sharedPostNoun, shareFailureSummary, type ProfileSummary, type SharedPost } from "@apartment-book/shared";
+import { APP_NAME, listFriends, sharedPostNoun, shareFailureSummary, type ProfileSummary, type SharedPost, uploadSrc } from "@apartment-book/shared";
 import { sendSharedPostAction } from "@/lib/actions/messages";
 import { isOptimizableImage } from "@/lib/images";
 import { createClient } from "@/lib/supabase/client";
@@ -253,7 +253,7 @@ function ShareSheet({ sharedPost, url, onClose, currentUser }: Omit<ShareDialogP
               <Image src={sharedPost.image_url} alt="" width={44} height={44} sizes="44px" className="h-11 w-11 shrink-0 rounded-lg bg-gray-100 object-cover" />
             ) : (
               // eslint-disable-next-line @next/next/no-img-element -- a snapshot URL from a host next/image does not serve
-              <img src={sharedPost.image_url} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" className="h-11 w-11 shrink-0 rounded-lg bg-gray-100 object-cover" />
+              <img src={uploadSrc(sharedPost.image_url)} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" className="h-11 w-11 shrink-0 rounded-lg bg-gray-100 object-cover" />
             )
           ) : (
             <Avatar name={sharedPost.author.name} src={sharedPost.author.avatar_url} size="md" className="h-11 w-11" />

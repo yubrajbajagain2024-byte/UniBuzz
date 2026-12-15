@@ -4,7 +4,9 @@
 import { boot, read, expectOk, expectError, done } from "./harness.mjs";
 const MIGRATION = "migrations/20261010000000_private_follow_lists.sql";
 const { db, mk, as, asAnon } = await boot();
-await expectOk("the private-follow-lists migration re-runs cleanly", async () => { await db.exec(read(MIGRATION)); });
+// Then 79 again, as file order would: the old migration grants its functions to signed-out visitors, which 79 closes.
+const SIGNED_IN_ONLY = "migrations/20261213000000_signed_in_only.sql";
+await expectOk("the private-follow-lists migration re-runs cleanly", async () => { await db.exec(read(MIGRATION)); await db.exec(read(SIGNED_IN_ONLY)); });
 
 const one = async (p) => (await p).rows[0];
 const rows = async (p) => (await p).rows;
@@ -25,6 +27,8 @@ const unblock = (blocker, blocked) => as(blocker, () => db.query("delete from pu
 const leftBehind = (from, to) => db.query("insert into public.follows (follower_id, followee_id) values ($1,$2) on conflict do nothing", [from, to]);
 const pair = "(follower_id = $1 and followee_id = $2) or (follower_id = $2 and followee_id = $1)";
 const viewer = (uid, fn) => (uid ? as(uid, fn) : asAnon(fn));
+// Signed-out visitors are refused outright since migration 79 (UniBuzz is for signed-in students only).
+const refused = async (fn) => { try { await asAnon(fn); return false; } catch (e) { if (/permission denied/.test(e.message)) return true; throw e; } };
 const followRows = (uid, where = "true", params = []) => viewer(uid, () => rows(db.query(`select follower_id, followee_id from public.follows where ${where}`, params)));
 const stats = async (uid, ids) => (await viewer(uid, () => rows(db.query("select * from public.follow_stats($1::uuid[])", [ids])))).sort((a, b) => (a.user_id < b.user_id ? -1 : 1));
 const statsOf = async (uid, id) => (await stats(uid, [id]))[0];
@@ -44,15 +48,16 @@ await befriend(W, BEN); await follow(W, O);
 const MUTUAL = byName([ANN, ANN2, BEN, CAT, HAL, IVY]);
 
 // --- rows ----------------------------------------------------------------------------------------------------------
-await expectOk("rows: signed out reads none; Wes reads only his own, so Omar's followers show him alone; a join through profiles (an API embed) finds no more", async () => {
-  if ((await followRows(null)).length !== 0) throw new Error("signed out read follows");
+await expectOk("rows: signed out is refused; Wes reads only his own, so Omar's followers show him alone; a join through profiles (an API embed) finds no more", async () => {
+  if (!(await refused(() => db.query("select 1 from public.follows")))) throw new Error("signed out was not refused");
   const mine = await followRows(W);
   if (mine.length !== 3 || mine.some((r) => r.follower_id !== W && r.followee_id !== W)) throw new Error("Wes read: " + JSON.stringify(mine));
   const omars = await followRows(W, "followee_id = $1", [O]);
   if (omars.length !== 1 || omars[0].follower_id !== W) throw new Error("Omar's followers as Wes: " + JSON.stringify(omars));
   const embed = "select (select count(*)::int from public.follows f where f.followee_id = p.id) as followers, (select count(*)::int from public.follows f where f.follower_id = p.id) as following from public.profiles p where p.id = $1";
-  const w = await as(W, () => one(db.query(embed, [O]))), anon = await asAnon(() => one(db.query(embed, [O])));
-  if (w.followers !== 1 || w.following !== 0 || anon.followers !== 0 || anon.following !== 0) throw new Error(`embed: Wes ${JSON.stringify(w)}, signed out ${JSON.stringify(anon)}`);
+  const w = await as(W, () => one(db.query(embed, [O])));
+  if (w.followers !== 1 || w.following !== 0) throw new Error(`embed: Wes ${JSON.stringify(w)}`);
+  if (!(await refused(() => db.query(embed, [O])))) throw new Error("embed signed out was not refused");
 });
 await expectOk("rows: the follower and the person followed each read their own row (Eve → Omar); Vera, a friend of both, does not", async () => {
   const where = "follower_id = $1 and followee_id = $2";
@@ -68,8 +73,9 @@ await expectOk("rows: the owner reads every one of their followers and everyone 
 });
 
 // --- counts --------------------------------------------------------------------------------------------------------
-await expectOk("counts: Omar shows 11 followers and 10 following to himself, Vera, Wes and signed out; the flags are each viewer's own", async () => {
-  for (const [who, uid, byMe, me] of [["Omar", O, false, false], ["Vera", V, true, true], ["Wes", W, true, false], ["signed out", null, false, false]]) {
+await expectOk("counts: Omar shows 11 followers and 10 following to himself, Vera and Wes, the flags each viewer's own; signed out is refused", async () => {
+  if (!(await refused(() => db.query("select * from public.follow_stats($1::uuid[])", [[O]])))) throw new Error("signed out was not refused");
+  for (const [who, uid, byMe, me] of [["Omar", O, false, false], ["Vera", V, true, true], ["Wes", W, true, false]]) {
     const s = await statsOf(uid, O);
     if (s.followers !== 11 || s.following !== 10 || s.followed_by_me !== byMe || s.follows_me !== me) throw new Error(`${who}: ${JSON.stringify(s)}`);
   }
@@ -86,13 +92,13 @@ await expectOk("counts: blocking someone leaves every number you see as it was (
   s = await statsOf(V, W); if (s.followers !== 1 || s.following !== 1) throw new Error("Vera looking at Wes: " + JSON.stringify(s));
   await unblock(O, W);
   await follow(W, O);
-  s = await statsOf(null, O); if (s.followers !== 11) throw new Error("after following again: " + JSON.stringify(s));
+  s = await statsOf(V, O); if (s.followers !== 11) throw new Error("after following again: " + JSON.stringify(s));
 });
 await expectOk("counts: every viewer gets the real totals whoever they have blocked, zeros only for a profile they are blocked with, and the old numbers wherever no block is involved", async () => {
   await block(W, CAT);
   await block(GUS, V); // ends Gus → Vera; Gus's follows with Omar stay
   await leftBehind(GUS, V); // and back as a row left behind, which counts like any other
-  const viewers = [null, O, V, W, CAT, GUS, EVE];
+  const viewers = [O, V, W, CAT, GUS, EVE];
   const blockedWith = new Set([`${W}|${CAT}`, `${CAT}|${W}`, `${GUS}|${V}`, `${V}|${GUS}`]);
   // The real totals, read as the table owner past the policies.
   const totals = Object.fromEntries((await rows(db.query(
@@ -104,7 +110,7 @@ await expectOk("counts: every viewer gets the real totals whoever they have bloc
     if (Number(r.followers) !== want.followers || Number(r.following) !== want.following) throw new Error(`${names[uid] ?? "signed out"} looking at ${names[r.user_id]}: ${JSON.stringify(r)}; expected ${JSON.stringify(want)}`);
   }
   // Viewers with no block in play get exactly what migration 14's public rows and security-invoker follow_stats gave.
-  const unblocked = [null, O, EVE];
+  const unblocked = [O, EVE];
   const snapshot = async () => { const out = []; for (const uid of unblocked) out.push(...(await stats(uid, EVERYONE)).map((r) => ({ viewer: names[uid] ?? "signed out", ...r }))); return out; };
   const now = await snapshot();
   await db.exec(read("migrations/20260923000000_follows.sql"));
@@ -112,7 +118,10 @@ await expectOk("counts: every viewer gets the real totals whoever they have bloc
   await db.exec(read(MIGRATION));
   const diff = now.findIndex((r, i) => JSON.stringify(r) !== JSON.stringify(before[i]));
   if (now.length !== before.length || diff !== -1) throw new Error(`now ${JSON.stringify(now[diff])}, before ${JSON.stringify(before[diff])}`);
-  if ((await followRows(null)).length !== 0) throw new Error("migration 21 did not go back on top");
+  // Vera is in neither side of Wes → Omar: under 21 she does not read it (under 14 everyone did).
+  if ((await followRows(V, "follower_id = $1 and followee_id = $2", [W, O])).length !== 0) throw new Error("migration 21 did not go back on top");
+  // And 79 on top of them, as file order would: the old migrations grant follows and follow_stats to signed-out visitors.
+  await db.exec(read(SIGNED_IN_ONLY));
   await unblock(W, CAT); await unblock(GUS, V);
 });
 
@@ -129,7 +138,7 @@ await expectOk("mutual friends: the same people from Omar's side; Wes shares onl
 await expectOk("mutual friends: the id helper behind it answers with the same people and no one else; whole profiles, paged by name like the API asks", async () => {
   const ids = (await as(W, () => rows(db.query("select * from public.mutual_friend_ids($1)", [O])))).map((r) => Object.values(r)[0]);
   if (ids.join() !== BEN) throw new Error("helper as Wes: " + list(ids));
-  if ((await asAnon(() => rows(db.query("select * from public.mutual_friend_ids($1)", [O])))).length !== 0) throw new Error("helper signed out");
+  if (!(await refused(() => db.query("select * from public.mutual_friend_ids($1)", [O])))) throw new Error("helper signed out was not refused");
   const page = await as(V, () => rows(db.query(
     "select m.id, m.full_name, m.username, u.email_domain from public.mutual_friends($1) m left join public.universities u on u.id = m.university_id order by m.full_name, m.id limit 2 offset 2",
     [O],
@@ -137,8 +146,8 @@ await expectOk("mutual friends: the id helper behind it answers with the same pe
   if (page.map((r) => r.id).join() !== MUTUAL.slice(2, 4).join()) throw new Error("page 2: " + list(page.map((r) => r.id)));
   if (!page.every((r) => r.username && r.email_domain === "txstate.edu")) throw new Error("rows: " + JSON.stringify(page));
 });
-await expectOk("mutual friends: nothing signed out, on your own profile, or between the viewer and the owner blocked either way", async () => {
-  if ((await mutual(null, O)).length !== 0) throw new Error("signed out");
+await expectOk("mutual friends: refused signed out; nothing on your own profile, or between the viewer and the owner blocked either way", async () => {
+  if (!(await refused(() => db.query("select id from public.mutual_friends($1)", [O])))) throw new Error("signed out was not refused");
   if ((await mutual(O, O)).length !== 0) throw new Error("own profile");
   for (const [blocker, blocked] of [[V, O], [O, V]]) {
     await block(blocker, blocked);
@@ -176,21 +185,22 @@ await expectOk("are_friends: inside the database it only answers about the perso
   if ((await asked(null, V, ANN)) !== false) throw new Error("answered without a session");
   if ((await asked(V, V, FAY)) !== false) throw new Error("a one-way follow counted");
 });
-await expectOk("are_friends: the API can still call follow_stats, mutual_friends and its helper (signed in or out), and only that helper reads follows as the definer", async () => {
+await expectOk("are_friends: signed-in students can still call follow_stats, mutual_friends and its helper (signed out, nothing: migration 79), and only that helper reads follows as the definer", async () => {
   const can = async (role, fn) => (await one(db.query("select has_function_privilege($1, $2, 'execute') as ok", [role, fn]))).ok;
-  for (const role of ["anon", "authenticated"]) {
-    for (const fn of ["public.follow_stats(uuid[])", "public.mutual_friends(uuid)", "public.mutual_friend_ids(uuid)"]) if (!(await can(role, fn))) throw new Error(`${role} cannot call ${fn}`);
-    if (await can(role, "public.are_friends(uuid,uuid)")) throw new Error(`${role} can call are_friends`);
+  for (const fn of ["public.follow_stats(uuid[])", "public.mutual_friends(uuid)", "public.mutual_friend_ids(uuid)"]) {
+    if (!(await can("authenticated", fn))) throw new Error(`authenticated cannot call ${fn}`);
+    if (await can("anon", fn)) throw new Error(`anon can call ${fn}`);
   }
+  for (const role of ["anon", "authenticated"]) if (await can(role, "public.are_friends(uuid,uuid)")) throw new Error(`${role} can call are_friends`);
   const definer = Object.fromEntries((await rows(db.query("select proname, prosecdef from pg_proc where pronamespace = 'public'::regnamespace and proname in ('mutual_friends', 'mutual_friend_ids')"))).map((r) => [r.proname, r.prosecdef]));
   if (definer.mutual_friends !== false || definer.mutual_friend_ids !== true) throw new Error(JSON.stringify(definer));
 });
-await expectOk("friends-only sections still open to friends: Ann's classes show to Vera, not to Wes or signed out", async () => {
+await expectOk("friends-only sections still open to friends: Ann's classes show to Vera, not to Wes; signed out is refused", async () => {
   await as(ANN, () => db.query("insert into public.profile_classes (user_id, term, code) values ($1, 'Fall 2026', 'CS 3358')", [ANN]));
   const sel = "select code from public.profile_classes where user_id = $1";
   if ((await as(V, () => rows(db.query(sel, [ANN])))).length !== 1) throw new Error("a friend cannot see friends-only classes");
   if ((await as(W, () => rows(db.query(sel, [ANN])))).length !== 0) throw new Error("a stranger sees friends-only classes");
-  if ((await asAnon(() => rows(db.query(sel, [ANN])))).length !== 0) throw new Error("signed out sees friends-only classes");
+  if (!(await refused(() => db.query(sel, [ANN])))) throw new Error("signed out was not refused");
   const access = async (uid) => (await viewer(uid, () => one(db.query("select * from public.profile_section_access($1)", [ANN])))).classes;
   if ((await access(V)) !== true || (await access(W)) !== false || (await access(ANN)) !== true) throw new Error("profile_section_access");
 });

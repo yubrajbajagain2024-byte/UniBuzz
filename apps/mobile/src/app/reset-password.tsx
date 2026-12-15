@@ -3,7 +3,7 @@ import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Text, View } 
 import { useLocalSearchParams, useRouter } from "expo-router";
 import * as Linking from "expo-linking";
 import { enterRecoverySession, newPasswordSchema, PASSWORD_MAX, PASSWORD_MIN, PASSWORD_CHANGED, recoveryFromUrl, RESET_LINK_EXPIRED, setNewPassword } from "@apartment-book/shared";
-import { Button, Field, Screen } from "@/components/ui";
+import { Button, PasswordField, Screen } from "@/components/ui";
 import { hapticSuccess } from "@/lib/haptics";
 import { errorText } from "@/lib/hooks";
 import { useSession } from "@/lib/session";
@@ -99,8 +99,8 @@ export default function ResetPasswordScreen() {
     <Screen scroll>
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ gap: 16, paddingTop: 12 }}>
         <Text style={{ ...textStyle.title1, color: colors.text }}>Choose a new password</Text>
-        <Field label="New password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="new-password" textContentType="newPassword" placeholder={`${PASSWORD_MIN} to ${PASSWORD_MAX} characters`} autoFocus />
-        <Field label="Type it again" value={confirm} onChangeText={setConfirm} secureTextEntry autoComplete="new-password" textContentType="newPassword" placeholder="The same password" returnKeyType="done" onSubmitEditing={submit} />
+        <PasswordField label="New password" value={password} onChangeText={setPassword} autoComplete="new-password" textContentType="newPassword" placeholder={`${PASSWORD_MIN} to ${PASSWORD_MAX} characters`} autoFocus />
+        <PasswordField label="Type it again" value={confirm} onChangeText={setConfirm} autoComplete="new-password" textContentType="newPassword" placeholder="The same password" returnKeyType="done" onSubmitEditing={submit} />
         {error ? <Text style={{ color: colors.red }}>{error}</Text> : null}
         <Button title="Save new password" size="large" onPress={submit} loading={busy} />
         <View style={{ height: 24 }} />

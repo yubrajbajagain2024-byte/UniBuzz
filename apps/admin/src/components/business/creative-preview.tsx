@@ -1,5 +1,5 @@
 import { ImageOff, Play } from "lucide-react";
-import { adCtaLabel, mediaItems, type Json } from "@apartment-book/shared";
+import { adCtaLabel, mediaItems, type Json, uploadSrc } from "@apartment-book/shared";
 import { safeHttpUrl } from "@/lib/utils";
 import { placementLabel } from "./parts";
 
@@ -27,7 +27,7 @@ export function CreativePreview({ placement, businessName, headline, caption, ct
       </figcaption>
       <div className="relative flex aspect-[4/3] items-center justify-center bg-gray-100">
         {src ? (
-          <img src={src} alt="" className="h-full w-full object-cover" />
+          <img src={uploadSrc(src)} alt="" className="h-full w-full object-cover" />
         ) : (
           <span className="flex flex-col items-center gap-1 text-xs text-gray-500">
             <ImageOff className="h-5 w-5" aria-hidden />

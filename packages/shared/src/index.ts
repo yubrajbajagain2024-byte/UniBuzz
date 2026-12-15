@@ -30,3 +30,4 @@ export * from "./scroll-collapse";
 export * from "./settings";
 export * from "./discovery";
 export * from "./auth";
+export * from "./uploads";

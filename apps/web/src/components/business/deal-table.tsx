@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Archive, CalendarDays, Eye, Inbox, Pause, Pencil, Play, Store, Trash2 } from "lucide-react";
-import { dealStatusLabel, formatCents, mediaCover, mediaItems, postKindLabel, type BusinessDealStats, type Deal } from "@apartment-book/shared";
+import { dealStatusLabel, formatCents, mediaCover, mediaItems, postKindLabel, type BusinessDealStats, type Deal, uploadSrc } from "@apartment-book/shared";
 import { deleteDealAction, setDealStatusAction } from "@/lib/actions/business";
 import { cn, formatDate } from "@/lib/utils";
 import { useListFilter } from "./filter-tabs";
@@ -69,7 +69,7 @@ export function DealTable({
               <PortalLink href={canPublish ? `/deals/${deal.id}/edit` : "/deals"} className="relative block aspect-[4/3] bg-biz-surface-3">
                 {cover ? (
                   // eslint-disable-next-line @next/next/no-img-element -- the business's own upload, any host v1 allowed
-                  <img src={cover} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
+                  <img src={uploadSrc(cover)} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
                 ) : (
                   <Store className="absolute inset-0 m-auto h-8 w-8 text-biz-ink-4" />
                 )}

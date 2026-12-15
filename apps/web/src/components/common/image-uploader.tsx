@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState, type DragEvent } from "react";
-import Image from "next/image";
+import Image from "@/components/ui/image";
 import { ArrowLeft, ArrowRight, ImagePlus, Star, X } from "lucide-react";
-import { MAX_IMAGE_SIZE_BYTES, MAX_IMAGES_PER_LISTING, type PhotoMeta, type UploadKind } from "@apartment-book/shared";
+import { MAX_IMAGE_SIZE_BYTES, MAX_IMAGES_PER_LISTING, type PhotoMeta, type UploadKind, uploadSrc } from "@apartment-book/shared";
 import { formatBytes, uploadPhoto } from "@/lib/photos";
 import { createClient } from "@/lib/supabase/client";
 import { cn, errorMessage } from "@/lib/utils";
@@ -136,7 +136,7 @@ export function ImageUploader({
             <div key={item.key} className={cn("group relative aspect-square overflow-hidden rounded-lg bg-gray-100 ring-1", item.status === "error" ? "ring-red-400" : "ring-gray-200")}>
               {item.preview ? (
                 // eslint-disable-next-line @next/next/no-img-element -- local preview of the file being uploaded
-                <img src={item.preview} alt={`Photo ${index + 1}`} className="h-full w-full object-cover" draggable={false} />
+                <img src={uploadSrc(item.preview)} alt={`Photo ${index + 1}`} className="h-full w-full object-cover" draggable={false} />
               ) : item.url ? (
                 <Image src={item.url} alt={`Photo ${index + 1}`} fill sizes="200px" quality={75} placeholder={item.blur ? "blur" : "empty"} blurDataURL={item.blur ?? undefined} className="object-cover" />
               ) : null}

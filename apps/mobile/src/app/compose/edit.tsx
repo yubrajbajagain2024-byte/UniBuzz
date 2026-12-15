@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Alert, FlatList, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { useIsFocused, useRouter } from "expo-router";
-import { Image } from "expo-image";
+import { Image } from "@/components/image";
 import { VideoView, useVideoPlayer } from "expo-video";
 import Animated, { FadeIn, FadeOut, LinearTransition, ZoomIn, ZoomOut, useAnimatedStyle, withSpring } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";

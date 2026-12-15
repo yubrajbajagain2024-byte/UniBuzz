@@ -2,7 +2,7 @@ import { BadgeCheck, ChevronRight, Heart, MessageCircle, MoreHorizontal, Bookmar
 import { adCtaLabel, type AdPlacement, type BusinessMediaItem } from "@apartment-book/shared";
 import { isOptimizableImage } from "@/lib/images";
 import { cn } from "@/lib/utils";
-import Image from "next/image";
+import Image from "@/components/ui/image";
 import { Avatar } from "@/components/ui/avatar";
 
 /** What the preview needs of an ad, however it got there (the editor's form, a saved ad, the review queue). */

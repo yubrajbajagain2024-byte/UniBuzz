@@ -4,7 +4,7 @@
  * shapes: the context belongs to the Buzz serializer, not to this console.
  */
 import { ExternalLink, Film } from "lucide-react";
-import { BUZZ_PHOSPHOR } from "@apartment-book/shared";
+import { BUZZ_PHOSPHOR, uploadSrc } from "@apartment-book/shared";
 import { ExcerptBlock } from "./parts";
 
 interface ContextEntry {
@@ -87,7 +87,7 @@ export function MediaStrip({ media }: { media: { url: string; kind: "image" | "v
           return (
             <a key={i} href={m.url} target="_blank" rel="noreferrer noopener" className="block overflow-hidden rounded-lg bg-gray-100 ring-1 ring-gray-200">
               {/* eslint-disable-next-line @next/next/no-img-element -- staff review: any storage host, shown as uploaded */}
-              <img src={m.url} alt={`Attachment ${i + 1}`} loading="lazy" referrerPolicy="no-referrer" className="aspect-square w-full object-cover" />
+              <img src={uploadSrc(m.url)} alt={`Attachment ${i + 1}`} loading="lazy" referrerPolicy="no-referrer" className="aspect-square w-full object-cover" />
             </a>
           );
         }

@@ -6,6 +6,10 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
 
 ## Completed (on `main`)
 
+- **Signed in only, and private uploads** (2026-12-14, PRs #146 to #148, migrations 79 to 81; [history.md](history.md)):
+  signed out, the website and the app show only Log in, Sign up and the public pages, and the database refuses the rest;
+  show/hide on every password field; a link opened signed out in the app returns to its screen after logging in;
+  uploaded photos open only through signed links, for signed-in people who can see what shows them.
 - **Accounts:** university-email-only sign-up (form + trigger), confirmation email, optional
   Google sign-in, profiles (TikTok style), profile privacy controls, verified-student badge.
 - **Social:** follows with private follower lists, threaded comments with likes, sharing to friends,
@@ -46,6 +50,9 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
 
 ## Open work, in priority order
 
+- **Signed in only and private uploads: follow-ups** (live since 2026-12-14, [history.md](history.md)): a recheck that
+  old photo addresses stay refused signed out (the owner has the details); videos keep public Mux playback (signed
+  playback is the owner's call); the Help & Support page needs a real contact address.
 - **UniBuzz Master Admin Portal** (the owner's approval of 2026-11-25): CampConnect Admin (`apps/admin`) grows into the
   one staff portal, in phases, each its own branch and PR, each migration rehearsed offline and on staging and applied
   to production only with the owner's approval and a backup; the decisions are in [decisions.md](decisions.md).
@@ -64,9 +71,13 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
      2026-11-27 01:33 UTC (PR #132). **2d** (migration 75: the campus calendar by its own campus, hidden content by
      the author's) live since 2026-11-27 06:48 UTC (PR #133). **2e** (migration 76: owners appoint campus admins with
      their campuses; the portal's Campus Admin dashboard and permission-only navigation) live since 2026-11-27 07:11 UTC
-     (PR #135). Phase 2 is complete once PR #135 is merged.
-  3. Universities: campus details, sign-up domains opened by owners only, calendar feeds moved from the website.
-  4. One moderation model: the website console's queue in the portal, one sanction system, safety metrics.
+     (PR #135, merged 2026-11-27 07:15 UTC). **Phase 2 is complete.**
+  3. **Universities** (`admin-portal-phase-3`; [branches/admin-portal-phase-3.md](branches/admin-portal-phase-3.md),
+     migration 77): campus details, sign-up domains opened by owners only, calendar feeds moved from the website; live
+     since 2026-11-27 10:40 UTC (migration 77, PR #138).
+  4. **One moderation model** (`admin-portal-phase-4`): **4a** (migration 78: an account-wide Trust & Safety suspension
+     or ban ends staff powers too, in the portal, Trust & Safety and the business console) live since 2026-11-27
+     07:48 UTC. Next: 4b, the website console's queue in the portal; 4c, one sanction system; 4d, safety metrics.
   5. Organizations and departments: directory, editing, members and ownership, official departments.
   6. A content browser. 7. Business and ads: the portal's parity with `/business/admin`, owner-only financial approvals.
   8. Platform settings. 9. The website's staff tools retired after verified parity. 10. Scale and hardening.
@@ -398,10 +409,11 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
 | `db:setup` token mode resets the production auth Site URL to localhost by default | [supabase/CLAUDE.md](../supabase/CLAUDE.md) |
 | Supabase CLI history empty on production; `supabase db push` would re-run everything | `supabase/applied-outside-repo/README.md` |
 | Calls are paused and hidden for the launch (operating costs, 2026-11-02); switching them on also needs an Apple Developer Program membership (USD 99/yr), and the native ring (CallKit/PushKit, Android full-screen intent) is not built. Since migration 66 went live (2026-11-05) the database refuses new calls too; switching calls on takes its rollback as well as a build with `EXPO_PUBLIC_CALLS_ENABLED=1` | README §"Calls"; "Calls hidden for the launch" above |
-| `is_suspended(uuid)` callable while signed out (low severity) | applied-outside-repo README §"Security review" |
+| `is_suspended(uuid)` callable while signed out (low severity); migration 79 (signed in only, not on production) closes it with everything else signed out | applied-outside-repo README §"Security review" |
 | Buzz's `admin.spam` rule pack flags ordinary phrases (staff can turn it off under Rules) | README §"Buzz (anonymous)" |
 | A Buzz photo can be dated by Storage's `Last-Modified` despite the publication delay | same |
 | Supabase CDN may serve a just-deleted Snap to the same viewer for ~1 minute | README §"Snaps" |
+| Since migration 81 (2026-12-14): a recheck that old photo addresses stay refused signed out is open (the owner has the details); the website shows uploads at their stored size (no optimizer for private photos) | [decisions.md](decisions.md), [history.md](history.md) |
 | Supabase free projects pause after a week idle (Pro, USD 25/mo, before real users); built-in auth email is rate-limited (custom SMTP needed) | README §"Production checklist" |
 | Vercel Hobby optimizes 5,000 source images a month | README §"Photos" |
 | Testers' app: EAS updates reach only builds with the same native fingerprint (since `828b9d3`); today that is Android build `0493abcf` alone (update of 2026-11-05 03:13 UTC), whose install link stops working on 2026-11-17 (installed apps keep working); the old Android build gets no more updates; the iPhone build is `preview` build `d30b8306` (2026-11-21, from `828e0a4`, internal distribution to the four iPhones registered so far: the owner's and three testers', team `H7F8K4XUB4`, install link valid until 2026-12-05; it has expo-gl for the beauty filters, so updates from `main` since then reach it alone, and the older iPhone builds `8f77d85f` (2026-11-11) and `b2aaee9d` (2026-11-10) get no more); more testers' iPhones need `eas device:create` and a new build and no store build (the last Play Store build is on SDK 57) | "Ads refresh with the feed" above |

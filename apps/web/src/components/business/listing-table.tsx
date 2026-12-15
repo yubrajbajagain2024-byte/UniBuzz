@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import Image from "next/image";
+import Image from "@/components/ui/image";
 import { useRouter } from "next/navigation";
 import { Archive, Building2, Eye, Inbox, MessageCircle, Pencil, RotateCcw, Trash2 } from "lucide-react";
 import { formatPrice, type BusinessListingStats, type ListingStatus } from "@apartment-book/shared";

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Animated, Pressable, StyleSheet, Text, View, type ViewInstance, type ViewStyle } from "react-native";
 import Reanimated, { FadeIn, withSpring, withTiming, type EntryAnimationsValues, type LayoutAnimation } from "react-native-reanimated";
-import { Image } from "expo-image";
+import { Image } from "@/components/image";
 import { useRouter } from "expo-router";
 import {
   callOf,

@@ -1,5 +1,5 @@
 import { Pressable, Text, View } from "react-native";
-import { Image } from "expo-image";
+import { Image } from "@/components/image";
 import type { Ionicons } from "@expo/vector-icons";
 import { sharedPostLabel, type SharedItem, type SharedPost } from "@apartment-book/shared";
 import { radius, space } from "@/lib/theme";

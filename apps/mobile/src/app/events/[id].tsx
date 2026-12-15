@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
-import { Image } from "expo-image";
+import { Image } from "@/components/image";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { categoryLabel, compactCount, deleteEvent, eventWhen, getEvent, getEventGoingMany, getPostEngagement, isEventLive, listEventGoing, listMyOrganizations, ORGANIZATION_KINDS, recordEventClick, updateEvent, type EventSummary, type ProfileSummary } from "@apartment-book/shared";
 import { Avatar } from "@/components/avatar";

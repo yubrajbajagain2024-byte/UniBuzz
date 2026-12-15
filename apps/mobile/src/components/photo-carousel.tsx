@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FlatList, Pressable, StyleSheet, Text, View, type GestureResponderEvent, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
-import { Image } from "expo-image";
+import { Image } from "@/components/image";
 import { useIsFocused } from "expo-router";
 import { VideoView, type VideoPlayer } from "expo-video";
 import { CAN_SHARE_PLAYERS, isLent, markDrawn, useLendablePlayer, useLendings } from "@/lib/video-handoff";

@@ -98,9 +98,7 @@ export function AppThemeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (preference) SystemUI.setBackgroundColorAsync(palettes[scheme].bg).catch(() => {});
   }, [scheme, preference]);
-  useEffect(() => {
-    if (preference) SplashScreen.hideAsync().catch(() => {});
-  }, [preference]);
+  // The splash screen comes down in the root layout (app/_layout.tsx), once the stored session has been read too.
 
   const value = useMemo<ThemeValue>(
     () => ({ scheme, isDark: scheme === "dark", preference: preference ?? DEFAULT_THEME_PREFERENCE, colors: palettes[scheme], setPreference }),

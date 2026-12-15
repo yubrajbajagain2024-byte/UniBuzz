@@ -1,6 +1,6 @@
 import { memo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { Image } from "expo-image";
+import { Image } from "@/components/image";
 import type { SharedItem } from "@apartment-book/shared";
 import { formatDuration } from "@/lib/message-attachments";
 import { radius } from "@/lib/theme";

@@ -383,4 +383,70 @@ its file in `branches/`.
   difference (80 migrations). Owners may now appoint campus admins with their campuses.
 - **2026-11-27 07:11 UTC:** PR #139 (npm overrides: `node-forge` 1.4.4, `typescript-eslint` 8.74.0; advisories 20 to 13,
   the rest inside Expo SDK 58's tooling, left for a mobile release with a native build) merged with the owner's
-  approval.
+  approval; both production builds of `8160524` completed. PR #140 (docs: PR #133's merge and 76 on production) merged
+  at 07:12 UTC.
+- **2026-11-27 07:15 UTC:** PR #135 (`admin-portal-phase-2e`, Phase 2e of the Master Admin Portal) merged, deploying the
+  website and the portal (both production builds of `ba60b7b` completed and serving their addresses, the portal's script nonce intact), and **Phase 2 is complete**. It brought
+  migration 76 (live since 07:11 UTC) and the portal's side: a campus admin let in by permission alone, never by rank
+  (default deny for any page or action naming no permission; a refused page sends them to their first section), the
+  Campus Admin dashboard at `/` (reports, flags, appeals, organizations to verify, events, suspended students, all from
+  scoped functions), their campuses in the header, owners appointing campus admins and changing their campuses on the
+  Staff page; `StaffListRole`, `isPlatformRole` and `appointCampusAdmin` in `packages/shared`. Tests:
+  `campus-appointments.test.mjs` (41, mutation-checked), `staff-roles.test.mjs` (5), staging
+  `campus-appointments.mjs` 12/12, the browser check `apps/admin/e2e/campus-admin.mjs` 8/8 as staging's campus admin
+  and `apps/admin/e2e/admin.mjs` as its admin and moderator. The branch and its file were deleted.
+- **2026-11-27 07:45 UTC:** PR #141 (docs: Phase 2 complete) merged with the owner's approval.
+- **2026-11-27 07:48 UTC (01:48 CST):** migration 78 (`admin-portal-phase-4`, Phase 4a: one standing for the staff
+  across both sanction systems) went live alone with the owner's approval, ahead of 77. Until then only CampConnect
+  Admin's own suspension ended staff powers; an account-wide Trust & Safety suspension or ban now does too
+  (`staff_role_of()`, `admin_standing()`, `staff_require()`), and the portal sends such an account to `/no-access`.
+  The branch was kept local and unpushed until then. Before it: staging 7/7, the portal's browser checks on staging, a
+  full verified backup (`before-migration-78`); after it: the owner's answers identical (hashed), read-only checks and
+  `verify.mjs --live` with no difference (81 migrations). Nobody's access changed (no staff member was sanctioned).
+- **2026-11-27 10:37 UTC:** PR #143 (`admin-portal-phase-4`, Phase 4a) merged, deploying the website and the portal
+  (both production builds of `4af1b89` completed). It brought migration 78 (live since 07:48 UTC) and the portal's
+  `/no-access` for a sanctioned staff member.
+- **2026-11-27 10:40 UTC (04:40 CST):** migration 77 (`admin-portal-phase-3`, Phase 3: universities in the portal)
+  went live alone with the owner's approval, after 78, following staging (9/9) and a full verified backup
+  (`before-migration-77`); the owner's answers and every university row identical before and after (hashed),
+  read-only checks and `verify.mjs --live` with no difference (82 migrations). Owners and admins can now edit campus
+  details in the portal; only owners open or close a sign-up domain.
+- **2026-12-14 16:20 UTC (10:20 CST):** migration 79 (`signed-in-only`: signed in only) went live alone with the
+  owner's approval. The API's signed-out role now reads only `universities` and calls only sign-up's three lookups;
+  signed-in students, the service role and the staff keep exactly what they had. The branch was kept local and
+  unpushed until 80 was live too. Before it: staging 14/14, a full verified backup (`before-migration-79`); after it: privileges compared
+  with a snapshot, a visitor refused through the REST API, every row count as before, `verify.mjs --live` with no
+  difference (83 migrations). Until the branch's PR deploys, the old website shows signed-out visitors empty pages.
+- **2026-12-14 16:26 UTC (10:26 CST):** migration 80 (`signed-in-only`: who may read an uploaded photo) went live
+  alone with the owner's approval, after 79. The bucket stays public until 81, so nobody sees a change yet. Before it:
+  staging 14/14, a full verified backup (`before-migration-80`); after it: the rule's objects and grants, every row
+  count as before, `verify.mjs --live` with no difference (84 migrations), and every file a row shows today covered
+  by the rule (the 42 it does not cover are unused files and one Buzz post removed by moderation).
+- **2026-12-14 16:41 UTC:** PR #146 (`signed-in-only`) merged, deploying the website and the Master Admin Portal
+  (both production builds of `5649cea` succeeded). Signed out, both now send every page but the public ones to Log in
+  (with `next`), and `/api/uploads/…` answers 401 (not cached). It brought 79 and 80 (live since 16:20 and 16:26
+  UTC); 81 waits for the app's update.
+- **2026-12-14:** before the app's EAS update, `fingerprint:compare` against the testers' builds (iOS `02f69997`,
+  Android `0f72ddb9`, 2026-11-27) found one difference: the app's `typecheck` script, lengthened on `signed-in-only`
+  to run the route and image guards. Expo counts `apps/mobile/package.json` scripts in the fingerprint, so no update
+  would have reached an installed build. `mobile-typecheck-script` put the line back and runs both guards from the
+  root's `typecheck` and `check`; both fingerprints then matched.
+- **2026-12-14 16:51 UTC:** PR #147 (`mobile-typecheck-script`) merged, deploying both sites unchanged (both
+  production builds of `ef30d22` succeeded). Then, with the owner's approval, an EAS update from `ef30d22` to the
+  `preview` channel (iOS group `51dbb202`, runtime `13d1b42f…`, build `02f69997`; Android group `1743b68f`, runtime
+  `cfe89d97…`, build `0f72ddb9`): the signed-in guard, links returning after login and signed photo links reach the
+  testers' builds. The bundles name production's project, not staging's. 81 waits for the update to reach people.
+- **2026-12-14 21:24 UTC (15:24 CST):** migration 81 (`signed-in-only`: the `uploads` bucket private) went live alone
+  with the owner's approval, after the testers had taken the app's update and checked it (the owner's report). Uploaded
+  photos now open only through links signed for a signed-in person who may see them. Before it: a full verified backup
+  (`before-migration-81`), staging with the same code; after it: every file refused signed out at each kind of
+  address, each account reading what it read before, `verify.mjs --live` with no difference (85 migrations).
+- **2026-12-14:** `signed-in-only` (Sunil, written by an AI session) retired after PRs #146 to #148, with
+  `mobile-typecheck-script` and `docs-eas-update-2026-12-14`; all three deleted. What it brought: signed in only on the
+  website (`proxy.ts`, `isSignedOutPath()`) and in the app (`Stack.Protected`, `scripts/check-route-guard.mjs`), the
+  database refusing signed-out callers (79); show/hide on every password field; a new Help & Support page; links opened
+  signed out returning after login (`+native-intent.tsx`, `lib/link-target.ts`); private uploads (80's
+  `upload_visible()`, 81's private bucket) shown through `/api/uploads/…` on the websites and a batch signer and `Image`
+  wrapper in the app (`scripts/check-image-imports.mjs`). Tests: `signed-in-only` and `private-uploads` PGlite suites
+  and staging scripts, the websites' e2e checks, the app on the Simulator against staging, testers' phones after the
+  EAS update. Each migration went live alone after a full verified backup (docs/migrations.md has the checks).

@@ -1,4 +1,4 @@
-import Image from "next/image";
+import Image from "@/components/ui/image";
 import Link from "next/link";
 import type { PhotoMeta } from "@apartment-book/shared";
 import { cn } from "@/lib/utils";
