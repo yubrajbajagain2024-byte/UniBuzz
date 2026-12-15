@@ -61,8 +61,15 @@
   builds (Android `cfe89d9…`, iOS `13d1b42…`); `npm run check` 9/9 plus both app guards; `test:shared` 333/333;
   `npx expo export` bundles Android (3,074 modules) and iOS (2,344); Expo Doctor 19/20, the failing check listing 12
   packages with newer SDK 58 patches (3 minor: `@expo/ui`, `expo-router`, `react-native-screens`; 9 patch).
-- **New Android build:** EAS `acb51221` from `fe296bf` (channel `preview`, the same remote keystore,
-  `--freeze-credentials`). Result: pending.
+- **New Android build:** EAS `acb51221` from `fe296bf` (channel `preview`, the remote keystore,
+  `--freeze-credentials`), **finished** 2026-12-15 01:03 UTC (about 20 minutes): EAS computed runtime `cfe89d9…`,
+  the same as the Mac, so *Configure expo-updates* passed; Expo Doctor on EAS listed the same 12 packages (31 from
+  `main`). In the APK: `assets/fingerprint` is `cfe89d9…`, the update channel `preview`, the production Supabase URL
+  (no staging ref, no calls switch), and a v2 signature by the certificate created with the first build
+  (2026-09-13 18:50 UTC), so it installs over the testers' Android build. The update published on 2026-12-14
+  (Android group `1743b68f`) has the same runtime. The install page and download link are on expo.dev under the
+  project's builds until 2026-12-29, kept out of this public repository.
+- Not checked here: running the APK (no Android emulator on the owner's Mac).
 
 ## Next steps
 
