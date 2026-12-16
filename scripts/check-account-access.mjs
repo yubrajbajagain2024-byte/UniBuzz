@@ -105,6 +105,7 @@ for (const file of [`${APP}/app/(auth)/login.tsx`, `${APP}/app/(auth)/forgot-pas
 rule(`${WEB}/components/auth/auth-forms.tsx`, (t) => (t.match(/SIGN_IN_COPY\.emailLabel/g) ?? []).length === 2, "the website's Log in and Forgot password must use the shared label");
 rule(`${WEB}/app/(app)/messages/layout.tsx`, has("messagesEmptyText(role)", "newChat: null"), "an organization's Messages must have no \"New message\" and its own empty text");
 rule(`${APP}/app/(tabs)/messages.tsx`, has("Organizations reply to people who mes"), "the app's Messages must keep an organization's own empty text");
+rule(`${APP}/components/messages/online-friends.tsx`, has("chatRefusalTitle(e, "), "a chat an organization may not start must be said as the rule, not as \"Couldn't open the chat\"");
 for (const file of [`${APP}/components/organization/organization-account-panel.tsx`, `${WEB}/components/organization/account-forms.tsx`]) {
   rule(file, (t) => t.includes("ORGANIZATION_EMAIL_COPY.contactLabel") && t.includes("ORGANIZATION_EMAIL_COPY.contactHint") && !/label="Contact email"/.test(t), "the profile's address must be labelled the public contact email, apart from the sign-in email");
 }

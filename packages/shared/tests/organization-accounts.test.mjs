@@ -211,7 +211,7 @@ test("one answer for what each kind of account opens", () => {
   for (const role of USER_ROLES) assert.equal(typeof access.accountAccess(role).buzz, "boolean");
 });
 
-test("a refusal on purpose is told apart from a failure, and has a notice of its own", () => {
+test("a refusal on purpose is told apart from a failure, and has a notice of its own", async () => {
   // Buzz (migration 83): the database's sentence, however it arrives.
   assert.equal(access.isBuzzStudentsOnly("Buzz is for students."), true);
   assert.equal(access.isBuzzStudentsOnly(new Error("buzz:forbidden:Buzz is for students.")), true);
@@ -222,6 +222,17 @@ test("a refusal on purpose is told apart from a failure, and has a notice of its
   // Orbit for an organization that reads: the same sentence the database raises.
   assert.equal(access.isOrbitReadOnlyRefusal(new Error(ORGANIZATION_ORBIT_READ_ONLY)), true);
   assert.equal(access.isOrbitReadOnlyRefusal("Could not update your like."), false);
+  // A conversation an organization may not start: the migration's sentence, titled as the rule it is.
+  const migration = (await import("node:fs")).readFileSync(new URL("../../../supabase/migrations/20261216000000_organization_accounts.sql", import.meta.url), "utf8");
+  assert.ok(migration.includes(`raise exception '${access.ORGANIZATION_REPLIES_ONLY_REFUSAL}'`), "the migration says something else");
+  const refused = new Error(access.ORGANIZATION_REPLIES_ONLY_REFUSAL);
+  assert.equal(access.isRepliesOnlyRefusal(refused), true);
+  assert.equal(access.chatRefusalTitle(refused, "Couldn't open the chat"), "Organizations reply first");
+  assert.doesNotMatch(access.chatRefusalTitle(refused, "Couldn't open the chat"), /couldn.t|fail|error|try again/i);
+  for (const failure of [new Error("Network request failed"), "Could not open the chat", null, undefined]) {
+    assert.equal(access.isRepliesOnlyRefusal(failure), false);
+    assert.equal(access.chatRefusalTitle(failure, "Couldn't open the chat"), "Couldn't open the chat");
+  }
   // The notices blame nothing and nobody: no "didn't load", no "on us", no "try again", no "error".
   for (const key of ["buzz", "explore", "orbit"]) {
     const n = access.ACCESS_NOTICES[key];

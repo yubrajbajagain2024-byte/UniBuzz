@@ -82,6 +82,22 @@ export function isOrbitReadOnlyRefusal(e: unknown): boolean {
   return messageOf(e).includes(ORGANIZATION_ORBIT_READ_ONLY);
 }
 
+/** The database's words when an organization opens a conversation nobody started with it (migration 82). */
+export const ORGANIZATION_REPLIES_ONLY_REFUSAL = "Organizations reply to people who message them first.";
+
+/** Whether an error is that refusal: a rule, said as one, and not a chat that failed to open. */
+export function isRepliesOnlyRefusal(e: unknown): boolean {
+  return messageOf(e).includes(ORGANIZATION_REPLIES_ONLY_REFUSAL);
+}
+
+/**
+ * The title over a chat that did not open: the caller's own for a failure, and for an organization kept to replying
+ * a title that blames nothing (the sentence itself is the body, from the database).
+ */
+export function chatRefusalTitle(e: unknown, failed: string): string {
+  return isRepliesOnlyRefusal(e) ? "Organizations reply first" : failed;
+}
+
 /** How the staff views say which of the two an organization account is, by the address it is registered with. */
 export function organizationOrbitLabel(orbit: boolean): string {
   return orbit ? "university email: posts on Orbit" : "other email: reads Orbit";
