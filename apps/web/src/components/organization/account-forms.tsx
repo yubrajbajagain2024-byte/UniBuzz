@@ -108,15 +108,15 @@ export function OrganizationDetailsForm({
           <Field label="Website" htmlFor="website" error={err?.website} hint="Starting with https://">
             <Input id="website" name="website" type="url" inputMode="url" placeholder="https://" defaultValue={first("website", organization?.website, draft?.website)} />
           </Field>
-          {/* Keyed by the saved value: when it changes elsewhere on the page (the sign-in email's section), the field shows it, so a later save does not put the old one back. */}
-          <Field label={ORGANIZATION_EMAIL_COPY.contactLabel} htmlFor="contactEmail" error={err?.contactEmail} hint={ORGANIZATION_EMAIL_COPY.contactHint} className="sm:col-span-2">
-            <Input id="contactEmail" name="contactEmail" type="email" key={organization?.contact_email ?? ""} defaultValue={first("contactEmail", organization?.contact_email)} />
-          </Field>
           <Field label="Phone" htmlFor="phone" error={err?.phone}>
             <Input id="phone" name="phone" type="tel" maxLength={ORGANIZATION_PHONE_MAX} defaultValue={first("phone", organization?.phone, draft?.phone)} />
           </Field>
-          <Field label="Location" htmlFor="address" error={err?.address} hint="A building, room or address.">
+          <Field label="Location" htmlFor="address" error={err?.address} hint="A building, room or address." className="sm:col-span-2">
             <Input id="address" name="address" maxLength={ORGANIZATION_ADDRESS_MAX} defaultValue={first("address", organization?.address, draft?.address)} />
+          </Field>
+          {/* On a row of its own, its hint being long. Keyed by the saved value: when it changes elsewhere on the page (the sign-in email's section), the field shows it, so a later save does not put the old one back. */}
+          <Field label={ORGANIZATION_EMAIL_COPY.contactLabel} htmlFor="contactEmail" error={err?.contactEmail} hint={ORGANIZATION_EMAIL_COPY.contactHint} className="sm:col-span-2">
+            <Input id="contactEmail" name="contactEmail" type="email" key={organization?.contact_email ?? ""} defaultValue={first("contactEmail", organization?.contact_email)} />
           </Field>
         </div>
         <Field label="Services (optional)" htmlFor="services" error={err?.services} hint="One a line: what students can come to you for.">
