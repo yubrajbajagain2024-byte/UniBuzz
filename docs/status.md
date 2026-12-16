@@ -62,8 +62,13 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
   migration 82, applied alone (migration 83, Buzz for students only, went live ahead of it on 2026-12-16 and is on
   `main`; this branch has `main` merged in); the "Change email address" email printing its code on production. Then the merge, then the app's update (which needs PR #142's packages). The screens
   were looked at against staging on 2026-12-16 (the website in a browser 23/23, the portal's hand-over card and the
-  app on an iPhone simulator by hand; staging left as found): every rule held, ten things in the wording and the
-  app's screens are open, and a sign-up through the forms was not seen going through (staging's mailer limit). State, open choices and gaps: [branches/organization-accounts.md](branches/organization-accounts.md).
+  app on an iPhone simulator by hand; staging left as found): every rule held, and ten things in the wording and the
+  app's screens were found. All ten were fixed in the code the same day, each held by a test or a source guard
+  (offline suites and `npm run check` pass). **The fixes have not been seen on a screen, and migration 82, changed in
+  place for one of them (the hand-over's hour on a clock of its own), has not been rehearsed on staging since:** both
+  are owed before 82 goes to production, on staging, on the owner's word. Still not seen at all: a sign-up through the
+  forms going through (staging's mailer limit), "Refuse" for a hand-over, an organization's own post, like or comment
+  through a screen, a real mailbox, Android, a device. State, open choices and gaps: [branches/organization-accounts.md](branches/organization-accounts.md).
 - **Signed in only and private uploads: follow-ups** (live since 2026-12-14, [history.md](history.md)): a recheck that
   old photo addresses stay refused signed out (the owner has the details); videos keep public Mux playback (signed
   playback is the owner's call); the Help & Support page needs a real contact address.

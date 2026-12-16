@@ -18,7 +18,7 @@ src/app/…         buzz, messages, posts, reels, apartments, roommates, marketp
                   call, snap, stories, topics, settings, notifications, saved, find-people, events
                   (an event, saved, interests, new, edit; the For you | Official | Unofficial screen is the tab),
                   organizations (page, new, edit, members), organization (an organization account's own
-                  screen: its details, its owner or handing over, its registration email, what it waits for), (auth)/forgot-password,
+                  screen: its details, its owner or handing over, its sign-in email, what it waits for), (auth)/forgot-password,
                   reset-password (a recovery link that opens the app; Change password)
 src/lib/          app-only helpers: calls.ts, home-scope.ts, stories-store.ts, event-saves-store.ts,
                   organization-follows-store.ts, campus-time-zone.ts, supabase.ts, dev-overrides.ts, …
@@ -31,6 +31,14 @@ e2e/              Maestro flows (flows/*.yaml, run.sh), seed and lifecycle scrip
   `scripts/check-route-guard.mjs` (run by the root's `npm run typecheck` and `npm run check`) fails otherwise. Logging in or out needs no
   navigation of its own; the groups switch by themselves. A link opened signed out is remembered
   (`src/app/+native-intent.tsx`, `src/lib/link-target.ts`) and opened after logging in.
+- **Kept out on purpose is a notice, never an error.** `useAccountAccess()` (`src/lib/account-access.ts`, over
+  `accountAccess()` in `packages/shared`) says what the signed-in account opens: Buzz, Explore, Orbit, starting chats.
+  A screen it may not open draws `AccessNotice` (`src/components/access-notice.tsx`) in its place, before asking the
+  database for anything, and a button that would only meet the database's refusal is not offered, or says why
+  (`orbitReadOnlyAlert`). Take the words from `packages/shared/src/account-access.ts`, never write them in a screen.
+  `scripts/check-account-access.mjs` (run by the root's `npm run typecheck` and `npm run check`) fails when a listed
+  screen stops asking: add a new Buzz, Explore or create screen to its lists. A camera opens only under `compose/`,
+  whose layout is the gate for an organization that only reads Orbit.
 
 ## Commands (from `apps/mobile/`)
 

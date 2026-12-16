@@ -146,19 +146,31 @@ steps down unverifies the organization (its events wait) until another accepts a
 **What an open organization account is.** A student-side account with a student's profile layout, whose name, picture
 and about are its organization's (edited in Organization details, kept in step by the database). Its profile adds a
 panel: type, verified mark, "Run by" the owner, website, contact email, phone, location, hours and services. It has no
-Explore (no tab, no listing in Create; the listing pages send it home), no classes or course chats, no Buzz (no tab,
+Explore (no tab, no listing in Create), no classes or course chats, no Buzz (no tab,
 page or composer), and it does not start conversations or join groups: it
 answers students who wrote first. It keeps follows, saved posts and Events, and Orbit as the next paragraph says.
+
+**Kept out is said, not failed.** `accountAccess(role, orbit)` in `packages/shared/src/account-access.ts` is the one
+answer the website, the app and the staff views ask for what an account opens (Buzz, Explore, starting chats, Orbit,
+events), and `ACCESS_NOTICES` beside it holds the words. An address the account may not open shows a notice, never
+the screen's error state: the website sends it Home with the notice (`/?notice=buzz` or `explore`,
+`refuseOrganizationAccount()`), the app draws `AccessNotice` in the screen's place (`useAccountAccess()`), and both
+draw the database's "Buzz is for students." as that notice, without a retry, should it arrive anyway
+(`isBuzzStudentsOnly`). `scripts/check-account-access.mjs`, run by `npm run typecheck` and `npm run check`, fails when
+a screen stops asking.
 
 **Orbit depends on the address the account is registered with** (`organization_orbit_ok()`, asked at each write).
 Confirmed and at its own campus's domain, the organization posts and interacts on Orbit like a student: posts, Reels,
 Stories, likes, comments. With any other address it reads Orbit and posts events, nothing else; likes and comments on
 events still pass, since events are its own ground. `organization_account_open()` tells the account which
-(`orbit`), the apps hide what it cannot do (Create offers events alone, Home says why), and the database answers a
+(`orbit`), the apps offer it nothing it cannot do (Create offers events alone; the app's create flow, the story
+tray's "+" and an empty profile's "Create post" are not offered; Home says why, with the way to change the address),
+a like or a comment on a post tells it why and sends nothing, and the database answers a
 refused write with one sentence (`ORGANIZATION_ORBIT_READ_ONLY` in `packages/shared/src/business.ts` has the same
-words). Staff see which it is beside the account's address.
+words). Staff see which it is beside the account's address, in the same words in the console and the Master Admin
+Portal (`organizationOrbitLabel`).
 
-**Changing the address** (the account page's "Registration email"; `requestEmailChange` and `confirmEmailChange` in
+**Changing the address** (the account page's "Sign-in email"; `requestEmailChange` and `confirmEmailChange` in
 `packages/shared/src/queries/auth.ts`). The apps take only an address at the organization's own campus. Supabase Auth
 emails a code to the new address and, where the project has "Secure email change" on (staging has, as of 2026-12-16),
 another to the current one; `auth.users.email` changes only once every code asked for was entered, and the next write
@@ -172,6 +184,13 @@ still change to another address at the same campus. An account on an outside add
 apps offer it a university address only). The database's owner lifts the rule for one transaction by setting
 `app.organization_email` to `on`.
 
+**The sign-in email is not the public contact email.** The first is the account's own (`auth.users.email`: it logs
+in, receives the codes and decides Orbit); the second is `organizations.contact_email`, shown on the profile and
+edited in Organization details as "Public contact email". Changing one leaves the other, and the "Sign-in email"
+section says which address the profile shows (`contactEmailLine`). After a confirmed change, when the profile still
+shows the address the account signed in with before (`contactEmailIsStale`), both apps offer to show the new one
+there; nothing changes it unasked.
+
 **Handing the account over** (`organization_account_set_owner()` on a verified organization). The account names
 another verified student or staff member, and **two people must agree**: the person named, and the owner in place
 (`organization_handover_respond()`, each from the organization's page; `organization_handovers_mine()` lists the
@@ -183,8 +202,10 @@ for their campus; never for a hand-over that names themselves), from the website
 the Master Admin Portal (Support). Either person declining, or staff refusing, ends it. Until both have agreed, the
 owner people see and the account's standing stay as they are; then the new owner replaces the old one on the profile
 and every event at once, the organization stays verified, and the owner before is told and is no longer among its
-people. An agreement is for the person named: naming someone else starts over. One request an hour; the account can
-take one back until it has happened.
+people. An agreement is for the person named: naming someone else starts over. One request an hour, counted in
+`organization_handover_asks` (closed to the API; one row an organization, which taking a request back, a decline and
+staff ending it all leave in place), apart from `organizations.owner_invited_at`, the clock of the owner's first
+invitation; the account can take one back until it has happened.
 
 **Events.** Three tabs: **For you** (ranked, official events only), **Official** (the campus calendars and verified
 organizations) and **Unofficial** (students' own). Any verified student may post an event of their own
