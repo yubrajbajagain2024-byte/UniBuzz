@@ -194,7 +194,125 @@ for (const live of [false, true]) {
     check(row && row.account_email === "txst.robotics@gmail.com" && row.account_confirmed === true && row.owner_username === annName && row.owner_status === "accepted" && row.phone === "512 555 0100", JSON.stringify(row));
   });
   await expectError(t("a verified organization's name is staff's to change"), () => asVal(ORG, "select public.organization_account_save($1)", [JSON.stringify({ name: "Texas State University" })]), "changed by UniBuzz staff");
-  await expectError(t("…and its owner"), () => asVal(ORG, "select public.organization_account_set_owner($1)", [bobName]), "changed by UniBuzz staff");
+
+  // --- Orbit by address -----------------------------------------------------------------------------------------------
+  const ORBIT = "reads Orbit and posts events";
+  const POST = (await as(BOB, () => one(db.query("insert into public.feed_posts (author_id, kind, body) values ($1, 'post', 'Welcome week!') returning id", [BOB])))).id;
+  const COMMENT = (await as(BOB, () => one(db.query("insert into public.post_comments (user_id, target_type, target_id, body) values ($1, 'post', $2, 'See you there') returning id", [BOB, POST])))).id;
+  await expectOk(t("registered with an address outside the university, an open organization reads Orbit"), async () => {
+    const a = await asVal(ORG, "select public.organization_account_open()");
+    check(a.open === true && a.orbit === false && a.email === "txst.robotics@gmail.com", JSON.stringify({ open: a.open, orbit: a.orbit, email: a.email }));
+    check((await asVal(ORG, "select count(*)::int from public.feed_posts where id = $1", [POST])) === 1, "it cannot read a post");
+    check((await asVal(ORG, "select count(*)::int from public.post_comments where id = $1", [COMMENT])) === 1, "it cannot read a comment");
+    const list = await asVal(ADMIN, "select public.events_console_organizations('{}'::jsonb)", [], MFA);
+    check(list.find((o) => o.id === org.id).account_orbit === false, "staff do not see that it only reads");
+  });
+  await expectError(t("…and posts nothing there"), () => as(ORG, () => db.query("insert into public.feed_posts (author_id, kind, body) values ($1, 'post', 'Join us')", [ORG])), ORBIT);
+  await expectError(t("…likes nothing"), () => as(ORG, () => db.query("insert into public.post_likes (target_type, target_id, user_id) values ('post', $1, $2)", [POST, ORG])), ORBIT);
+  await expectError(t("…comments on nothing"), () => as(ORG, () => db.query("insert into public.post_comments (user_id, target_type, target_id, body) values ($1, 'post', $2, 'Come by')", [ORG, POST])), ORBIT);
+  await expectError(t("…and votes on no comment"), () => asVal(ORG, "select public.post_comment_vote($1, 1::smallint)", [COMMENT]), ORBIT);
+  await expectOk(t("Stories and their likes carry the same guard"), async () => {
+    const n = await val("select count(*)::int from pg_trigger where tgname in ('stories_block_organization_orbit', 'story_likes_block_organization_orbit', 'feed_posts_block_organization_orbit', 'post_likes_block_organization_orbit', 'post_comments_block_organization_orbit', 'post_comment_votes_block_organization_orbit')");
+    check(n === 6, `${n} of 6 triggers`);
+  });
+  await expectOk(t("an address that is not confirmed, or of no university, counts for nothing; a student is never asked"), async () => {
+    check((await val("select public.organization_orbit_ok($1)", [BOB])) === true && (await val("select public.organization_orbit_ok($1)", [BIZ])) === true, "someone who is not an organization was refused");
+    await db.query("update auth.users set email = 'robotics@txstate.edu', email_confirmed_at = null where id = $1", [ORG]);
+    check((await val("select public.organization_orbit_ok($1)", [ORG])) === false, "an unconfirmed university address counted");
+    await db.query("update auth.users set email = 'robotics@outlook.com', email_confirmed_at = now() where id = $1", [ORG]);
+    check((await val("select public.organization_orbit_ok($1)", [ORG])) === false, "an Outlook address counted");
+  });
+  await expectOk(t("its address changed to its campus's and confirmed, it posts, likes and comments like a student"), async () => {
+    // Supabase Auth writes the new address to auth.users.email only once it is confirmed.
+    await db.query("update auth.users set email = 'robotics@txstate.edu', email_confirmed_at = now() where id = $1", [ORG]);
+    const a = await asVal(ORG, "select public.organization_account_open()");
+    check(a.orbit === true && a.email === "robotics@txstate.edu", JSON.stringify({ orbit: a.orbit, email: a.email }));
+    const mine = (await as(ORG, () => one(db.query("insert into public.feed_posts (author_id, kind, body) values ($1, 'post', 'Join us on Thursday') returning id", [ORG])))).id;
+    await as(ORG, () => db.query("insert into public.post_likes (target_type, target_id, user_id) values ('post', $1, $2)", [POST, ORG]));
+    await as(ORG, () => db.query("insert into public.post_comments (user_id, target_type, target_id, body) values ($1, 'post', $2, 'Come by')", [ORG, POST]));
+    await asVal(ORG, "select public.post_comment_vote($1, 1::smallint)", [COMMENT]);
+    check((await val("select count(*)::int from public.post_comment_votes where user_id = $1", [ORG])) === 1, "its vote was not kept");
+    check((await asVal(BOB, "select count(*)::int from public.feed_posts where id = $1", [mine])) === 1, "a student does not see its post");
+    const list = await asVal(ADMIN, "select public.events_console_organizations('{}'::jsonb)", [], MFA);
+    check(list.find((o) => o.id === org.id).account_orbit === true, "staff do not see that it posts");
+    // The rest of this suite runs with the address it signed up with: reading again.
+    await db.query("delete from public.post_comment_votes where user_id = $1", [ORG]);
+    await db.query("delete from public.post_comments where user_id = $1", [ORG]);
+    await db.query("delete from public.post_likes where user_id = $1", [ORG]);
+    await db.query("delete from public.feed_posts where author_id = $1", [ORG]);
+    await db.query("update auth.users set email = 'txst.robotics@gmail.com' where id = $1", [ORG]);
+    check((await asVal(ORG, "select (public.organization_account_open() ->> 'orbit')::boolean")) === false, "still posting after the address went back");
+  });
+
+  // --- Handing the account over ---------------------------------------------------------------------------------------
+  const catName = await val("select username from public.profiles where id = $1", [CAT]);
+  const hourPassed = () => db.query("update public.organizations set owner_invited_at = now() - interval '2 hours' where id = $1", [org.id]);
+  const told = (who, event) => val("select count(*)::int from public.notifications where user_id = $1 and data ->> 'event' = $2", [who, event]);
+  await expectOk(t("a verified organization asks someone to take its account over: its owner stays until they accept, and both are told"), async () => {
+    await hourPassed();
+    const r = await asVal(ORG, "select public.organization_account_set_owner($1)", [bobName]);
+    check(r.owner_id === ANN && r.owner_status === "accepted" && r.next_owner_id === BOB, JSON.stringify(r));
+    const o = await one(db.query("select owner_id, owner_status, verified from public.organizations where id = $1", [org.id]));
+    check(o.owner_id === ANN && o.owner_status === "accepted" && o.verified === true, JSON.stringify(o));
+    check((await asVal(ORG, "select public.student_side_ok()")) === true, "the account closed");
+    check((await told(BOB, "organization_handover_invite")) === 1 && (await told(ANN, "organization_handover_started")) === 1, "not both told");
+    const again = await asVal(ORG, "select public.organization_account_set_owner($1)", ["@" + bobName]);
+    check(again.next_owner_id === BOB && (await told(BOB, "organization_handover_invite")) === 1, "asked twice");
+    const a = await asVal(ORG, "select public.organization_account_open()");
+    check(a.next_owner?.username === bobName && a.owner?.username === annName, JSON.stringify({ next: a.next_owner, owner: a.owner }));
+    const list = await asVal(ADMIN, "select public.events_console_organizations('{}'::jsonb)", [], MFA);
+    check(list.find((x) => x.id === org.id).next_owner_username === bobName, "staff do not see who was asked");
+  });
+  await expectError(t("…one person an hour"), () => asVal(ORG, "select public.organization_account_set_owner($1)", [catName]), "less than an hour ago");
+  await expectError(t("…never the owner it has"), async () => { await hourPassed(); await asVal(ORG, "select public.organization_account_set_owner($1)", [annName]); }, "already runs this account");
+  await expectError(t("…never a business or an organization"), () => asVal(ORG, "select public.organization_account_set_owner($1)", ["sam-shop-no-such-name"]), "No verified student or staff account");
+  await expectOk(t("who was asked is read by that person alone"), async () => {
+    const mine = await asVal(BOB, "select public.organization_handovers_mine()");
+    check(mine.length === 1 && mine[0].id === org.id && mine[0].name === "Robotics Club", JSON.stringify(mine));
+    check((await asVal(CAT, "select public.organization_handovers_mine()")).length === 0, "someone else reads it");
+    for (const who of [BOB, CAT, ORG]) {
+      let refused = false;
+      try { await as(who, () => db.query("select count(*) from public.organization_handovers")); } catch { refused = true; }
+      check(refused, "the table is open to the API");
+    }
+  });
+  await expectError(t("nobody else answers the hand-over"), () => asVal(CAT, "select public.organization_owner_respond($1, true)", [org.id]), "not available");
+  await expectOk(t("the account withdraws it: nothing is left to accept"), async () => {
+    const r = await asVal(ORG, "select public.organization_account_set_owner('')");
+    check(r.next_owner_id === null && r.owner_id === ANN, JSON.stringify(r));
+    check((await asVal(BOB, "select public.organization_handovers_mine()")).length === 0, "still asked");
+    let refusal = "";
+    try { await asVal(BOB, "select public.organization_owner_respond($1, true)", [org.id]); } catch (e) { refusal = e.message; }
+    check(refusal.includes("not available") && (await val("select owner_id from public.organizations where id = $1", [org.id])) === ANN, refusal || "Bob took a withdrawn hand-over");
+  });
+  await expectOk(t("the person asked declines: everything stays, and the account is told"), async () => {
+    await hourPassed();
+    await asVal(ORG, "select public.organization_account_set_owner($1)", [bobName]);
+    const r = await asVal(BOB, "select public.organization_owner_respond($1, false)", [org.id]);
+    const o = await one(db.query("select owner_id, owner_status, verified from public.organizations where id = $1", [org.id]));
+    check(r.handed_over === false && o.owner_id === ANN && o.owner_status === "accepted" && o.verified === true, JSON.stringify({ r, o }));
+    check((await told(ORG, "organization_handover_declined")) === 1 && (await val("select count(*)::int from public.organization_handovers")) === 0, "not told, or still pending");
+  });
+  await expectOk(t("the person asked accepts: they are the owner at once, shown in the other's place; the organization stays verified and open"), async () => {
+    await hourPassed();
+    await asVal(ORG, "select public.organization_account_set_owner($1)", [bobName]);
+    const r = await asVal(BOB, "select public.organization_owner_respond($1, true)", [org.id]);
+    const o = await one(db.query("select owner_id, owner_status, verified from public.organizations where id = $1", [org.id]));
+    check(r.handed_over === true && r.owner_status === "accepted" && o.owner_id === BOB && o.owner_status === "accepted" && o.verified === true, JSON.stringify({ r, o }));
+    const members = (await db.query("select user_id, role from public.organization_members where organization_id = $1", [org.id])).rows;
+    check(members.length === 1 && members[0].user_id === BOB && members[0].role === "owner", JSON.stringify(members));
+    check((await asVal(ORG, "select public.student_side_ok()")) === true, "the account closed");
+    check((await asVal(ORG, "select public.organization_account_open() -> 'owner' ->> 'username'")) === bobName, "the profile still names the owner before");
+    check((await told(ORG, "organization_handover_accepted")) === 1 && (await told(ANN, "organization_handover_done")) === 1, "the account or the owner before was not told");
+    check((await val("select count(*)::int from public.organization_handovers")) === 0, "still pending");
+  });
+  await expectOk(t("…and it can be handed on again (back to the first owner, for the checks below)"), async () => {
+    await hourPassed();
+    await asVal(ORG, "select public.organization_account_set_owner($1)", [annName]);
+    await asVal(ANN, "select public.organization_owner_respond($1, true)", [org.id]);
+    const members = (await db.query("select user_id from public.organization_members where organization_id = $1", [org.id])).rows;
+    check((await val("select owner_id from public.organizations where id = $1", [org.id])) === ANN && members.length === 1 && members[0].user_id === ANN, JSON.stringify(members));
+  });
   await expectOk(t("its words, picture, hours and services are its own, and its profile follows; the profile cannot say otherwise"), async () => {
     const pic = await upload(ORG, `organizations/${ORG}/logo.jpg`);
     const hours = { timezone: "America/Chicago", week: { mon: [{ open: "09:00", close: "17:00" }], tue: [], wed: [], thu: [], fri: [], sat: [], sun: [] }, special: [] };
@@ -262,6 +380,14 @@ for (const live of [false, true]) {
   await expectError(t("a student cannot post for an organization they are not in"), () => as(BOB, () => db.query(EV, ["Fake robot night", org.id, null])), "row-level security");
   await expectError(t("a business account posts no event"), () => as(BIZ, () => db.query(EV, ["Sale", null, null])));
   await expectError(t("a closed organization account posts no event"), () => as(DUP, () => db.query(EV, ["Launch", null, null])), "row-level security");
+  await expectOk(t("an organization that only reads Orbit still likes and comments on events, and hearts a comment there"), async () => {
+    check((await asVal(ORG, "select (public.organization_account_open() ->> 'orbit')::boolean")) === false, "it posts on Orbit here");
+    await as(ORG, () => db.query("insert into public.post_likes (target_type, target_id, user_id) values ('event', $1, $2)", [bobEvent.id, ORG]));
+    const c = (await as(ORG, () => one(db.query("insert into public.post_comments (user_id, target_type, target_id, body) values ($1, 'event', $2, 'We will be there') returning id", [ORG, bobEvent.id])))).id;
+    await asVal(ORG, "select public.post_comment_vote($1, 1::smallint)", [c]);
+    await db.query("delete from public.post_comments where id = $1", [c]);
+    await db.query("delete from public.post_likes where user_id = $1", [ORG]);
+  });
   await expectOk(t("the author edits and cancels their event; nobody else does; it never becomes an organization's"), async () => {
     await as(BOB, () => db.query("update public.events set title = 'Board games, quad', status = 'cancelled', organization_id = $2, source = 'feed' where id = $1", [bobEvent.id, org.id]));
     const e = await one(db.query("select title, status, source, organization_id, author_id from public.events where id = $1", [bobEvent.id]));
@@ -335,7 +461,8 @@ for (const live of [false, true]) {
   });
   await expectOk(t("signed out, nothing of this is reachable"), async () => {
     for (const q of ["select public.organization_account_open()", "select public.explore_side_ok()", "select public.organization_profile_visible(gen_random_uuid())",
-      "select public.organization_owner_respond(gen_random_uuid(), true)", "select count(*) from public.organizations", "select count(*) from public.events"]) {
+      "select public.organization_owner_respond(gen_random_uuid(), true)", "select count(*) from public.organizations", "select count(*) from public.events",
+      "select public.organization_handovers_mine()", "select count(*) from public.organization_handovers", "select public.organization_orbit_ok(gen_random_uuid())"]) {
       let refused = false;
       try { await asAnon(() => db.query(q)); } catch { refused = true; }
       check(refused, `anon ran: ${q}`);

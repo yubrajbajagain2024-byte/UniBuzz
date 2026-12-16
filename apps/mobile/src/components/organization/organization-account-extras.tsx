@@ -1,0 +1,179 @@
+import { useState } from "react";
+import { Alert, Text, View } from "react-native";
+import {
+  APP_NAME,
+  confirmEmailChange,
+  getAllowedEmailDomains,
+  ORGANIZATION_ORBIT_READ_ONLY,
+  requestEmailChange,
+  setOrganizationAccountOwner,
+  universityIdForEmail,
+  withdrawOrganizationHandover,
+  type OrganizationAccountState,
+} from "@apartment-book/shared";
+import { FormSection } from "@/components/form";
+import { Button, Field } from "@/components/ui";
+import { alertWithHaptic, hapticSuccess } from "@/lib/haptics";
+import { errorText, useQuery } from "@/lib/hooks";
+import { useSession } from "@/lib/session";
+import { supabase } from "@/lib/supabase";
+import { space, textStyle } from "@/lib/theme";
+import { makeStyles } from "@/lib/theme-provider";
+import { RunByRow } from "./organization-panel";
+
+/**
+ * A verified organization hands its account to someone else: the person named is asked, and the owner stays who it
+ * was (on the profile, on every event) until they accept. One request at a time; it can be taken back.
+ */
+export function OrganizationHandoverSection({ state, refresh }: { state: OrganizationAccountState; refresh: () => Promise<void> }) {
+  const styles = useStyles();
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const next = state.next_owner;
+
+  async function ask() {
+    if (name.trim().length < 2) return Alert.alert("Almost there", "Enter their UniBuzz username.");
+    setBusy(true);
+    try {
+      await setOrganizationAccountOwner(supabase, name);
+      setName("");
+      await refresh();
+      hapticSuccess();
+    } catch (e) {
+      alertWithHaptic("error", "Could not ask them", errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function takeBack() {
+    setBusy(true);
+    try {
+      await withdrawOrganizationHandover(supabase);
+      await refresh();
+    } catch (e) {
+      alertWithHaptic("error", "Could not take it back", errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <FormSection title="Account owner">
+      {state.owner ? <RunByRow owner={state.owner} /> : null}
+      {next ? (
+        <>
+          <Text style={styles.note}>
+            You asked @{next.username} to take the account over. They accept from their {APP_NAME} notifications; until then nothing changes.
+          </Text>
+          <Button title="Take it back" variant="secondary" size="compact" loading={busy} onPress={() => void takeBack()} style={{ alignSelf: "flex-start" }} />
+        </>
+      ) : (
+        <>
+          <Field
+            label="Hand the account to"
+            value={name}
+            onChangeText={(v) => setName(v.replace(/^@+/, ""))}
+            autoCapitalize="none"
+            autoCorrect={false}
+            placeholder="their username"
+            hint="A verified student or staff account. They replace the owner once they accept."
+          />
+          <Button title="Ask them" variant="secondary" loading={busy} onPress={() => void ask()} />
+        </>
+      )}
+    </FormSection>
+  );
+}
+
+/**
+ * The address the account is registered with, and changing it to the university's. With a university address the
+ * organization posts and interacts on Orbit; with any other it reads Orbit and posts events. The change takes the
+ * code from the email sent to the new address (and, where the project asks both, the one sent to the current address).
+ */
+export function OrganizationEmailSection({ state, refresh }: { state: OrganizationAccountState; refresh: () => Promise<void> }) {
+  const styles = useStyles();
+  const { user } = useSession();
+  const domains = useQuery(() => getAllowedEmailDomains(supabase), []);
+  const [email, setEmail] = useState("");
+  /** The new address while a code is owed: from this screen's own request, or one still waiting from before. */
+  const [pending, setPending] = useState<string | null>(user?.new_email ?? null);
+  /** The address the next code was sent to: the new one first, then the current one when the project asks both. */
+  const [codeFor, setCodeFor] = useState<string | null>(null);
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const current = state.email ?? user?.email ?? "";
+  const target = codeFor ?? pending;
+
+  async function send() {
+    const next = email.trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(next)) return Alert.alert("Almost there", "Enter the new email address.");
+    setBusy(true);
+    try {
+      // Only an address at the organization's own campus opens Orbit: the one that proves the campus, as a student's does.
+      if ((await universityIdForEmail(supabase, next)) !== state.organization?.university_id) {
+        return Alert.alert("Use your university's address", "The new email must be at your own university's domain.");
+      }
+      const s = await requestEmailChange(supabase, next);
+      setPending(s.pending ?? next);
+      setCodeFor(null);
+      setCode("");
+      hapticSuccess();
+    } catch (e) {
+      alertWithHaptic("error", "Could not send the code", errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function confirm() {
+    if (!target) return;
+    setBusy(true);
+    try {
+      const s = await confirmEmailChange(supabase, target, code);
+      setCode("");
+      if (s.pending) {
+        // One side agreed; the other address's code is owed.
+        setCodeFor(target.toLowerCase() === s.pending.toLowerCase() ? (s.email ?? current) : s.pending);
+        Alert.alert("One more step", `Enter the code we sent to ${target.toLowerCase() === s.pending.toLowerCase() ? (s.email ?? current) : s.pending}.`);
+      } else {
+        setPending(null);
+        setCodeFor(null);
+        setEmail("");
+        await refresh();
+        hapticSuccess();
+      }
+    } catch (e) {
+      alertWithHaptic("error", "Could not confirm", errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const domain = domains.data?.[0];
+  return (
+    <FormSection title="Registration email">
+      <Text style={styles.body}>{current}</Text>
+      <Text style={styles.note}>{state.orbit ? "A university address: your organization posts and interacts on Orbit like a student." : ORGANIZATION_ORBIT_READ_ONLY}</Text>
+      <Field
+        label="New university email"
+        value={email}
+        onChangeText={setEmail}
+        autoCapitalize="none"
+        autoCorrect={false}
+        keyboardType="email-address"
+        placeholder={domain ? `organization@${domain}` : "organization@university.edu"}
+      />
+      <Button title={pending ? "Send a new code" : "Send code"} variant="secondary" loading={busy && !target} disabled={busy} onPress={() => void send()} />
+      {target ? (
+        <View style={{ gap: space.sm }}>
+          <Field label={`Code sent to ${target}`} value={code} onChangeText={setCode} keyboardType="number-pad" textContentType="oneTimeCode" autoComplete="one-time-code" placeholder="12345678" maxLength={12} hint="The new address takes effect once the code is entered." />
+          <Button title="Confirm" loading={busy} onPress={() => void confirm()} />
+        </View>
+      ) : null}
+    </FormSection>
+  );
+}
+
+const useStyles = makeStyles((colors) => ({
+  body: { ...textStyle.body, color: colors.text },
+  note: { ...textStyle.footnote, color: colors.muted },
+}));

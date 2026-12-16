@@ -54,6 +54,16 @@ export async function refuseOrganizationAccount(): Promise<void> {
   if (profile && isOrganizationRole(profile.role)) redirect("/");
 }
 
+/**
+ * Posting on Orbit takes a university address: an organization registered with another one reads Orbit and posts
+ * events (the database refuses the rest), so the pages that make a post or a Reel send it to its account page, where
+ * it changes the address.
+ */
+export async function refuseReadingOrganization(): Promise<void> {
+  const account = await getOrganizationAccountState();
+  if (account && !account.orbit) redirect(`${ORGANIZATION_ACCOUNT_PATH}#email`);
+}
+
 /** Redirects to the login page (remembering where to come back to) when signed out. */
 export async function requireUser(nextPath = "/"): Promise<User> {
   const user = await getCurrentUser();

@@ -24,12 +24,26 @@
 --     Who posted an event is always shown: the organization and its owner, or the student.
 --   * 'event' joins the report types; a reported event that staff remove is hidden (events are never deleted by staff).
 --
+-- The brief as the owner revised it the same day:
+--
+--   * Orbit by address. An organization whose account is registered with a confirmed address at its own campus's
+--     domain posts and interacts on Orbit like a student, whose campus is proved the same way. With any other address
+--     it reads Orbit and posts events, nothing else: no post, Reel, Story, like or comment (organization_orbit_ok(),
+--     asked at each write). It may change its address to a university one; Supabase Auth changes auth.users.email only
+--     once the new address is confirmed, so the next write after that is allowed, with nothing to switch.
+--   * Handing the account over. A verified organization names another verified student or staff account to answer for
+--     it; until that person accepts, the owner people see and the account's standing stay as they are, and on
+--     acceptance the new owner replaces the old one on its profile and events. Who was asked is nobody else's business:
+--     organization_handovers is closed to the API.
+--
 -- Adds: the role; organizations.account_id, owner_id, owner_status, owner_invited_at, owner_invites, contact_email,
 -- phone, address, hours, services and the kind 'university'; events.author_id; organization_account_closed(),
 -- organization_profile_visible(), explore_side_ok(), organization_owner_eligible(); the API's organization_account_open(),
 -- organization_account_save(), organization_account_set_owner() and organization_owner_respond(); ts_event_snapshot();
 -- the lockouts' triggers and policies (block_organization_explore_writes(), block_organization_saved_listings(),
--- conversations_block_organization(), conversation_members_skip_organization(), organizations_account_scope).
+-- conversations_block_organization(), conversation_members_skip_organization(), organizations_account_scope);
+-- organization_orbit_ok(), block_organization_orbit_writes() and its triggers; organization_handovers and
+-- organization_handovers_mine().
 -- Replaces: enforce_university_email(), handle_new_user(), verified_university(), student_side_ok(),
 -- block_business_social_writes(), organization_role(), organizations_before_write(),
 -- organization_members_guard(), events_before_write(), the events policies, events_console_events(),
@@ -81,6 +95,18 @@ alter table public.organizations add constraint organizations_services_check
 -- One organization per account.
 create unique index if not exists organizations_account_once on public.organizations (account_id) where account_id is not null;
 create index if not exists organizations_owner_idx on public.organizations (owner_id) where owner_id is not null;
+
+-- A hand-over nobody answered yet: who a verified organization asked to answer for it next. One at a time. Closed to
+-- the API (the account reads its own through organization_account_open(), the person asked through
+-- organization_handovers_mine()), and its person is an auth.users row, so PostgREST sees no path through it.
+create table if not exists public.organization_handovers (
+  organization_id uuid primary key references public.organizations (id) on delete cascade,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  invited_at timestamptz not null default now()
+);
+create index if not exists organization_handovers_user_idx on public.organization_handovers (user_id);
+alter table public.organization_handovers enable row level security;
+revoke all on public.organization_handovers from public, anon, authenticated;
 
 -- The organizations students made before: their first owner is the person who answers for them.
 update public.organizations o
@@ -199,6 +225,66 @@ as $$
 $$;
 revoke all on function public.explore_side_ok() from public, anon;
 grant execute on function public.explore_side_ok() to authenticated;
+
+-- An organization's place on Orbit depends on the address its account is registered with: confirmed and at its own
+-- campus's domain, it posts and interacts like a student (whose campus is proved the same way); with any other
+-- address it reads. Everyone who is not an organization account passes. Read at each write, so a confirmed change of
+-- address counts from the next one. Internal: the account reads its own answer in organization_account_open().
+create or replace function public.organization_orbit_ok(p_user uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select public.role_of(p_user) is distinct from 'organization' or exists (
+    select 1 from auth.users u
+    join public.organizations o on o.account_id = u.id
+    where u.id = p_user and u.email_confirmed_at is not null and public.university_for_email(u.email) = o.university_id
+  );
+$$;
+revoke all on function public.organization_orbit_ok(uuid) from public, anon, authenticated;
+
+-- What a reading organization is refused: a post, a Reel or a repost (feed_posts), a Story, a like, a comment, a vote
+-- on a comment. Events are its own ground, so a like or a comment on an event (migration 69 keeps them in the posts'
+-- tables) and a vote on such a comment pass. Its saved posts, its follows and its answers in chats are not Orbit and
+-- stay. The inner tests sit in their own IFs, since only two of the tables have a target_type.
+create or replace function public.block_organization_orbit_writes()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if public.organization_orbit_ok(auth.uid()) then
+    return new;
+  end if;
+  if tg_table_name in ('post_likes', 'post_comments') then
+    if new.target_type = 'event' then
+      return new;
+    end if;
+  elsif tg_table_name = 'post_comment_votes' then
+    if exists (select 1 from public.post_comments c where c.id = new.comment_id and c.target_type = 'event') then
+      return new;
+    end if;
+  end if;
+  raise exception 'Your organization reads Orbit and posts events. To post and interact on Orbit, change its email to a university address.'
+    using errcode = '42501';
+end;
+$$;
+revoke all on function public.block_organization_orbit_writes() from public, anon, authenticated;
+
+do $$
+declare
+  t text;
+begin
+  foreach t in array array['feed_posts', 'post_comments', 'post_likes', 'post_comment_votes', 'stories', 'story_likes'] loop
+    if to_regclass('public.' || t) is not null then
+      execute format('drop trigger if exists %I on public.%I', t || '_block_organization_orbit', t);
+      execute format('create trigger %I before insert on public.%I for each row execute function public.block_organization_orbit_writes()', t || '_block_organization_orbit', t);
+    end if;
+  end loop;
+end $$;
 
 -- Who may answer for an organization: a confirmed student (a verified campus) or a member of staff, never a business
 -- or another organization.
@@ -587,7 +673,8 @@ $$;
 revoke all on function public.organization_invite_owner(uuid) from public, anon, authenticated;
 
 -- What an organization account reads when it signs in: its organization (null when the sign-up could not keep the
--- details, so it finishes them), its owner, and whether the account is open. The owner's invitation is sent here, the
+-- details, so it finishes them), its owner, whether the account is open, whether it posts on Orbit or only reads it,
+-- the address it is registered with, and whoever it asked to take the account over. The owner's invitation is sent here, the
 -- first time the account signs in: only a confirmed address can sign in, so a sign-up nobody confirmed tells no one.
 create or replace function public.organization_account_open()
 returns jsonb
@@ -612,6 +699,10 @@ begin
     'owner', (select jsonb_build_object('id', p.id, 'full_name', p.full_name, 'username', p.username, 'avatar_url', p.avatar_url)
               from public.profiles p where p.id = o.owner_id),
     'open', not public.organization_account_closed(v_me),
+    'orbit', public.organization_orbit_ok(v_me),
+    'email', (select u.email::text from auth.users u where u.id = v_me),
+    'next_owner', (select jsonb_build_object('id', p.id, 'full_name', p.full_name, 'username', p.username, 'avatar_url', p.avatar_url, 'invited_at', h.invited_at)
+                   from public.organization_handovers h join public.profiles p on p.id = h.user_id where h.organization_id = o.id),
     'signup', (select jsonb_build_object(
                  'name', u.raw_user_meta_data ->> 'organization_name', 'kind', u.raw_user_meta_data ->> 'organization_kind',
                  'about', u.raw_user_meta_data ->> 'organization_about', 'website', u.raw_user_meta_data ->> 'organization_website',
@@ -690,8 +781,10 @@ $$;
 revoke all on function public.organization_account_save(jsonb) from public, anon;
 grant execute on function public.organization_account_save(jsonb) to authenticated;
 
--- The account names the person who answers for it, by username. Only before staff verified the organization (after
--- that staff change it), and five times at most, so nobody is pestered with invitations.
+-- The account names the person who answers for it, by username. Before staff verified the organization the name
+-- replaces the last one (five times at most, so nobody is pestered with invitations). A verified organization hands
+-- its account over instead: the person it names is asked, and until they accept, the owner people see and the
+-- account's standing stay as they are; once an hour at most. An empty name withdraws a hand-over nobody answered.
 create or replace function public.organization_account_set_owner(p_username text)
 returns jsonb
 language plpgsql
@@ -702,6 +795,8 @@ declare
   v_me uuid := auth.uid();
   o public.organizations;
   v_owner uuid;
+  v_name text := ltrim(btrim(coalesce(p_username, '')), '@');
+  v_asked uuid;
   v_flag text := current_setting('app.events_console', true);
 begin
   if v_me is null or public.role_of(v_me) <> 'organization' or not public.account_confirmed(v_me) then
@@ -711,16 +806,52 @@ begin
   if o.id is null then
     raise exception 'Finish your organization''s details first.' using errcode = '22023';
   end if;
-  if o.verified then
+  if o.verified and o.owner_status <> 'accepted' then
     raise exception 'A verified organization''s owner is changed by UniBuzz staff.' using errcode = '22023';
   end if;
+  select h.user_id into v_asked from public.organization_handovers h where h.organization_id = o.id;
+  if v_name = '' then
+    -- Withdrawn: the person asked finds no invitation any more. When it was sent stays, for the hour's limit.
+    delete from public.organization_handovers where organization_id = o.id;
+    return jsonb_build_object('owner_id', o.owner_id, 'owner_status', o.owner_status, 'next_owner_id', null);
+  end if;
   select p.id into v_owner from public.profiles p
-  where lower(p.username) = lower(ltrim(btrim(coalesce(p_username, '')), '@')) and public.organization_owner_eligible(p.id);
+  where lower(p.username) = lower(v_name) and public.organization_owner_eligible(p.id);
   if v_owner is null then
     raise exception 'No verified student or staff account has that username.' using errcode = '22023';
   end if;
+
+  if o.verified then
+    -- The hand-over of an open account.
+    if v_owner = o.owner_id then
+      raise exception 'That person already runs this account.' using errcode = '22023';
+    end if;
+    if v_owner is not distinct from v_asked then
+      return jsonb_build_object('owner_id', o.owner_id, 'owner_status', o.owner_status, 'next_owner_id', v_owner);
+    end if;
+    if o.owner_invited_at is not null and o.owner_invited_at > now() - interval '1 hour' then
+      raise exception 'You asked someone to take the account over less than an hour ago. Try again later.' using errcode = '22023';
+    end if;
+    insert into public.organization_handovers (organization_id, user_id) values (o.id, v_owner)
+    on conflict (organization_id) do update set user_id = excluded.user_id, invited_at = now();
+    perform set_config('app.events_console', 'on', true);
+    update public.organizations set owner_invited_at = now() where id = o.id;
+    perform set_config('app.events_console', coalesce(v_flag, ''), true);
+    perform public.notify(v_owner, null, 'system', o.name || ' asks you to run its account',
+      'Accept only if you now answer for this organization on UniBuzz: your name replaces its owner''s on its profile and events.',
+      '/organizations/' || o.id::text, jsonb_build_object('event', 'organization_handover_invite', 'organizationId', o.id),
+      'organization-handover:' || o.id::text);
+    if o.owner_id is not null then
+      perform public.notify(o.owner_id, null, 'system', o.name || ' asked someone else to run its account',
+        'You stay its owner until they accept. Write to UniBuzz support if this is a mistake.',
+        '/organizations/' || o.id::text, jsonb_build_object('event', 'organization_handover_started', 'organizationId', o.id),
+        'organization-handover-notice:' || o.id::text);
+    end if;
+    return jsonb_build_object('owner_id', o.owner_id, 'owner_status', o.owner_status, 'next_owner_id', v_owner);
+  end if;
+
   if v_owner = o.owner_id and o.owner_status in ('invited', 'accepted') then
-    return jsonb_build_object('owner_id', v_owner, 'owner_status', o.owner_status);
+    return jsonb_build_object('owner_id', v_owner, 'owner_status', o.owner_status, 'next_owner_id', null);
   end if;
   if o.owner_invites >= 5 then
     raise exception 'You have named an owner five times. Write to UniBuzz support to change it again.' using errcode = '22023';
@@ -731,8 +862,9 @@ begin
   end if;
   update public.organizations set owner_id = v_owner, owner_status = 'invited', owner_invited_at = null where id = o.id;
   perform set_config('app.events_console', coalesce(v_flag, ''), true);
+  delete from public.organization_handovers where organization_id = o.id;
   perform public.organization_invite_owner(o.id);
-  return jsonb_build_object('owner_id', v_owner, 'owner_status', 'invited');
+  return jsonb_build_object('owner_id', v_owner, 'owner_status', 'invited', 'next_owner_id', null);
 end;
 $$;
 revoke all on function public.organization_account_set_owner(text) from public, anon;
@@ -740,7 +872,9 @@ grant execute on function public.organization_account_set_owner(text) to authent
 
 -- The named owner accepts, declines, or later steps down. Accepting makes them an owner among the organization's
 -- people; stepping down from a verified organization unverifies it (its events wait again), since nobody answers for
--- it any more. The account is told either way.
+-- it any more. The account is told either way. The person asked to take a verified organization over answers here
+-- too: accepting puts them in the owner's place at once (the organization stays verified, the owner before is told
+-- and is no longer among its people); declining leaves everything as it was.
 create or replace function public.organization_owner_respond(p_org uuid, p_accept boolean)
 returns jsonb
 language plpgsql
@@ -753,6 +887,36 @@ declare
   v_flag text := current_setting('app.events_console', true);
 begin
   select * into o from public.organizations x where x.id = p_org;
+  if v_me is not null and o.id is not null and o.account_id is not null and o.owner_id is distinct from v_me
+     and exists (select 1 from public.organization_handovers h where h.organization_id = p_org and h.user_id = v_me) then
+    delete from public.organization_handovers where organization_id = p_org;
+    if not coalesce(p_accept, false) then
+      perform public.notify(o.account_id, v_me, 'system', 'The hand-over was declined',
+        'Your organization''s owner stays the same. You can ask someone else.',
+        '/organization', jsonb_build_object('event', 'organization_handover_declined', 'organizationId', p_org), 'organization-handover-reply:' || p_org::text);
+      return jsonb_build_object('owner_status', o.owner_status, 'handed_over', false);
+    end if;
+    if not public.organization_owner_eligible(v_me) then
+      raise exception 'Only a verified student or staff account can own an organization.' using errcode = '42501';
+    end if;
+    perform set_config('app.events_console', 'on', true);
+    if o.owner_id is not null then
+      delete from public.organization_members where organization_id = p_org and user_id = o.owner_id;
+    end if;
+    update public.organizations set owner_id = v_me, owner_status = 'accepted' where id = p_org;
+    insert into public.organization_members (organization_id, user_id, role) values (p_org, v_me, 'owner')
+    on conflict (organization_id, user_id) do update set role = 'owner';
+    perform set_config('app.events_console', coalesce(v_flag, ''), true);
+    perform public.notify(o.account_id, v_me, 'system', 'Your new owner accepted',
+      case when o.verified then 'Their name now shows on your profile and events.' else 'UniBuzz staff now review your organization.' end,
+      '/organization', jsonb_build_object('event', 'organization_handover_accepted', 'organizationId', p_org), 'organization-handover-reply:' || p_org::text);
+    if o.owner_id is not null then
+      perform public.notify(o.owner_id, null, 'system', o.name || ' is now run by someone else',
+        'You no longer answer for it on UniBuzz.',
+        '/organizations/' || p_org::text, jsonb_build_object('event', 'organization_handover_done', 'organizationId', p_org), 'organization-handover-done:' || p_org::text);
+    end if;
+    return jsonb_build_object('owner_status', 'accepted', 'handed_over', true);
+  end if;
   if v_me is null or o.id is null or o.account_id is null or o.owner_id is distinct from v_me or o.owner_status not in ('invited', 'accepted') then
     raise exception 'That invitation is not available.' using errcode = '42501';
   end if;
@@ -785,6 +949,23 @@ end;
 $$;
 revoke all on function public.organization_owner_respond(uuid, boolean) from public, anon;
 grant execute on function public.organization_owner_respond(uuid, boolean) to authenticated;
+
+-- The organizations that asked the caller to take their account over, for the caller alone.
+create or replace function public.organization_handovers_mine()
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', o.id, 'name', o.name, 'kind', o.kind, 'avatar_url', o.avatar_url, 'invited_at', h.invited_at)
+                            order by h.invited_at desc), '[]'::jsonb)
+  from public.organization_handovers h
+  join public.organizations o on o.id = h.organization_id
+  where h.user_id = auth.uid() and o.status = 'active';
+$$;
+revoke all on function public.organization_handovers_mine() from public, anon;
+grant execute on function public.organization_handovers_mine() to authenticated;
 
 -- -----------------------------------------------------------------------------
 -- 7. What an organization account is kept out of
@@ -1104,7 +1285,9 @@ begin
         o.contact_email, o.phone, o.address, o.hours, o.services,
         o.owner_id, o.owner_status,
         (select p.username from public.profiles p where p.id = o.owner_id) as owner_username,
-        (select p.full_name from public.profiles p where p.id = o.owner_id) as owner_name
+        (select p.full_name from public.profiles p where p.id = o.owner_id) as owner_name,
+        case when o.account_id is not null then public.organization_orbit_ok(o.account_id) end as account_orbit,
+        (select p.username from public.organization_handovers h join public.profiles p on p.id = h.user_id where h.organization_id = o.id) as next_owner_username
       from public.organizations o
       join public.universities u on u.id = o.university_id
       where (v_verified is null or o.verified = v_verified) and (v_status is null or o.status = v_status)

@@ -125,7 +125,7 @@ two-factor sign-in like the rest of the console.
 **Multi-campus.** Every event, feed and organization belongs to a university; every university has a time zone; the
 Events shows the signed-in student's campus. A new campus is a seed row with its zone.
 
-### Organization accounts and students' events (migration 82; as of 2026-12-15 not applied anywhere)
+### Organization accounts and students' events (migration 82; as of 2026-12-16 not on production)
 
 **Two ways to sign up.** Sign-up has a Student | Organization choice (`/signup?as=organization`; the app's sign-up
 screen). An organization (a club, a student organization, a department or the university) gives its name, type,
@@ -146,9 +146,32 @@ steps down unverifies the organization (its events wait) until another accepts a
 **What an open organization account is.** A student-side account with a student's profile layout, whose name, picture
 and about are its organization's (edited in Organization details, kept in step by the database). Its profile adds a
 panel: type, verified mark, "Run by" the owner, website, contact email, phone, location, hours and services. It has no
-Explore (no tab, no listing in Create; the listing pages send it home), no classes or course chats, and it does not
-start conversations or join groups: it answers students who wrote first. It keeps posts, Stories, Reels, Buzz,
-follows, saved posts and Events.
+Explore (no tab, no listing in Create; the listing pages send it home), no classes or course chats, no Buzz (no tab,
+page or composer), and it does not start conversations or join groups: it
+answers students who wrote first. It keeps follows, saved posts and Events, and Orbit as the next paragraph says.
+
+**Orbit depends on the address the account is registered with** (`organization_orbit_ok()`, asked at each write).
+Confirmed and at its own campus's domain, the organization posts and interacts on Orbit like a student: posts, Reels,
+Stories, likes, comments. With any other address it reads Orbit and posts events, nothing else; likes and comments on
+events still pass, since events are its own ground. `organization_account_open()` tells the account which
+(`orbit`), the apps hide what it cannot do (Create offers events alone, Home says why), and the database answers a
+refused write with one sentence (`ORGANIZATION_ORBIT_READ_ONLY` in `packages/shared/src/business.ts` has the same
+words). Staff see which it is beside the account's address.
+
+**Changing the address** (the account page's "Registration email"; `requestEmailChange` and `confirmEmailChange` in
+`packages/shared/src/queries/auth.ts`). The apps take only an address at the organization's own campus. Supabase Auth
+emails a code to the new address and, where the project has "Secure email change" on (staging has, as of 2026-12-16),
+another to the current one; `auth.users.email` changes only once every code asked for was entered, and the next write
+on Orbit is then allowed with nothing to switch. **The project's "Change email address" template must print the code**
+(`{{ .Token }}`): Supabase's default prints a link only (staging's did, 2026-12-16; production's was not read). The
+code's length is the project's own setting (eight digits on staging).
+
+**Handing the account over** (`organization_account_set_owner()` on a verified organization). The account names
+another verified student or staff member, who is asked (`organization_handovers_mine()` lists it for them alone; the
+request lives in `organization_handovers`, closed to the API). Until they accept, the owner people see and the
+account's standing stay as they are; on acceptance the new owner replaces the old one on the profile and every event
+at once, the organization stays verified, and the owner before is told and is no longer among its people. One request
+an hour; the account can take one back.
 
 **Events.** Three tabs: **For you** (ranked, official events only), **Official** (the campus calendars and verified
 organizations) and **Unofficial** (students' own). Any verified student may post an event of their own
@@ -373,6 +396,8 @@ SUPABASE_ACCESS_TOKEN=sbp_xxx SUPABASE_PROJECT_REF=<ref> npm run db:check   # li
 6. Optional, recommended: **Authentication → Emails → Templates → Confirm signup**: replace the link with
    `{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=signup&next=/settings/profile?welcome=1`
    so confirmation links work from any device or browser.
+   For organization accounts to change their address by a code, **Change email address** must print `{{ .Token }}`
+   (see "Organization accounts and students' events" above).
 7. Optional: Google sign-in. In Google Cloud Console create OAuth credentials (Web application) with the redirect URI shown in **Supabase → Authentication → Providers → Google**, then paste the client ID and secret there and enable the provider.
 
 ### Configure the website

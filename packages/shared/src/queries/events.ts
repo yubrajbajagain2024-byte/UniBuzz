@@ -414,12 +414,25 @@ export type OrganizationWithOwner = Organization & { owner: EventPersonSummary |
 /** What an organization account typed at sign-up, kept for the form that finishes its details. */
 export type OrganizationSignUpDraft = { name: string | null; kind: string | null; about: string | null; website: string | null; phone: string | null; address: string | null; owner: string | null; services: string[] | null; university_id: string | null };
 
+/** The person a verified organization asked to take its account over, until they answer. */
+export type OrganizationNextOwner = EventPersonSummary & { invited_at: string };
+
 /**
  * An organization account's own state: its organization (null when the sign-up could not keep its details: a name
  * already taken on its campus, or no campus yet), the owner it named, and whether the account is open (the owner
- * accepted and staff verified the organization). Null for any other account.
+ * accepted and staff verified the organization). `orbit` says whether it posts and interacts on Orbit (its account is
+ * registered with a confirmed address at its campus's domain) or only reads it; `email` is that address; `next_owner`
+ * is whoever it asked to take the account over. Null for any other account.
  */
-export type OrganizationAccountState = { organization: Organization | null; owner: EventPersonSummary | null; open: boolean; signup: OrganizationSignUpDraft | null };
+export type OrganizationAccountState = {
+  organization: Organization | null;
+  owner: EventPersonSummary | null;
+  open: boolean;
+  orbit: boolean;
+  email: string | null;
+  next_owner: OrganizationNextOwner | null;
+  signup: OrganizationSignUpDraft | null;
+};
 
 /**
  * Reads the account's state. Reading it is also what tells the named owner, the first time the account signs in (only
@@ -450,14 +463,41 @@ export async function saveOrganizationAccount(supabase: Client, input: Partial<O
   return data as string;
 }
 
-/** The account names (or changes, before staff verified it) the verified student or staff member who answers for it. */
-export async function setOrganizationAccountOwner(supabase: Client, username: string): Promise<{ owner_id: string; owner_status: OrganizationOwnerStatus }> {
+/**
+ * The account names the verified student or staff member who answers for it. Before staff verified the organization
+ * the name replaces the last one. A verified organization hands its account over instead: `next_owner_id` is the
+ * person asked, and the owner stays who it was until they accept (respondToOrganizationOwnership).
+ */
+export async function setOrganizationAccountOwner(supabase: Client, username: string): Promise<{ owner_id: string | null; owner_status: OrganizationOwnerStatus; next_owner_id: string | null }> {
   const { data, error } = await supabase.rpc("organization_account_set_owner", { p_username: username });
   if (error) throw error;
-  return data as unknown as { owner_id: string; owner_status: OrganizationOwnerStatus };
+  return data as unknown as { owner_id: string | null; owner_status: OrganizationOwnerStatus; next_owner_id: string | null };
 }
 
-/** The named owner accepts, declines, or later steps down (which unverifies the organization until another accepts). */
+/** The account takes back a hand-over nobody answered yet. */
+export async function withdrawOrganizationHandover(supabase: Client): Promise<void> {
+  const { error } = await supabase.rpc("organization_account_set_owner", { p_username: "" });
+  if (error) throw error;
+}
+
+/** An organization that asked the caller to take its account over. */
+export type OrganizationHandoverInvitation = { id: string; name: string; kind: string; avatar_url: string | null; invited_at: string };
+
+/** The hand-overs waiting for the caller's answer (respondToOrganizationOwnership accepts or declines one). */
+export async function listHandoverInvitations(supabase: Client): Promise<OrganizationHandoverInvitation[]> {
+  const { data, error } = await supabase.rpc("organization_handovers_mine");
+  if (error) {
+    // A database without migration 82 has no such function: nobody was asked.
+    if (isMissingRelation(error) || error.code === "PGRST202" || error.code === "42883") return [];
+    throw eventsError(error);
+  }
+  return (data as unknown as OrganizationHandoverInvitation[] | null) ?? [];
+}
+
+/**
+ * The named owner accepts, declines, or later steps down (which unverifies the organization until another accepts).
+ * The person asked to take a verified organization over answers here too: accepting makes them its owner at once.
+ */
 export async function respondToOrganizationOwnership(supabase: Client, organizationId: string, accept: boolean): Promise<OrganizationOwnerStatus> {
   const { data, error } = await supabase.rpc("organization_owner_respond", { p_org: organizationId, p_accept: accept });
   if (error) throw error;

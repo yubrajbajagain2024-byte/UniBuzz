@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { Search } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
 import { APP_NAME, getTotalUnread, getUnreadNotificationCount, isOrganizationRole } from "@apartment-book/shared";
-import { getCurrentProfile, getCurrentUser } from "@/lib/auth";
+import { getCurrentProfile, getCurrentUser, getOrganizationAccountState } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { LinkButton } from "@/components/ui/button";
 import { BottomNav } from "./bottom-nav";
@@ -26,7 +26,10 @@ export async function Navbar() {
   }
   const displayName = profile?.full_name || user?.email?.split("@")[0] || "You";
   // An organization account uses everything but the listings (Explore): no tab, and no listing in Create.
-  const explore = !isOrganizationRole(profile?.role);
+  const organization = isOrganizationRole(profile?.role);
+  const explore = !organization;
+  // Nor Buzz; and one registered with an address outside its university reads Orbit and creates events alone.
+  const orbit = !organization || (await getOrganizationAccountState().catch(() => null))?.orbit === true;
 
   return (
     <>
@@ -55,7 +58,7 @@ export async function Navbar() {
             </Link>
             {user ? (
               <>
-                <CreateMenu explore={explore} />
+                <CreateMenu explore={explore} buzz={!organization} orbit={orbit} />
                 <NotificationBell userId={user.id} initialCount={unreadNotifications} />
                 <UserMenu userId={user.id} name={displayName} avatarUrl={profile?.avatar_url ?? null} />
               </>

@@ -24,6 +24,18 @@ export function isOrganizationRole(role: string | null | undefined): boolean {
   return role === "organization";
 }
 
+/** Buzz is students' own: an organization account has no Buzz tab, page or composer (the owner's brief, 2026-12-15). */
+export function usesBuzz(role: string | null | undefined): boolean {
+  return !isOrganizationRole(role) && !isBusinessRole(role);
+}
+
+/**
+ * What an organization that only reads Orbit is told (its account is registered with an address outside its
+ * university; the database refuses its posts, likes and comments with the same words).
+ */
+export const ORGANIZATION_ORBIT_READ_ONLY =
+  "Your organization reads Orbit and posts events. To post and interact on Orbit, change its email to a university address.";
+
 /** Who may sign in to the business portal: business accounts and admins (who review businesses there). */
 export function canUsePortal(role: string | null | undefined): boolean {
   return isBusinessRole(role) || role === "admin";

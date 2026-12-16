@@ -2186,6 +2186,10 @@ export type Database = {
         Args: { p_org: string; p_accept: boolean };
         Returns: Json;
       };
+      organization_handovers_mine: {
+        Args: Record<string, never>;
+        Returns: Json;
+      };
       start_listing_inquiry: {
         Args: { p_target_type: string; p_target_id: string };
         Returns: string;

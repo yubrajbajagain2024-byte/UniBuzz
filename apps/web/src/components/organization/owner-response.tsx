@@ -7,9 +7,10 @@ import { Button } from "@/components/ui/button";
 
 /**
  * For the person an organization named as its owner: Accept or Decline while they are asked; Step down afterwards
- * (asked twice, since the organization is unverified, and its events wait, until another owner accepts).
+ * (asked twice, since the organization is unverified, and its events wait, until another owner accepts). "handover"
+ * is the same question from an organization that already has an owner: accepting puts this person in their place.
  */
-export function OwnerResponse({ organizationId, name, status }: { organizationId: string; name: string; status: "invited" | "accepted" }) {
+export function OwnerResponse({ organizationId, name, status }: { organizationId: string; name: string; status: "invited" | "accepted" | "handover" }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -25,11 +26,14 @@ export function OwnerResponse({ organizationId, name, status }: { organizationId
       }
     });
 
-  if (status === "invited") {
+  if (status === "invited" || status === "handover") {
     return (
-      <div className="flex flex-col gap-3 rounded-2xl bg-brand-50 p-4 ring-1 ring-brand-100" data-testid="owner-invitation">
+      <div className="flex flex-col gap-3 rounded-2xl bg-brand-50 p-4 ring-1 ring-brand-100" data-testid={status === "handover" ? "owner-handover" : "owner-invitation"}>
         <p className="text-sm text-gray-900">
-          <span className="font-semibold">{name} named you as its account owner.</span> Accept only if you run this organization on UniBuzz: your name is shown on its profile and on every event it posts, and you answer for what it does.
+          <span className="font-semibold">{status === "handover" ? `${name} asks you to take its account over.` : `${name} named you as its account owner.`}</span>{" "}
+          {status === "handover"
+            ? "Accept only if you now run this organization on UniBuzz: your name replaces its owner's on its profile and on every event it posts, and you answer for what it does."
+            : "Accept only if you run this organization on UniBuzz: your name is shown on its profile and on every event it posts, and you answer for what it does."}
         </p>
         {error ? <p role="alert" className="text-sm text-red-600">{error}</p> : null}
         <div className="flex gap-2">

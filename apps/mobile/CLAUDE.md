@@ -18,7 +18,7 @@ src/app/…         buzz, messages, posts, reels, apartments, roommates, marketp
                   call, snap, stories, topics, settings, notifications, saved, find-people, events
                   (an event, saved, interests, new, edit; the For you | Official | Unofficial screen is the tab),
                   organizations (page, new, edit, members), organization (an organization account's own
-                  screen: its details, its owner, what it waits for), (auth)/forgot-password,
+                  screen: its details, its owner or handing over, its registration email, what it waits for), (auth)/forgot-password,
                   reset-password (a recovery link that opens the app; Change password)
 src/lib/          app-only helpers: calls.ts, home-scope.ts, stories-store.ts, event-saves-store.ts,
                   organization-follows-store.ts, campus-time-zone.ts, supabase.ts, dev-overrides.ts, …

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, BadgeCheck, CalendarX2, Users } from "lucide-react";
-import { getOrganization, getOrganizationWithOwner, getSavedEventIds, getUniversityTimeZone, listEvents, listFollowedOrganizationIds, listOrganizationMembers, organizationKindLabel } from "@apartment-book/shared";
+import { getOrganization, getOrganizationWithOwner, getSavedEventIds, getUniversityTimeZone, listEvents, listFollowedOrganizationIds, listHandoverInvitations, listOrganizationMembers, organizationKindLabel } from "@apartment-book/shared";
 import { getCurrentUser } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { requestNow } from "@/lib/utils";
@@ -38,18 +38,21 @@ export default async function OrganizationPage({ params }: Props) {
   if (!org) notFound();
   const signedIn = Boolean(user);
   const nowMs = requestNow();
-  const [events, members, followedIds, savedIds, timeZone] = await Promise.all([
+  const [events, members, followedIds, savedIds, timeZone, handovers] = await Promise.all([
     listEvents(supabase, { organizationId: org.id, from: new Date(nowMs).toISOString(), limit: 50 }),
     listOrganizationMembers(supabase, org.id).catch(() => []),
     user ? listFollowedOrganizationIds(supabase, user.id).catch(() => new Set<string>()) : Promise.resolve(new Set<string>()),
     user ? getSavedEventIds(supabase, user.id).catch(() => new Set<string>()) : Promise.resolve(new Set<string>()),
     getUniversityTimeZone(supabase, org.university_id),
+    user ? listHandoverInvitations(supabase).catch(() => []) : Promise.resolve([]),
   ]);
   const isMember = Boolean(user && members.some((m) => m.user_id === user.id));
   const kindLabel = organizationKindLabel(org.kind);
   // An organization with an account: the person it named answers here, and its profile is the account's.
   const namedOwner = Boolean(user && org.account_id && org.owner_id === user.id);
   const open = Boolean(org.account_id && org.verified && org.owner_status === "accepted");
+  // The organization asked this person to take its account over (only they are told).
+  const askedToTakeOver = handovers.some((h) => h.id === org.id);
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
@@ -77,6 +80,7 @@ export default async function OrganizationPage({ params }: Props) {
           <OrganizationFollowButton organizationId={org.id} following={followedIds.has(org.id)} signedIn={signedIn} size="md" />
         </div>
         {namedOwner && org.owner_status === "invited" ? <OwnerResponse organizationId={org.id} name={org.name} status="invited" /> : null}
+        {askedToTakeOver ? <OwnerResponse organizationId={org.id} name={org.name} status="handover" /> : null}
         {!org.verified ? <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800">Awaiting verification by UniBuzz staff: its events show to its members only until then.</p> : null}
         {org.description ? <p className="whitespace-pre-line break-words text-[15px] leading-relaxed text-gray-800">{org.description}</p> : null}
         <OrganizationInfo organization={org} nowMs={nowMs} />

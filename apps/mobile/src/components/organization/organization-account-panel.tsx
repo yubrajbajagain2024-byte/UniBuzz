@@ -15,6 +15,7 @@ import { useSession } from "@/lib/session";
 import { SITE_URL, supabase } from "@/lib/supabase";
 import { radius, space, textStyle } from "@/lib/theme";
 import { makeStyles, useColors } from "@/lib/theme-provider";
+import { OrganizationEmailSection, OrganizationHandoverSection } from "./organization-account-extras";
 import { CampusChips, KindChips, useSignUpCampuses } from "./organization-fields";
 import { RunByRow } from "./organization-panel";
 
@@ -188,11 +189,12 @@ export function OrganizationAccountPanel({ closed }: { closed: boolean }) {
         {closed ? <Button title="Check again" variant="secondary" size="compact" icon="refresh-outline" loading={checking} onPress={() => void check()} style={{ alignSelf: "flex-start" }} /> : null}
       </FormSection>
 
+      {verified && state.owner ? (
+        <OrganizationHandoverSection state={state} refresh={refresh} />
+      ) : (
       <FormSection title="Account owner">
         {state.owner && o?.owner_status === "accepted" ? <RunByRow owner={state.owner} /> : null}
-        {verified ? (
-          <Text style={styles.note}>A verified organization's owner is changed by {APP_NAME} staff. Write to support to change it.</Text>
-        ) : o ? (
+        {o ? (
           <>
             <Field label="Owner's UniBuzz username" value={owner} onChangeText={(v) => setOwner(v.replace(/^@+/, ""))} autoCapitalize="none" autoCorrect={false} placeholder="mayatorres" hint="A verified student or staff account. They are asked to accept; their name shows on your profile and events." />
             <Button title={o.owner_status === "none" ? "Send invitation" : "Name this owner instead"} variant="secondary" loading={naming} onPress={() => void nameOwner()} />
@@ -201,6 +203,8 @@ export function OrganizationAccountPanel({ closed }: { closed: boolean }) {
           <Field label="Owner's UniBuzz username" value={owner} onChangeText={(v) => setOwner(v.replace(/^@+/, ""))} autoCapitalize="none" autoCorrect={false} placeholder="mayatorres" hint="A verified student or staff account. They are asked once your details are saved." />
         )}
       </FormSection>
+      )}
+      {o ? <OrganizationEmailSection state={state} refresh={refresh} /> : null}
 
       <FormSection title="Details">
         <Field label="Name" value={name} onChangeText={setName} placeholder="Robotics Club" maxLength={80} editable={!verified} hint={verified ? `A verified organization's name and kind are changed by ${APP_NAME} staff.` : undefined} />

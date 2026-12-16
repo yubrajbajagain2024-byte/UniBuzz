@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { getOrganizationWithOwner, listEvents, listOrganizationMembers, ORGANIZATION_KINDS, respondToOrganizationOwnership, type EventSummary } from "@apartment-book/shared";
+import { getOrganizationWithOwner, listEvents, listHandoverInvitations, listOrganizationMembers, ORGANIZATION_KINDS, respondToOrganizationOwnership, type EventSummary } from "@apartment-book/shared";
 import { Avatar } from "@/components/avatar";
 import { EventCard, useToggleSavedEvent } from "@/components/events/event-card";
 import { RowGap } from "@/components/events/events-page";
@@ -36,6 +36,8 @@ export default function OrganizationScreen() {
   const [answering, setAnswering] = useState(false);
   const members = useQuery(() => listOrganizationMembers(supabase, id), [id]);
   const events = useQuery(() => listEvents(supabase, { organizationId: id, from: new Date().toISOString(), limit: 50 }), [id]);
+  // The organizations that asked this person to take their account over (only they are told).
+  const handovers = useQuery(() => (user?.id ? listHandoverInvitations(supabase) : Promise.resolve([])), [user?.id]);
   const timeZone = useCampusTimeZone(org.data?.university_id);
   const saved = savedEvents.useIds(user?.id ?? null);
   const toggleSave = useToggleSavedEvent();
@@ -63,12 +65,13 @@ export default function OrganizationScreen() {
   const upcoming: EventSummary[] = events.data ?? [];
   // The person this organization's account named to answer for it: asked to accept, and able to step down afterwards.
   const namedOwner = Boolean(user && o.account_id && o.owner_id === user.id);
+  const askedToTakeOver = Boolean(handovers.data?.some((h) => h.id === o.id));
   async function answer(accept: boolean) {
     setAnswering(true);
     try {
       await respondToOrganizationOwnership(supabase, id, accept);
       if (accept) hapticSuccess();
-      await Promise.all([refreshOrg(), refreshMembers(), refreshEvents()]);
+      await Promise.all([refreshOrg(), refreshMembers(), refreshEvents(), handovers.refresh()]);
     } catch (e) {
       alertWithHaptic("error", accept ? "Could not accept" : "Could not decline", errorText(e));
     } finally {
@@ -111,6 +114,16 @@ export default function OrganizationScreen() {
           <View style={styles.invite}>
             <Text style={styles.inviteTitle}>{o.name} named you as its owner</Text>
             <Text style={styles.inviteBody}>Accept only if you run this organization on UniBuzz: you answer for its account, and your name is shown on its profile and events. UniBuzz staff review it once you accept.</Text>
+            <View style={styles.buttons}>
+              <Button title="Accept" icon="checkmark" loading={answering} onPress={() => void answer(true)} style={{ flex: 1 }} />
+              <Button title="Decline" variant="secondary" disabled={answering} onPress={() => void answer(false)} style={{ flex: 1 }} />
+            </View>
+          </View>
+        ) : null}
+        {askedToTakeOver ? (
+          <View style={styles.invite}>
+            <Text style={styles.inviteTitle}>{o.name} asks you to take its account over</Text>
+            <Text style={styles.inviteBody}>Accept only if you now run this organization on UniBuzz: your name replaces its owner's on its profile and events, and you answer for its account.</Text>
             <View style={styles.buttons}>
               <Button title="Accept" icon="checkmark" loading={answering} onPress={() => void answer(true)} style={{ flex: 1 }} />
               <Button title="Decline" variant="secondary" disabled={answering} onPress={() => void answer(false)} style={{ flex: 1 }} />

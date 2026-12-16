@@ -10,6 +10,10 @@
 // an organization signed up with an address outside every university (all made by the admin API, confirmed, no email
 // sent). Everything made is deleted at the end and every table's row count compared with the start. With --restore,
 // 82 is rolled back afterwards (its rollback file and the removal of its _migrations row).
+//
+// The change of address is confirmed with the codes Supabase Auth itself makes (the admin API hands them over instead
+// of emailing them: staging's mailer sends two emails an hour, and these addresses have no mailbox), entered through
+// the apps' own confirmEmailChange, on whatever "secure email change" setting the project has.
 import fs from "node:fs";
 import { register } from "node:module";
 import { createClient } from "@supabase/supabase-js";
@@ -43,8 +47,10 @@ const read = (rel) => fs.readFileSync(new URL(rel, ROOT), "utf8");
 const MIGRATION = "20261216000000_organization_accounts.sql";
 const ROLLBACK = "supabase/rollbacks/20261216000000_organization_accounts.down.sql";
 const S = (rel) => import(new URL(`packages/shared/src/${rel}`, ROOT));
-const { createEvent, getEvent, getOrganizationAccount, getOrganizationWithOwner, listEvents, listOwnerInvitations, listSavedEvents, respondToOrganizationOwnership, saveOrganizationAccount, setOrganizationAccountOwner, toggleEventSave } = await S("queries/events.ts");
+const { createEvent, getEvent, getOrganizationAccount, getOrganizationWithOwner, listEvents, listOwnerInvitations, listHandoverInvitations, listSavedEvents, respondToOrganizationOwnership, saveOrganizationAccount, setOrganizationAccountOwner, toggleEventSave, withdrawOrganizationHandover } = await S("queries/events.ts");
 const { getProfile } = await S("queries/profiles.ts");
+const { confirmEmailChange } = await S("queries/auth.ts");
+const { CODE_REFUSED } = await S("auth.ts");
 const { reportContent } = await S("queries/moderation.ts");
 const { eventHost } = await S("events.ts");
 const { eventFormSchema, organizationSignUpMetadata, organizationSignUpSchema } = await S("schemas/events.ts");
@@ -103,8 +109,10 @@ await check("the objects are there: the role, the organization's new columns, ev
     (select count(*)::int from information_schema.columns where table_schema = 'public' and table_name = 'organizations' and column_name in ('account_id', 'owner_id', 'owner_status', 'contact_email', 'phone', 'address', 'hours', 'services')) as org_columns,
     (select count(*)::int from information_schema.columns where table_schema = 'public' and table_name = 'events' and column_name = 'author_id') as author,
     (select count(*)::int from pg_proc where pronamespace = 'public'::regnamespace and proname in ('organization_account_open', 'organization_account_save', 'organization_account_set_owner', 'organization_owner_respond') and has_function_privilege('authenticated', oid, 'execute') and not has_function_privilege('anon', oid, 'execute')) as functions,
-    (select count(*)::int from pg_policies where policyname in ('profiles_organization_scope', 'organizations_account_scope')) as scopes`))[0];
-  expect(o.role && o.org_columns === 8 && o.author === 1 && o.functions === 4 && o.scopes === 2, JSON.stringify(o));
+    (select count(*)::int from pg_policies where policyname in ('profiles_organization_scope', 'organizations_account_scope')) as scopes,
+    (select count(*)::int from pg_trigger where tgname like '%\_block\_organization\_orbit') as orbit_triggers,
+    (select has_function_privilege('authenticated', 'public.organization_handovers_mine()', 'execute') and not has_table_privilege('authenticated', 'public.organization_handovers', 'select')) as handovers`))[0];
+  expect(o.role && o.org_columns === 8 && o.author === 1 && o.functions === 4 && o.scopes === 2 && o.orbit_triggers === 6 && o.handovers === true, JSON.stringify(o));
 });
 const baseline = await counts();
 
@@ -258,6 +266,86 @@ await check("no listings, no classes, and it starts no conversation; a student w
   expect(!answer.error, answer.error?.message);
 });
 
+// --- Orbit by address ----------------------------------------------------------------------------------------------------------------
+const NEW_EMAIL = `st-org-${run}-club@txstate.edu`;
+const bobPost = await val(`select id from public.feed_posts where author_id = ${lit(bob.id)} order by created_at desc limit 1`);
+const orbitRefused = (error) => /reads Orbit and posts events/i.test(error?.message ?? "");
+await check("registered outside the university it reads Orbit and writes nothing there; an event it still likes", async () => {
+  const state = await getOrganizationAccount(org.c);
+  expect(state.open === true && state.orbit === false && state.email === ORG_EMAIL, JSON.stringify({ open: state.open, orbit: state.orbit, email: state.email }));
+  const read = await org.c.from("feed_posts").select("id").eq("id", bobPost);
+  expect(!read.error && read.data.length === 1, `it cannot read a post: ${read.error?.message ?? read.data.length}`);
+  const post = await org.c.from("feed_posts").insert({ author_id: org.id, kind: "post", body: `Join us ${run}` });
+  expect(orbitRefused(post.error), `a post: ${post.error?.message ?? "allowed"}`);
+  const like = await org.c.from("post_likes").insert({ target_type: "post", target_id: bobPost, user_id: org.id });
+  expect(orbitRefused(like.error), `a like: ${like.error?.message ?? "allowed"}`);
+  const comment = await org.c.from("post_comments").insert({ user_id: org.id, target_type: "post", target_id: bobPost, body: "Come by" });
+  expect(orbitRefused(comment.error), `a comment: ${comment.error?.message ?? "allowed"}`);
+  const onEvent = await org.c.from("post_likes").insert({ target_type: "event", target_id: ev.bob, user_id: org.id });
+  expect(!onEvent.error, `a like on an event: ${onEvent.error?.message}`);
+});
+await check("its address changes to its campus's only once the codes are entered; then it posts and likes on Orbit", async () => {
+  const secure = (await mgmt("GET", `/v1/projects/${REF}/config/auth`)).mailer_secure_email_change_enabled === true;
+  const codes = {};
+  // The new address's code first, then (where the project asks both sides) the current one's: each call keeps the other's.
+  for (const type of secure ? ["email_change_new", "email_change_current"] : ["email_change_new"]) {
+    const { data, error } = await admin.auth.admin.generateLink({ type, email: ORG_EMAIL, newEmail: NEW_EMAIL });
+    if (error) throw new Error(`${type}: ${error.message}`);
+    codes[type] = data.properties.email_otp;
+  }
+  console.log(`    secure email change is ${secure ? "on: both addresses confirm" : "off: the new address confirms"}; codes of ${codes.email_change_new.length} digits`);
+  let refused = "";
+  try { await confirmEmailChange(org.c, NEW_EMAIL, "0".repeat(codes.email_change_new.length)); } catch (e) { refused = e.message; }
+  expect(refused === CODE_REFUSED, `a wrong code: ${refused || "taken"}`);
+  expect((await getOrganizationAccount(org.c)).orbit === false, "it posts before any code was entered");
+  let step = await confirmEmailChange(org.c, NEW_EMAIL, codes.email_change_new);
+  if (secure) {
+    expect(step.email === ORG_EMAIL && step.pending === NEW_EMAIL, `after the new address's code: ${JSON.stringify(step)}`);
+    expect((await getOrganizationAccount(org.c)).orbit === false, "it posts with only one side confirmed");
+    step = await confirmEmailChange(org.c, ORG_EMAIL, codes.email_change_current);
+  }
+  expect(step.email === NEW_EMAIL && step.pending === null, `after every code: ${JSON.stringify(step)}`);
+  const state = await getOrganizationAccount(org.c);
+  expect(state.orbit === true && state.email === NEW_EMAIL && state.open === true, JSON.stringify({ orbit: state.orbit, email: state.email, open: state.open }));
+  const post = await org.c.from("feed_posts").insert({ author_id: org.id, kind: "post", body: `Join us ${run}` }).select("id").single();
+  expect(!post.error, `its post: ${post.error?.message}`);
+  const like = await org.c.from("post_likes").insert({ target_type: "post", target_id: bobPost, user_id: org.id });
+  expect(!like.error, `its like: ${like.error?.message}`);
+  const seen = await cara.c.from("feed_posts").select("id").eq("id", post.data.id);
+  expect(!seen.error && seen.data.length === 1, "a student does not see its post");
+});
+
+// --- Handing the account over -----------------------------------------------------------------------------------------------------
+const hourPassed = () => sql(`update public.organizations set owner_invited_at = now() - interval '2 hours' where id = ${lit(orgId)}`);
+await check("it asks another student to take the account over: the owner stays, only the person asked reads it, and it can be taken back", async () => {
+  const bobName = await val(`select username from public.profiles where id = ${lit(bob.id)}`);
+  await hourPassed();
+  const asked = await setOrganizationAccountOwner(org.c, bobName);
+  expect(asked.owner_id === ann.id && asked.owner_status === "accepted" && asked.next_owner_id === bob.id, JSON.stringify(asked));
+  expect((await getOrganizationAccount(org.c)).next_owner?.id === bob.id, "the account does not read who it asked");
+  expect((await listHandoverInvitations(bob.c)).some((h) => h.id === orgId) && (await listHandoverInvitations(cara.c)).length === 0, "who reads the request");
+  const table = await bob.c.from("organization_handovers").select("organization_id");
+  expect(table.error, "the table answers the API");
+  expect((await getOrganizationWithOwner(cara.c, { id: orgId })).owner?.id === ann.id, "the owner changed before anyone accepted");
+  await withdrawOrganizationHandover(org.c);
+  expect((await listHandoverInvitations(bob.c)).length === 0, "still asked after it was taken back");
+  await rejects(respondToOrganizationOwnership(bob.c, orgId, true), "not available");
+});
+await check("the person asked accepts: they are the owner on its page and its event at once, it stays verified; then it is handed back", async () => {
+  const bobName = await val(`select username from public.profiles where id = ${lit(bob.id)}`);
+  await hourPassed();
+  await setOrganizationAccountOwner(org.c, bobName);
+  expect((await respondToOrganizationOwnership(bob.c, orgId, true)) === "accepted", "not accepted");
+  const o = await getOrganizationWithOwner(cara.c, { id: orgId });
+  expect(o.owner?.id === bob.id && o.verified === true && o.owner_status === "accepted", JSON.stringify({ owner: o.owner?.id, verified: o.verified }));
+  expect(eventHost(await getEvent(cara.c, ev.org)).runBy?.id === bob.id, "its event still names the owner before");
+  expect((await getOrganizationAccount(org.c)).open === true, "the account closed");
+  await hourPassed();
+  await setOrganizationAccountOwner(org.c, annName);
+  expect((await respondToOrganizationOwnership(ann.c, orgId, true)) === "accepted", "not handed back");
+  expect((await getOrganizationWithOwner(cara.c, { id: orgId })).owner?.id === ann.id, "Ann is not the owner again");
+});
+
 // --- The owner steps down ------------------------------------------------------------------------------------------------------------
 await check("the owner steps down: the organization is unverified, its event waits, its account is closed and hidden again", async () => {
   expect((await respondToOrganizationOwnership(ann.c, orgId, false)) === "declined", "not declined");
@@ -279,6 +367,7 @@ await check("everything made is deleted; every table's row count is as at the st
   if (await val("select to_regclass('public.moderation_events') is not null")) await sql(`delete from public.moderation_events where entity_id in (${events})`);
   if (chat) await sql(`delete from public.conversations where id = ${lit(chat)}`);
   await sql(`delete from public.events where id in (${events}) or author_id in (${ours})`);
+  await sql(`delete from public.post_likes where user_id in (${ours})`);
   await sql(`delete from public.feed_posts where author_id in (${ours})`);
   if (orgId) await sql(`delete from public.organizations where id = ${lit(orgId)}`);
   await sql(`delete from public.staff where user_id in (${ours})`);
@@ -294,7 +383,9 @@ await check("everything made is deleted; every table's row count is as at the st
   const after = await counts();
   const expected = { ...baseline };
   for (const [log, n] of Object.entries(kept)) expected[log] = baseline[log] + n;
-  const drift = Object.entries(after).filter(([t, n]) => t !== "media_jobs" && n !== expected[t]).map(([t, n]) => `${t}: ${expected[t]} → ${n}`);
+  // Two tables grow on their own on staging: the media queue, and the day's activity counts pg_cron adds every 15 minutes.
+  const growsAlone = ["media_jobs", "platform_activity_daily"];
+  const drift = Object.entries(after).filter(([t, n]) => !growsAlone.includes(t) && n !== expected[t]).map(([t, n]) => `${t}: ${expected[t]} → ${n}`);
   console.log(`    ${Object.values(kept).reduce((a, b) => a + b, 0)} log rows of this run stay (append-only)`);
   expect(drift.length === 0, drift.join(", "));
 });

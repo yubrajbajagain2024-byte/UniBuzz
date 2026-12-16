@@ -89,8 +89,10 @@ export default async function SupportPage() {
                   <div className="flex flex-wrap gap-x-3 gap-y-0.5 rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-700">
                     <span>
                       <span className="font-semibold">Account</span> {o.account_email ?? "unknown address"}
-                      {o.account_confirmed ? "" : " (not confirmed)"}
+                      {o.account_confirmed ? "" : " (not confirmed)"}{" "}
+                      <Pill tone={o.account_orbit ? "green" : "amber"}>{o.account_orbit ? "university email: posts on Orbit" : "other email: reads Orbit"}</Pill>
                     </span>
+                    {o.next_owner_username ? <span>Asked @{o.next_owner_username} to take over</span> : null}
                     <span>
                       <span className="font-semibold">Owner</span> {o.owner_username ? `${o.owner_name || "unnamed"} @${o.owner_username}` : "none named"}{" "}
                       <Pill tone={o.owner_status === "accepted" ? "green" : o.owner_status === "declined" ? "red" : "amber"}>{o.owner_status ?? "none"}</Pill>

@@ -77,7 +77,11 @@ function MenuLink({ href, icon: Icon, children, onClick }: { href: string; icon:
   );
 }
 
-export function CreateMenu({ explore = true }: { explore?: boolean }) {
+/**
+ * What an account may create: everything for a student; no listing and no Buzz for an organization (`explore`,
+ * `buzz`); and for an organization that only reads Orbit (`orbit` false), events alone.
+ */
+export function CreateMenu({ explore = true, buzz = true, orbit = true }: { explore?: boolean; buzz?: boolean; orbit?: boolean }) {
   return (
     <Dropdown
       label="Create"
@@ -92,15 +96,21 @@ export function CreateMenu({ explore = true }: { explore?: boolean }) {
       {(close) => (
         <>
           <p className="px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Create</p>
-          <MenuLink href="/posts/new" icon={PenSquare} onClick={close}>
-            Post
-          </MenuLink>
-          <MenuLink href="/reels/new" icon={Clapperboard} onClick={close}>
-            Reel
-          </MenuLink>
-          <MenuLink href="/buzz/new" icon={MessagesSquare} onClick={close}>
-            Buzz, anonymous
-          </MenuLink>
+          {orbit ? (
+            <>
+              <MenuLink href="/posts/new" icon={PenSquare} onClick={close}>
+                Post
+              </MenuLink>
+              <MenuLink href="/reels/new" icon={Clapperboard} onClick={close}>
+                Reel
+              </MenuLink>
+            </>
+          ) : null}
+          {buzz ? (
+            <MenuLink href="/buzz/new" icon={MessagesSquare} onClick={close}>
+              Buzz, anonymous
+            </MenuLink>
+          ) : null}
           <MenuLink href="/events/new" icon={CalendarPlus} onClick={close}>
             Event
           </MenuLink>

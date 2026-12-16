@@ -13,6 +13,7 @@ import { useCollapseOnScroll } from "@/lib/tab-bar-collapse";
 import { followOffset, handOverTarget, SectionPagerContext, type SectionPager } from "@/lib/section-pager";
 import { OpeningBandContext } from "@/lib/viewer-chrome";
 import { onHomeSectionRequest, takeHomeSection } from "@/lib/home-section";
+import { useIsOrganizationAccount } from "@/lib/organization-account";
 import { useAppTheme } from "@/lib/theme-provider";
 
 /** The pages, in the order of the tabs. A section with no page here (Posts, Reels) has index -1 and nothing below reaches it. */
@@ -85,6 +86,11 @@ export default function HomeScreen() {
   const focused = useIsFocused();
   const { colors, isDark } = useAppTheme();
   const pager = useRef<ScrollViewInstance>(null);
+  /**
+   * Buzz is students' own: for an organization account the pager stays on Orbit (it does not scroll, the Buzz page is
+   * never filled, and the top bar shows no Buzz label), so nothing of Buzz is asked of the server.
+   */
+  const noBuzz = useIsOrganizationAccount();
   /** The section on screen: committed once the pager stops (at once for `jump`), never in the middle of a move. */
   const [index, setIndex] = useState(START);
   const indexRef = useRef(START);
@@ -242,7 +248,7 @@ export default function HomeScreen() {
   const jump = useCallback(() => {
     const wanted = takeHomeSection();
     if (!wanted) return;
-    const i = ORDER.indexOf(wanted) >= 0 ? ORDER.indexOf(wanted) : START;
+    const i = ORDER.indexOf(wanted) >= 0 && !(noBuzz && wanted === "buzz") ? ORDER.indexOf(wanted) : START;
     target.current = null;
     moving.current = false;
     stopSettleTimer();
@@ -250,7 +256,7 @@ export default function HomeScreen() {
     commit(i);
     lastX.current = i * width;
     pager.current?.scrollTo({ x: i * width, animated: false });
-  }, [commit, revealBar, stopSettleTimer, width]);
+  }, [commit, noBuzz, revealBar, stopSettleTimer, width]);
   useEffect(() => {
     if (!focused) return;
     jump();
@@ -261,7 +267,7 @@ export default function HomeScreen() {
   const select = useCallback(
     (s: AppHomeSection) => {
       const i = ORDER.indexOf(s);
-      if (i < 0 || i === (target.current ?? under.current)) return;
+      if (i < 0 || i === (target.current ?? under.current) || (noBuzz && s === "buzz")) return;
       revealBar();
       if (width <= 0) return commit(i);
       target.current = i;
@@ -272,7 +278,7 @@ export default function HomeScreen() {
       // iOS ends the scroll with onMomentumScrollEnd; elsewhere the timer settles it once the pager rests on the page.
       armSettleTimer();
     },
-    [armSettleTimer, commit, revealBar, stopPrefetch, width],
+    [armSettleTimer, commit, noBuzz, revealBar, stopPrefetch, width],
   );
   const onBarLayout = useCallback((e: LayoutChangeEvent) => setBarHeight(Math.round(e.nativeEvent.layout.height)), []);
 
@@ -391,7 +397,7 @@ export default function HomeScreen() {
   const buzzScroll = useMemo(() => ({ onScroll: onPageScroll(BUZZ), scrollY: scrollValue(BUZZ), barShift }), [onPageScroll, scrollValue, barShift]);
   const buzz = useMemo(() => <BuzzSection active={buzzOn} topInset={barHeight} scroll={buzzScroll} />, [buzzOn, barHeight, buzzScroll]);
   // Posts and Reels have no page here: Orbit carries both (see lib/home-tabs.ts).
-  const content: Record<AppHomeSection, ReactNode> = { foryou: orbit, buzz, posts: null, reels: null };
+  const content: Record<AppHomeSection, ReactNode> = { foryou: orbit, buzz: noBuzz ? null : buzz, posts: null, reels: null };
 
   return (
     <View style={{ flex: 1, backgroundColor: section === "reels" ? colors.mediaBg : colors.bg }}>
@@ -402,6 +408,7 @@ export default function HomeScreen() {
           ref={pager}
           horizontal
           pagingEnabled
+          scrollEnabled={!noBuzz}
           bounces={false}
           overScrollMode="never"
           showsHorizontalScrollIndicator={false}

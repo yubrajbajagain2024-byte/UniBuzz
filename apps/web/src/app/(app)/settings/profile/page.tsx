@@ -37,7 +37,7 @@ export default async function ProfileSettingsPage({
             Edit organization details
           </Link>
         </div>
-        <BuzzSettingsLinks />
+        {/* No Buzz links: an organization account has no Buzz. */}
         <DeleteAccount />
       </div>
     );

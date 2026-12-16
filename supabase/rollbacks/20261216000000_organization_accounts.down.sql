@@ -8,6 +8,7 @@
 --     sees nothing, which is the closed state it had before approval. Its organization's page stays, without the
 --     account, the owner's acceptance, the contact details, the hours and the services.
 --   * The kind 'university' becomes 'organization'.
+--   * A hand-over nobody answered yet is forgotten (its table goes); an owner who already took over stays the owner.
 -- Run it in one transaction with: delete from public._migrations where name = '20261216000000_organization_accounts.sql';
 
 -- 10. Reports
@@ -339,8 +340,21 @@ begin
 end $$;
 drop function if exists public.block_organization_explore_writes();
 drop function if exists public.block_organization_saved_listings();
+-- Orbit by address: the reading organizations' write block.
+do $$
+declare
+  t text;
+begin
+  foreach t in array array['feed_posts', 'post_comments', 'post_likes', 'post_comment_votes', 'stories', 'story_likes'] loop
+    if to_regclass('public.' || t) is not null then
+      execute format('drop trigger if exists %I on public.%I', t || '_block_organization_orbit', t);
+    end if;
+  end loop;
+end $$;
+drop function if exists public.block_organization_orbit_writes();
 
 -- 6. The organization account's own functions
+drop function if exists public.organization_handovers_mine();
 drop function if exists public.organization_owner_respond(uuid, boolean);
 drop function if exists public.organization_account_set_owner(text);
 drop function if exists public.organization_account_save(jsonb);
@@ -570,8 +584,10 @@ drop function if exists public.organization_profile_visible(uuid);
 drop function if exists public.organization_account_closed(uuid);
 drop function if exists public.organization_owner_eligible(uuid);
 drop function if exists public.explore_side_ok();
+drop function if exists public.organization_orbit_ok(uuid);
 
--- 2. The organization's details
+-- 2. The organization's details (a hand-over nobody answered goes with its table)
+drop table if exists public.organization_handovers;
 drop index if exists public.organizations_owner_idx;
 drop index if exists public.organizations_account_once;
 alter table public.organizations drop constraint if exists organizations_services_check;

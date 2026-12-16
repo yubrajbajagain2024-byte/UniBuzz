@@ -1,5 +1,5 @@
 import type { Client } from "../types/models";
-import { authErrorMessage, RESET_LINK_EXPIRED, type RecoveryLanding } from "../auth";
+import { authErrorMessage, CODE_REFUSED, RESET_LINK_EXPIRED, type RecoveryLanding } from "../auth";
 
 /*
  * Password recovery through Supabase Auth (see ../auth.ts for how the pieces fit). Every error comes back in the
@@ -26,4 +26,47 @@ export async function enterRecoverySession(supabase: Client, landing: Extract<Re
 export async function setNewPassword(supabase: Client, password: string): Promise<void> {
   const { error } = await supabase.auth.updateUser({ password });
   if (error) throw new Error(authErrorMessage(error.message));
+}
+
+/*
+ * Changing the address an account is registered with (an organization moving to its university's address, which
+ * opens Orbit to it: migration 82). Supabase Auth emails a code to the new address and, where the project asks both
+ * sides to agree ("secure email change"), another to the current one; auth.users.email changes only once every code
+ * asked for was entered. The email's template must print the code ({{ .Token }}):
+ * docs/technical-reference.md, "Organization accounts".
+ */
+
+/** Where a change of address stands: the address in force, and the new one while a code is still owed. */
+export type EmailChangeState = { email: string | null; pending: string | null };
+
+async function emailChangeState(supabase: Client): Promise<EmailChangeState> {
+  const { data, error } = await supabase.auth.getUser();
+  if (error) throw new Error(authErrorMessage(error.message));
+  return { email: data.user?.email ?? null, pending: data.user?.new_email ?? null };
+}
+
+/** Asks for the change: Supabase sends the code(s). Nothing changes until confirmEmailChange. */
+export async function requestEmailChange(supabase: Client, email: string): Promise<EmailChangeState> {
+  const { error } = await supabase.auth.updateUser({ email: email.trim().toLowerCase() });
+  if (error) throw new Error(authErrorMessage(error.message));
+  return emailChangeState(supabase);
+}
+
+/**
+ * Enters the code sent to `address` (the new address, or the current one when the project asks both). Returns where
+ * the change stands: `pending` null means the new address is in force; still set, the other address's code is owed.
+ */
+export async function confirmEmailChange(supabase: Client, address: string, code: string): Promise<EmailChangeState> {
+  const token = code.replace(/\s+/g, "");
+  if (!/^\d{6,10}$/.test(token)) throw new Error(CODE_REFUSED);
+  const { error } = await supabase.auth.verifyOtp({ email: address.trim().toLowerCase(), token, type: "email_change" });
+  if (error) throw new Error(/expired|invalid/i.test(error.message) ? CODE_REFUSED : authErrorMessage(error.message));
+  // The session Supabase answers with carries the new address; refresh so the next read and the JWT agree.
+  await supabase.auth.refreshSession().catch(() => undefined);
+  return emailChangeState(supabase);
+}
+
+/** Where a change stands now (after a reload, to offer the code field again). */
+export async function getEmailChangeState(supabase: Client): Promise<EmailChangeState> {
+  return emailChangeState(supabase);
 }

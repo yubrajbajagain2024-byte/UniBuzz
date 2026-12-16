@@ -133,3 +133,40 @@ test("an event needs no organization: a student's own, or an organization accoun
   assert.equal(eventFormSchema.parse({ ...base, organizationId: UNI }).organizationId, UNI);
   assert.equal(eventFormSchema.safeParse({ ...base, organizationId: "not-a-uuid" }).success, false);
 });
+
+test("Buzz is students' own: no organization and no business account uses it", async () => {
+  const { usesBuzz } = await import("../src/business.ts");
+  assert.equal(usesBuzz("student"), true);
+  assert.equal(usesBuzz("admin"), true);
+  assert.equal(usesBuzz(undefined), true);
+  assert.equal(usesBuzz("organization"), false);
+  assert.equal(usesBuzz("business_owner"), false);
+  assert.equal(usesBuzz("business_staff"), false);
+});
+
+test("what a reading organization is told is the database's own sentence", async () => {
+  const { ORGANIZATION_ORBIT_READ_ONLY } = await import("../src/business.ts");
+  const fs = await import("node:fs");
+  const migration = fs.readFileSync(new URL("../../../supabase/migrations/20261216000000_organization_accounts.sql", import.meta.url), "utf8");
+  assert.ok(migration.includes(`raise exception '${ORGANIZATION_ORBIT_READ_ONLY}'`), "the migration says something else");
+});
+
+test("a change of address: a wrong or stale code is answered in the person's words, before and after Supabase", async () => {
+  const { authErrorMessage, CODE_REFUSED } = await import("../src/auth.ts");
+  const { confirmEmailChange } = await import("../src/queries/auth.ts");
+  assert.equal(authErrorMessage("Token has expired or is invalid"), CODE_REFUSED);
+  assert.equal(authErrorMessage("A user with this email address has already been registered"), "That address already has a UniBuzz account.");
+  // A code that is not digits never reaches Supabase.
+  const never = { auth: { verifyOtp: () => { throw new Error("asked Supabase"); } } };
+  await assert.rejects(() => confirmEmailChange(never, "club@txstate.edu", "abc"), { message: CODE_REFUSED });
+  // One side confirmed: the new address is still owed. Both: it is in force.
+  const calls = [];
+  const client = (user) => ({ auth: {
+    verifyOtp: async (args) => { calls.push(args); return { error: null }; },
+    refreshSession: async () => ({}),
+    getUser: async () => ({ data: { user }, error: null }),
+  } });
+  assert.deepEqual(await confirmEmailChange(client({ email: "club@gmail.com", new_email: "club@txstate.edu" }), " Club@TXSTATE.edu ", "1234 5678"), { email: "club@gmail.com", pending: "club@txstate.edu" });
+  assert.deepEqual(calls[0], { email: "club@txstate.edu", token: "12345678", type: "email_change" });
+  assert.deepEqual(await confirmEmailChange(client({ email: "club@txstate.edu" }), "club@gmail.com", "87654321"), { email: "club@txstate.edu", pending: null });
+});

@@ -19,6 +19,10 @@ migration's production status is in [docs/migrations.md](../docs/migrations.md).
   Explore table also takes the `explore_side_ok()` policy and the trigger; a table that mixes kinds is split by kind,
   as `saved_listings` is (saved posts stay). An organization's profile fields are its organization's
   (`organizations_sync_profile()`), and an account's organization shows only once it is open (`organizations_account_scope`).
+  **Orbit by address:** an organization posts and interacts on Orbit only while its account's confirmed address is at
+  its own campus's domain (`organization_orbit_ok()`); otherwise it reads. A new table that holds an Orbit post or
+  interaction takes the `*_block_organization_orbit` trigger (`block_organization_orbit_writes()`; events' likes and
+  comments pass). A hand-over nobody answered lives in `organization_handovers`, closed to the API.
 - Closed to the API entirely, read only through `security definer` functions: `user_activity`, the
   `buzz_*` tables, `snaps`, `staff*`, `account_restrictions`, `media_jobs`, `event_feeds` (staff
   read and write them through `events_console_*`; the website's sync uses the service role),
@@ -120,7 +124,8 @@ Supabase's `auth` and `storage` schemas.
   applied when missing) through the app's own code (`--restore` rolls it back); and
   `release-rehearsal.mjs`, which rehearses a release step by step (see its header) and expects every
   migration that went live ahead of the release (58 to 61) to be applied on staging first.
-  Staging's `media_jobs` grows on its own: leave it out of row-count comparisons.
+  Staging's `media_jobs` and `platform_activity_daily` (pg_cron's count of the day's activity, every 15 minutes) grow
+  on their own: leave them out of row-count comparisons.
 
 ## Production
 

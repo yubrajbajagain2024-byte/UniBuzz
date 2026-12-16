@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { View } from "react-native";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { openBuzzComposerFromAnywhere } from "@/components/buzz/open-composer";
+import { useIsOrganizationAccount } from "@/lib/organization-account";
 import { phosphor } from "@/lib/palette";
 
 /**
@@ -11,7 +12,10 @@ import { phosphor } from "@/lib/palette";
 export default function CreateBuzzRoute() {
   const router = useRouter();
   const { prompt } = useLocalSearchParams<{ prompt?: string }>();
+  // Buzz is students' own: an organization account is taken home instead.
+  const noBuzz = useIsOrganizationAccount();
   useEffect(() => {
+    if (noBuzz) return router.replace("/(tabs)");
     openBuzzComposerFromAnywhere(router, { promptId: prompt ?? null, fromStack: true });
     // Once, on arrival.
     // eslint-disable-next-line react-hooks/exhaustive-deps

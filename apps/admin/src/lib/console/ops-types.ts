@@ -421,6 +421,10 @@ export interface ConsoleOrganization {
   owner_status?: "none" | "invited" | "accepted" | "declined";
   owner_username?: string | null;
   owner_name?: string | null;
+  /** Whether the account posts on Orbit (registered with a confirmed address at its campus's domain) or only reads it. */
+  account_orbit?: boolean | null;
+  /** Who a verified organization asked to take its account over, until they answer. */
+  next_owner_username?: string | null;
 }
 
 export interface ConsoleEvent {

@@ -1,17 +1,28 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import {
   ORGANIZATION_ADDRESS_MAX,
   ORGANIZATION_DESCRIPTION_MAX,
   ORGANIZATION_KINDS,
   ORGANIZATION_NAME_MAX,
   ORGANIZATION_PHONE_MAX,
+  ORGANIZATION_ORBIT_READ_ONLY,
   type BusinessHours,
+  type EventPersonSummary,
   type Organization,
+  type OrganizationNextOwner,
   type OrganizationSignUpDraft,
 } from "@apartment-book/shared";
-import { saveOrganizationDetailsAction, setOrganizationOwnerAction } from "@/lib/actions/organization";
+import {
+  confirmOrganizationEmailAction,
+  handOverOrganizationAction,
+  requestOrganizationEmailAction,
+  saveOrganizationDetailsAction,
+  setOrganizationOwnerAction,
+  withdrawOrganizationHandoverAction,
+} from "@/lib/actions/organization";
 import { AvatarUploader } from "@/components/common/avatar-uploader";
 import { HoursEditor } from "@/components/business/hours-editor";
 import { Button } from "@/components/ui/button";
@@ -138,5 +149,112 @@ export function OrganizationOwnerForm({ current, status }: { current: string | n
         </Button>
       </div>
     </form>
+  );
+}
+
+/**
+ * A verified organization's owner, and handing the account to someone else: the person named is asked, and the owner
+ * stays who it was (on the profile, on every event) until they accept. One request at a time; it can be taken back.
+ */
+export function OrganizationHandoverForm({ owner, next }: { owner: EventPersonSummary; next: OrganizationNextOwner | null }) {
+  const router = useRouter();
+  const [state, action, pending] = useActionState(handOverOrganizationAction, null);
+  const [withdrawing, startWithdraw] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const withdraw = () =>
+    startWithdraw(async () => {
+      setError(null);
+      const result = await withdrawOrganizationHandoverAction();
+      if (result.error) setError(result.error);
+      else router.refresh();
+    });
+  return (
+    <section className="flex flex-col gap-3 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-gray-200" data-testid="organization-handover">
+      <h2 className="text-lg font-semibold">Account owner</h2>
+      <p className="text-sm text-gray-700">
+        Run by <span className="font-semibold">{owner.full_name || `@${owner.username}`}</span> (@{owner.username}). Their name is shown on your profile and on every event you post.
+      </p>
+      {next ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900 ring-1 ring-amber-200" data-testid="organization-handover-pending">
+          <p>
+            You asked <span className="font-semibold">@{next.username}</span> to take the account over. They accept from their UniBuzz notifications; until then nothing changes.
+          </p>
+          <Button variant="secondary" size="sm" onClick={withdraw} loading={withdrawing}>
+            Take it back
+          </Button>
+        </div>
+      ) : (
+        <form action={action} className="flex flex-col gap-3">
+          <p className="text-sm text-gray-600">To hand the account to someone else, name a verified student or staff member with a UniBuzz account. They replace the owner once they accept.</p>
+          <FormMessage error={state?.error} success={state?.success} />
+          <div className="flex flex-wrap items-end gap-3">
+            <Field label="New owner's UniBuzz username" htmlFor="handover-owner" className="min-w-0 flex-1">
+              <Input id="handover-owner" name="owner" required autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="@username" defaultValue={state?.values?.owner ?? ""} />
+            </Field>
+            <Button type="submit" loading={pending}>
+              Ask them
+            </Button>
+          </div>
+        </form>
+      )}
+      {error ? <p role="alert" className="text-sm text-red-600">{error}</p> : null}
+    </section>
+  );
+}
+
+/**
+ * The address the account is registered with, and changing it to the university's. With a university address the
+ * organization posts and interacts on Orbit; with any other it reads Orbit and posts events. The change takes a code
+ * from the email sent to the new address (and, where the project asks both, one from the current address too).
+ */
+export function OrganizationEmailForm({ email, orbit, pendingEmail, domain }: { email: string; orbit: boolean; pendingEmail: string | null; domain: string | null }) {
+  const [asked, ask, asking] = useActionState(requestOrganizationEmailAction, null);
+  const [confirmed, confirm, confirming] = useActionState(confirmOrganizationEmailAction, null);
+  const pending = pendingEmail && !(confirmed?.success && !confirmed.values?.address) ? pendingEmail : null;
+  // The code asked for first is the new address's; after it, the action names the other address when one is owed.
+  const codeFor = confirmed?.values?.address || pending || "";
+  return (
+    <section id="email" className="flex scroll-mt-20 flex-col gap-3 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-gray-200" data-testid="organization-email">
+      <h2 className="text-lg font-semibold">Registration email</h2>
+      <p className="text-sm text-gray-700">
+        Registered with <span className="font-semibold">{email}</span>.{" "}
+        {orbit ? "A university address: your organization posts and interacts on Orbit like a student." : ORGANIZATION_ORBIT_READ_ONLY}
+      </p>
+      <form action={ask} className="flex flex-col gap-3">
+        <FormMessage error={asked?.error} success={asked?.success} />
+        <div className="flex flex-wrap items-end gap-3">
+          <Field label={domain ? `New email (an address at ${domain})` : "New university email"} htmlFor="new-email" className="min-w-0 flex-1">
+            <Input id="new-email" name="email" type="email" required autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder={domain ? `organization@${domain}` : "organization@university.edu"} defaultValue={asked?.values?.email ?? ""} />
+          </Field>
+          <Button type="submit" variant={pending ? "secondary" : "primary"} loading={asking}>
+            {pending ? "Send a new code" : "Send code"}
+          </Button>
+        </div>
+      </form>
+      {pending ? (
+        <form action={confirm} className="flex flex-col gap-3 rounded-xl bg-gray-50 p-3 ring-1 ring-gray-200" data-testid="organization-email-code">
+          <p className="text-sm text-gray-700">
+            Waiting for <span className="font-semibold">{pending}</span> to be confirmed. The new address takes effect once the code is entered.
+          </p>
+          <FormMessage error={confirmed?.error} success={confirmed?.success} />
+          <div className="flex flex-wrap items-end gap-3">
+            <Field label="The code was sent to" htmlFor="code-address">
+              <Select id="code-address" name="address" defaultValue={codeFor} key={codeFor}>
+                <option value={pending}>{pending} (new)</option>
+                <option value={email}>{email} (current)</option>
+              </Select>
+            </Field>
+            <Field label="Code" htmlFor="email-code" className="min-w-0 flex-1">
+              <Input id="email-code" name="code" required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,12}" placeholder="12345678" />
+            </Field>
+            <Button type="submit" loading={confirming}>
+              Confirm
+            </Button>
+          </div>
+        </form>
+      ) : confirmed?.success ? (
+        <FormMessage success={confirmed.success} />
+      ) : null}
+    </section>
   );
 }

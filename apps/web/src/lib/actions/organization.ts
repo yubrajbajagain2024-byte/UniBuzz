@@ -1,7 +1,19 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { flattenZodError, organizationDetailsSchema, respondToOrganizationOwnership, saveOrganizationAccount, setOrganizationAccountOwner, type FieldErrors } from "@apartment-book/shared";
+import {
+  confirmEmailChange,
+  flattenZodError,
+  getOrganizationAccount,
+  organizationDetailsSchema,
+  requestEmailChange,
+  respondToOrganizationOwnership,
+  saveOrganizationAccount,
+  setOrganizationAccountOwner,
+  universityIdForEmail,
+  withdrawOrganizationHandover,
+  type FieldErrors,
+} from "@apartment-book/shared";
 import { getCurrentUser } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { errorMessage, formToObject } from "@/lib/utils";
@@ -71,7 +83,88 @@ export async function setOrganizationOwnerAction(_prev: OrganizationFormState, f
   return { success: `We asked @${username} to accept.` };
 }
 
-/** The person an organization named accepts, declines, or later steps down. */
+/**
+ * A verified organization hands its account to someone else: the person named is asked, and the owner stays who it
+ * was until they accept.
+ */
+export async function handOverOrganizationAction(_prev: OrganizationFormState, formData: FormData): Promise<OrganizationFormState> {
+  const username = String(formData.get("owner") ?? "").trim().replace(/^@+/, "");
+  const values = { owner: username };
+  if (username.length < 2) return { error: "Enter their UniBuzz username.", values };
+  if (!(await getCurrentUser())) return { error: "Log in again to hand the account over.", values };
+  try {
+    await setOrganizationAccountOwner(await createClient(), username);
+  } catch (error) {
+    return { error: errorMessage(error), values };
+  }
+  revalidatePath("/organization");
+  return { success: `We asked @${username}. Your owner stays the same until they accept.` };
+}
+
+/** The account takes back a hand-over nobody answered yet. */
+export async function withdrawOrganizationHandoverAction(): Promise<{ error?: string }> {
+  if (!(await getCurrentUser())) return { error: "Log in again." };
+  try {
+    await withdrawOrganizationHandover(await createClient());
+  } catch (error) {
+    return { error: errorMessage(error) };
+  }
+  revalidatePath("/organization");
+  return {};
+}
+
+export type OrganizationEmailState = { error?: string; success?: string; values?: Record<string, string> } | null;
+
+/**
+ * The account asks to be registered with its university's address (which opens Orbit to it). Supabase Auth emails a
+ * code to the new address, and where the project asks both sides, another to the current one; nothing changes until
+ * the code is entered (confirmOrganizationEmailAction). Only an address at the organization's own campus is taken:
+ * that is the address that proves the campus, as a student's does.
+ */
+export async function requestOrganizationEmailAction(_prev: OrganizationEmailState, formData: FormData): Promise<OrganizationEmailState> {
+  const email = String(formData.get("email") ?? "").trim().toLowerCase();
+  const values = { email };
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { error: "Enter the new email address.", values };
+  const user = await getCurrentUser();
+  if (!user) return { error: "Log in again to change the email.", values };
+  if (email === user.email?.toLowerCase()) return { error: "That is the address you are registered with.", values };
+  try {
+    const supabase = await createClient();
+    const account = await getOrganizationAccount(supabase);
+    if (!account?.organization) return { error: "Finish your organization's details first.", values };
+    if ((await universityIdForEmail(supabase, email)) !== account.organization.university_id) {
+      return { error: "Use an address at your own university's domain.", values };
+    }
+    await requestEmailChange(supabase, email);
+  } catch (error) {
+    return { error: errorMessage(error), values };
+  }
+  revalidatePath("/organization");
+  return { success: `We sent a code to ${email}. Enter it below.` };
+}
+
+/** Enters a code from the change's emails; the new address is in force once every code asked for was entered. */
+export async function confirmOrganizationEmailAction(_prev: OrganizationEmailState, formData: FormData): Promise<OrganizationEmailState> {
+  const address = String(formData.get("address") ?? "").trim().toLowerCase();
+  const code = String(formData.get("code") ?? "").trim();
+  const values = { address };
+  if (!address || !code) return { error: "Enter the code from the email.", values };
+  if (!(await getCurrentUser())) return { error: "Log in again to confirm the email.", values };
+  try {
+    const state = await confirmEmailChange(await createClient(), address, code);
+    revalidatePath("/organization");
+    revalidatePath("/");
+    if (state.pending) {
+      const other = address === state.pending.toLowerCase() ? state.email : state.pending;
+      return { success: `One more step: enter the code we sent to ${other}.`, values: { address: other ?? "" } };
+    }
+    return { success: `Your organization is now registered with ${state.email}.` };
+  } catch (error) {
+    return { error: errorMessage(error), values };
+  }
+}
+
+/** The person an organization named (or asked to take it over) accepts, declines, or later steps down. */
 export async function respondOrganizationOwnershipAction(organizationId: string, accept: boolean): Promise<{ status?: string; error?: string }> {
   if (!(await getCurrentUser())) return { error: "Log in to answer." };
   if (!UUID.test(organizationId)) return { error: "That organization is not available." };

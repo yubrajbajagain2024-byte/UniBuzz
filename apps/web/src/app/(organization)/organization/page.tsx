@@ -6,7 +6,7 @@ import { isOrganizationRole, listUniversities, organizationKindLabel, parseBusin
 import { getCurrentProfile, getOrganizationAccountState, requireUser } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { cn } from "@/lib/utils";
-import { OrganizationDetailsForm, OrganizationOwnerForm } from "@/components/organization/account-forms";
+import { OrganizationDetailsForm, OrganizationEmailForm, OrganizationHandoverForm, OrganizationOwnerForm } from "@/components/organization/account-forms";
 
 export const metadata: Metadata = { title: "Your organization" };
 
@@ -40,7 +40,10 @@ export default async function OrganizationAccountPage() {
   const owner = account?.owner ?? null;
   const ownerStatus = org?.owner_status ?? "none";
   // The campus is chosen only while there is no organization yet (a sign-up that named none, or a name already taken).
-  const campuses = org ? [] : (await listUniversities(await createClient()).catch(() => [])).filter((u) => u.email_domain).map((u) => ({ id: u.id, name: u.name }));
+  const universities = (await listUniversities(await createClient()).catch(() => [])).filter((u) => u.email_domain);
+  const campuses = org ? [] : universities.map((u) => ({ id: u.id, name: u.name }));
+  // The domain an address must have to open Orbit to the organization: its own campus's.
+  const domain = universities.find((u) => u.id === (org?.university_id ?? profile.university_id))?.email_domain ?? null;
 
   return (
     <div className="flex flex-col gap-5" data-testid="organization-account">
@@ -53,6 +56,7 @@ export default async function OrganizationAccountPage() {
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-green-50 p-4 ring-1 ring-green-200" data-testid="organization-open">
           <p className="text-sm text-green-900">
             <span className="font-semibold">Your account is open.</span> Your events show under Official in Events, with your organization and its owner on each.
+            {account.orbit ? "" : " On Orbit you read; a university email lets you post and interact there too."}
           </p>
           <div className="flex gap-2">
             <Link href="/profile/me" className="rounded-lg bg-white px-3 py-2 text-sm font-semibold text-gray-900 ring-1 ring-gray-200 hover:bg-gray-50">
@@ -87,15 +91,8 @@ export default async function OrganizationAccountPage() {
       )}
 
       {org && !org.verified ? <OrganizationOwnerForm current={owner?.username ?? null} status={ownerStatus} /> : null}
-      {org?.verified && owner ? (
-        <p className="rounded-2xl bg-white p-4 text-sm text-gray-700 shadow-sm ring-1 ring-gray-200">
-          Run by{" "}
-          <Link href={`/profile/${owner.id}`} className="font-semibold text-brand-700 hover:underline">
-            {owner.full_name || `@${owner.username}`}
-          </Link>{" "}
-          (@{owner.username}). UniBuzz staff change a verified organization&apos;s owner, name and type: write to Help & Support.
-        </p>
-      ) : null}
+      {org?.verified && owner ? <OrganizationHandoverForm owner={owner} next={account?.next_owner ?? null} /> : null}
+      {org && user.email ? <OrganizationEmailForm email={user.email} orbit={account?.orbit === true} pendingEmail={user.new_email ?? null} domain={domain} /> : null}
 
       <OrganizationDetailsForm
         userId={user.id}
