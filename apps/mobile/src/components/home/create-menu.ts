@@ -1,8 +1,7 @@
-import { Alert } from "react-native";
 import { useRouter } from "expo-router";
-import { ORGANIZATION_ORBIT_READ_ONLY } from "@apartment-book/shared";
+import { orbitReadOnlyAlert } from "@/components/access-notice";
+import { useAccountAccess } from "@/lib/account-access";
 import { openCompose } from "@/lib/compose-nav";
-import { useOrganizationAccount } from "@/lib/organization-account";
 import { useSession } from "@/lib/session";
 
 /**
@@ -19,18 +18,12 @@ import { useSession } from "@/lib/session";
 export function useCreateMenu(): (opts?: unknown) => void {
   const router = useRouter();
   const { user } = useSession();
-  const organization = useOrganizationAccount();
-  const reading = organization.isOrganization && organization.state?.orbit === false;
+  const { access, known, isOrganization } = useAccountAccess();
+  const reading = isOrganization && known && !access.orbit;
   // Often an onPress itself, so `opts` may be a press event: only an explicit { upload: true } or { snap: true } counts.
   return (opts) => {
     if (!user) return router.push("/(auth)/login");
-    if (reading) {
-      return Alert.alert("Events only, for now", ORGANIZATION_ORBIT_READ_ONLY, [
-        { text: "Post an event", onPress: () => router.push("/events/new") },
-        { text: "Change email", onPress: () => router.push("/organization") },
-        { text: "Not now", style: "cancel" },
-      ]);
-    }
+    if (reading) return orbitReadOnlyAlert(router);
     const flags = typeof opts === "object" && opts !== null ? (opts as { upload?: unknown; snap?: unknown }) : {};
     if (flags.snap === true) return openCompose(router, "snap");
     openCompose(router, "post", { upload: flags.upload === true });

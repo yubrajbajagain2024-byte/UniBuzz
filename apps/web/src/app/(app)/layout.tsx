@@ -5,6 +5,7 @@ import { getBusinessSiteUrl } from "@/lib/env";
 import { Navbar } from "@/components/layout/navbar";
 import { ChatDock, ChatDockProvider } from "@/components/messages/chat-dock";
 import { PresenceProvider } from "@/components/presence/presence-provider";
+import { ViewerAccessProvider } from "@/components/layout/viewer-access";
 import { SignedOutWatch } from "@/components/auth/signed-out-watch";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -16,9 +17,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (profile && isBusinessRole(profile.role)) redirect(getBusinessSiteUrl());
   // An organization account opens once its owner accepted and staff approved it (migration 82). Until then the
   // database answers it nothing here, so it waits on its own page, outside this layout.
+  // Whether it posts and interacts on Orbit, or only reads it (its sign-in email decides): the like and comment
+  // buttons ask this, so a reading organization is told why instead of being refused by the database.
+  let orbit = true;
   if (profile && isOrganizationRole(profile.role)) {
     const account = await getOrganizationAccountState();
     if (!account?.open) redirect(ORGANIZATION_ACCOUNT_PATH);
+    orbit = account.orbit === true;
   }
   const userId = profile?.id ?? null;
   const me = profile ? { id: profile.id, full_name: profile.full_name, avatar_url: profile.avatar_url, show_active_status: profile.show_active_status } : null;
@@ -26,9 +31,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <PresenceProvider me={me}>
       <ChatDockProvider userId={userId}>
         <SignedOutWatch />
-        <Navbar />
-        <main className="mx-auto w-full max-w-7xl flex-1 px-3 pb-24 pt-4 sm:px-4 md:pb-8">{children}</main>
-        <ChatDock userId={userId} />
+        <ViewerAccessProvider orbit={orbit}>
+          <Navbar />
+          <main className="mx-auto w-full max-w-7xl flex-1 px-3 pb-24 pt-4 sm:px-4 md:pb-8">{children}</main>
+          <ChatDock userId={userId} />
+        </ViewerAccessProvider>
       </ChatDockProvider>
     </PresenceProvider>
   );

@@ -3,6 +3,8 @@ import { Alert, Pressable, StyleSheet, Text, TextInput, View, type StyleProp, ty
 import { useRouter } from "expo-router";
 import { addComment, blockUser, COMMENT_SORTS, compactCount, deleteComment, getMyCommentVotes, listComments, reportContent, REPORT_REASONS, shortAge, threadComments, voteComment, type CommentSort, type PostCommentNode, type PostCommentWithAuthor, type EngagementTargetType, type ReportReason } from "@apartment-book/shared";
 import { useActionSheet, type SheetOption } from "@/components/action-sheet";
+import { orbitReadOnlyAlert } from "@/components/access-notice";
+import { useAccountAccess } from "@/lib/account-access";
 import { hapticLike, hapticSuccess, hapticTap, alertWithHaptic } from "@/lib/haptics";
 import { errorText } from "@/lib/hooks";
 import { useSession } from "@/lib/session";
@@ -178,6 +180,7 @@ export type CommentThreadOptions = {
 export function useCommentThread({ targetType, targetId, ownerId, onCountChange, revealComposer }: CommentThreadOptions) {
   const { user, profile } = useSession();
   const router = useRouter();
+  const access = useAccountAccess();
   const show = useActionSheet();
   const [comments, setComments] = useState<PostCommentWithAuthor[] | null>(null);
   // The viewer's votes as loaded, and votes the server confirmed since. Kept apart from `comments`: a vote must never redraw the whole thread.
@@ -277,6 +280,8 @@ export function useCommentThread({ targetType, targetId, ownerId, onCountChange,
   async function submit() {
     const text = body.trim();
     if (!text || busy || !user) return;
+    // An organization that only reads Orbit is told so before anything is sent; a comment on an event passes.
+    if (access.isOrganization && access.known && !access.access.orbit && targetType !== "event") return orbitReadOnlyAlert(router);
     setBusy(true);
     setError(null);
     // Found now, from the thread the person is looking at: the reply's whole chain is already on the list.

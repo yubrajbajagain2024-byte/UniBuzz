@@ -10,6 +10,7 @@ import { addCommentAction, deleteCommentAction, voteCommentAction } from "@/lib/
 import { setBlockedAction } from "@/lib/actions/moderation";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
+import { useViewerAccess } from "@/components/layout/viewer-access";
 import { ReportMenu } from "@/components/common/report-block";
 import { Avatar } from "@/components/ui/avatar";
 
@@ -270,6 +271,7 @@ export function CommentsSection({
   const press = useRef<{ x: number; y: number; timer: ReturnType<typeof setTimeout> } | null>(null);
   const swallowClick = useRef(false);
   const viewerId = currentUser?.id ?? null;
+  const viewer = useViewerAccess();
 
   useEffect(() => {
     if (focusToken > 0) ref.current?.focus();
@@ -360,6 +362,8 @@ export function CommentsSection({
   function submit() {
     const text = body.trim();
     if (!text || pending) return;
+    // An organization that only reads Orbit is told so, and nothing is sent (no comment here is on an event).
+    if (!viewer.orbit) return viewer.tell("orbit");
     const parent = replyTo;
     startTransition(async () => {
       setError(null);

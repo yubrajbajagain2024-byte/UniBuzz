@@ -19,6 +19,8 @@ import { useEngagement, usePostPreviews } from "@/lib/use-engagement";
 import { CaughtUp } from "./caught-up";
 import { InstaPost } from "./insta-post";
 import { StoriesTray } from "./stories-tray";
+import { OrbitReadOnlyNote } from "@/components/organization/orbit-read-only-note";
+import { useAccountAccess } from "@/lib/account-access";
 import { SponsoredCard } from "@/components/ads/sponsored-card";
 import { feedAdSpacing, isAdRow, useAdImpressions, useFeedAds, type AdRow } from "@/lib/use-feed-ads";
 import { markReelsStale } from "./reels-section";
@@ -89,6 +91,9 @@ const ForYouRow = memo(function ForYouRow({
  */
 export function ForYouSection({ active, topInset, onScroll }: { active: boolean; topInset: number; onScroll: (e: NativeSyntheticEvent<NativeScrollEvent>) => void }) {
   const { user, profile } = useSession();
+  // An organization that only reads Orbit is told so at the top of its feed (the website's Home says the same).
+  const orbitAccess = useAccountAccess();
+  const reading = orbitAccess.isOrganization && orbitAccess.known && !orbitAccess.access.orbit;
   const router = useRouter();
   const colors = useColors();
   const styles = useStyles();
@@ -300,6 +305,7 @@ export function ForYouSection({ active, topInset, onScroll }: { active: boolean;
           <View>
             {/* Stories under the tabs, as on Instagram's home: they scroll away with the feed. */}
             <StoriesTray active={active} />
+            {reading ? <OrbitReadOnlyNote /> : null}
             {error && items.length > 0 ? (
               <View style={styles.banner}>
                 <ErrorBanner message={error} onRetry={refresh} />

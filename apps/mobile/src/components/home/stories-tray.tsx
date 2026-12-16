@@ -4,6 +4,7 @@ import { useRouter } from "expo-router";
 import { STORY_RING, STORY_RING_GAP, type StoryGroup } from "@apartment-book/shared";
 import { Avatar } from "@/components/avatar";
 import { Icon } from "@/components/icon";
+import { useAccountAccess } from "@/lib/account-access";
 import { useSession } from "@/lib/session";
 import { handStories, useStories } from "@/lib/stories-store";
 import { auroraGradient } from "@/lib/theme";
@@ -27,6 +28,8 @@ export const StoriesTray = memo(function StoriesTray({ active = true }: { active
   const groups = useStories(user?.id ?? null, active);
   const router = useRouter();
   const create = useCreateMenu();
+  // An organization that only reads Orbit has no story to share or to open: its own circle and its "+" are left out.
+  const { access } = useAccountAccess();
   const colors = useColors();
   const styles = useStyles();
   const mine = groups.find((g) => g.mine) ?? null;
@@ -54,6 +57,7 @@ export const StoriesTray = memo(function StoriesTray({ active = true }: { active
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.row}
         ListHeaderComponent={
+          !access.orbit && !mine ? undefined : (
           <Pressable
             onPress={() => (mine ? open(mine) : create())}
             style={({ pressed }) => [styles.item, pressed && styles.pressed]}
@@ -74,6 +78,7 @@ export const StoriesTray = memo(function StoriesTray({ active = true }: { active
               Your story
             </Text>
           </Pressable>
+          )
         }
         renderItem={({ item: g }) => (
           <Pressable

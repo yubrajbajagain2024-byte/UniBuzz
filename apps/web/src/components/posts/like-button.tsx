@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { ThumbsUp } from "lucide-react";
 import type { PostTargetType } from "@apartment-book/shared";
 import { toggleLikeAction } from "@/lib/actions/engagement";
+import { useViewerAccess } from "@/components/layout/viewer-access";
 import { cn } from "@/lib/utils";
 
 export type LikeController = { liked: boolean; likes: number; pending: boolean; toggle: () => void };
@@ -22,10 +23,18 @@ export function useLikeToggle(targetType: PostTargetType, targetId: string, init
   const [optimistic, setOptimistic] = useOptimistic(state);
   const [pending, startTransition] = useTransition();
   const router = useRouter();
+  // An organization that only reads Orbit: its like is refused by the database, so the tap says why and sends
+  // nothing. (Nothing liked here is an event: those are liked in the app, where an event's like passes.)
+  const viewer = useViewerAccess();
+  const reading = !viewer.orbit;
 
   const toggle = useCallback(() => {
     if (!signedIn) {
       router.push(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+      return;
+    }
+    if (reading) {
+      viewer.tell("orbit");
       return;
     }
     const next = !optimistic.liked;
@@ -35,7 +44,7 @@ export function useLikeToggle(targetType: PostTargetType, targetId: string, init
       const result = await toggleLikeAction(targetType, targetId, next);
       if (!result.error) setState({ liked: result.liked, likes: result.likes });
     });
-  }, [signedIn, optimistic, setOptimistic, targetType, targetId, router]);
+  }, [signedIn, optimistic, setOptimistic, targetType, targetId, router, reading, viewer]);
 
   return { liked: optimistic.liked, likes: optimistic.likes, pending, toggle };
 }

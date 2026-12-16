@@ -52,6 +52,7 @@ import { errorText, useQuery } from "@/lib/hooks";
 import { warm } from "@/lib/query-cache";
 import { emitPostPinned, onPostPinned, onPostRemoved } from "@/lib/posts-events";
 import { setStoryMuted, useStoryMuted } from "@/lib/stories-store";
+import { useAccountAccess } from "@/lib/account-access";
 import { useIsOrganizationAccount } from "@/lib/organization-account";
 import { useSession } from "@/lib/session";
 import { tabBarInset } from "@/lib/tab-bar";
@@ -1396,7 +1397,10 @@ function TabEmpty({ tab, own }: { tab: GridTab; own: boolean }) {
     liked: { icon: "heart-outline", title: "No liked posts yet" },
     listings: { icon: "storefront-outline", title: "No listings yet" },
   };
-  const { icon, title, action } = copy[tab];
+  const { icon, title } = copy[tab];
+  // An organization that only reads Orbit is not offered a post or a Reel it cannot make.
+  const { access } = useAccountAccess();
+  const action = access.orbit ? copy[tab].action : undefined;
   return (
     <View style={styles.empty}>
       <View style={styles.emptyIcon}>
