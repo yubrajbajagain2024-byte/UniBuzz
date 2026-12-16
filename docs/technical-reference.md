@@ -143,6 +143,16 @@ same screen instead of the tabs (what is waiting, its details, naming another ow
 organization show to itself, its owner and staff only, and the database refuses it the student side. An owner who
 steps down unverifies the organization (its events wait) until another accepts and staff approve again.
 
+**What a closed account posted goes with its profile.** An account that was open and is closed again (its owner
+stepped down, staff unverified or hid its organization) keeps its rows, but students stop reading them: its posts,
+Reels, Stories and comments are read only where its profile is (`organization_author_visible()`, a restrictive read
+policy on `feed_posts`, `post_comments` and `stories`), and so are its name under a post as "Liked by" and the parts
+of its profile (`can_view_profile_section()`). The person it named and staff still read them, as they read the
+profile; everything returns when the account opens again. The feed's and the comments' queries ask for the author as
+a condition of the row (`FEED_POST_SELECT` and `COMMENT_SELECT`, `!inner`), so a screen is never handed a post or a
+comment with nobody on it. Not hidden: a post's like count still includes the closed account's like, and a
+notification already delivered keeps the words it was written with.
+
 **What an open organization account is.** A student-side account with a student's profile layout, whose name, picture
 and about are its organization's (edited in Organization details, kept in step by the database). Its profile adds a
 panel: type, verified mark, "Run by" the owner, website, contact email, phone, location, hours and services. It has no

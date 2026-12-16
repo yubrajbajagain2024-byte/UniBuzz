@@ -67,11 +67,13 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
   suites and `npm run check` pass). The second, after the fixes: migration 82 as changed in place for one of them
   (the hand-over's hour on a clock of its own) rehearsed 32/32, the website 31/31, the ten fixes seen in the app, the
   portal's "Refuse", an organization's own post, like and comment through the screens, students' and business
-  accounts' checks passing with 82 applied; staging left as found. **Blocker, found on that second look and not
-  fixed:** once an organization that posted or commented on Orbit is closed again (its owner steps down), students'
-  Home breaks on the website and in the app, because its post stays readable while its profile is hidden. The fix
-  changes migration 82's read rules (how is the owner's choice) and needs a rehearsal of its own before 82 goes to
-  production. Still not seen at all: a sign-up through the forms going through (staging's mailer limit), a real
+  accounts' checks passing with 82 applied; staging left as found. That second look also found a blocker, **fixed
+  the same day**: once an organization that had posted or commented on Orbit was closed again (its owner stepped
+  down), students' Home broke on the website and in the app, because its post stayed readable while its profile was
+  hidden. What an organization account posted now shows only where its profile does (migration 82, changed in place
+  once more), and the feed's queries ask for the author as a condition; offline suites pass, 82 as changed was
+  rehearsed on staging again (34/34, the website 32/32, a student's Home seen opening in the app) and staging left as
+  found. Still not seen at all: a sign-up through the forms going through (staging's mailer limit), a real
   mailbox, Android, a device. State, open choices and gaps: [branches/organization-accounts.md](branches/organization-accounts.md).
 - **Signed in only and private uploads: follow-ups** (live since 2026-12-14, [history.md](history.md)): a recheck that
   old photo addresses stay refused signed out (the owner has the details); videos keep public Mux playback (signed
@@ -429,7 +431,6 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
 
 | Item | Where it is written up |
 | --- | --- |
-| Organization accounts (`organization-accounts`, PR #150, not merged): a closed organization's post or comment breaks students' Home on the website and in the app (found on staging, 2026-12-16; not fixed). It blocks migration 82 and the merge | [branches/organization-accounts.md](branches/organization-accounts.md), "Known gaps" |
 | `db:setup` token mode resets the production auth Site URL to localhost by default | [supabase/CLAUDE.md](../supabase/CLAUDE.md) |
 | Supabase CLI history empty on production; `supabase db push` would re-run everything | `supabase/applied-outside-repo/README.md` |
 | Calls are paused and hidden for the launch (operating costs, 2026-11-02); switching them on also needs an Apple Developer Program membership (USD 99/yr), and the native ring (CallKit/PushKit, Android full-screen intent) is not built. Since migration 66 went live (2026-11-05) the database refuses new calls too; switching calls on takes its rollback as well as a build with `EXPO_PUBLIC_CALLS_ENABLED=1` | README §"Calls"; "Calls hidden for the launch" above |
