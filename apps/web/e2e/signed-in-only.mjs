@@ -177,8 +177,13 @@ try {
     session.expires_at = Math.floor(Date.now() / 1000) - 60;
     await ctx.clearCookies();
     await ctx.addCookies([{ ...auth[0], name: auth[0].name.replace(/\.\d+$/, ""), value: `base64-${Buffer.from(JSON.stringify(session)).toString("base64url")}` }]);
-    await page.goto(BASE + "/notifications");
+    // The page still open notices the ended session and leaves for /login by itself (a production build does it at
+    // once), which can abort this navigation: either way the browser must end up on /login.
+    await page.goto(BASE + "/notifications").catch((e) => { if (!/ERR_ABORTED/.test(String(e?.message))) throw e; });
+    await page.waitForURL((u) => u.pathname === "/login", { timeout: 20000 }).catch(() => undefined);
     check(new URL(page.url()).pathname === "/login", `landed on ${path()}`);
+    await page.goto(BASE + "/notifications");
+    check(new URL(page.url()).pathname === "/login", `asked again, landed on ${path()}`);
   });
   await ctx.close();
 } catch (e) {
