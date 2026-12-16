@@ -429,6 +429,34 @@ if (withBuzzRule) {
 // --- Handing the account over: two people agree --------------------------------------------------------------------------------------
 const hourPassed = () => sql(`update public.organization_handover_asks set asked_at = now() - interval '2 hours' where organization_id = ${lit(orgId)}`);
 const ownerSeen = async () => (await getOrganizationWithOwner(cara.c, { id: orgId })).owner?.id;
+// The hour between two requests is counted from a hand-over request alone (organization_handover_asks), never from the
+// owner's first invitation. Under the migration's first text this request, minutes after the owner was invited, was
+// refused with "You asked someone to take the account over less than an hour ago." though nobody had been asked.
+await check("the hand-over's hour is a clock of its own: a first request inside the owner's first hour is taken, the invitation's clock is left alone, and the hour holds through taking it back (refused at 59 minutes, taken at 61)", async () => {
+  const bobName = await val(`select username from public.profiles where id = ${lit(bob.id)}`);
+  const clocks = async () => (await sql(`select o.owner_invited_at, (o.owner_invited_at > now() - interval '1 hour') as invited_within_hour, o.owner_invites, (select a.asked_at from public.organization_handover_asks a where a.organization_id = o.id) as asked_at, (select count(*)::int from public.organization_handover_asks a where a.organization_id = o.id) as asks from public.organizations o where o.id = ${lit(orgId)}`))[0];
+  const before = await clocks();
+  expect(before.asks === 0 && before.invited_within_hour === true, `not the case under test: ${JSON.stringify(before)}`);
+  const asked = await setOrganizationAccountOwner(org.c, bobName);
+  expect(asked.owner_id === ann.id && asked.next_owner_id === bob.id, `a first request inside the owner's first hour: ${JSON.stringify(asked)}`);
+  const after = await clocks();
+  expect(after.asks === 1 && after.asked_at && after.owner_invited_at === before.owner_invited_at && after.owner_invites === before.owner_invites, `the clocks after it: ${JSON.stringify(after)}`);
+  const closed = await org.c.from("organization_handover_asks").select("organization_id");
+  expect(closed.error, "the clock's table answers the API");
+  expect((await staff.c.from("organization_handover_asks").select("organization_id")).error, "the clock's table answers staff through the API");
+  // Taking the request back does not buy another one: the hour runs on.
+  await withdrawOrganizationHandover(org.c);
+  expect((await clocks()).asked_at === after.asked_at, "taking it back cleared or moved the clock");
+  await rejects(setOrganizationAccountOwner(org.c, bobName), "less than an hour ago");
+  await sql(`update public.organization_handover_asks set asked_at = now() - interval '59 minutes' where organization_id = ${lit(orgId)}`);
+  await rejects(setOrganizationAccountOwner(org.c, bobName), "less than an hour ago");
+  expect((await listHandoverInvitations(bob.c)).length === 0, "a refused request still asked someone");
+  await sql(`update public.organization_handover_asks set asked_at = now() - interval '61 minutes' where organization_id = ${lit(orgId)}`);
+  const again = await setOrganizationAccountOwner(org.c, bobName);
+  expect(again.next_owner_id === bob.id && (await clocks()).asks === 1, `after 61 minutes: ${JSON.stringify(again)}`);
+  await withdrawOrganizationHandover(org.c);
+  expect((await ownerSeen()) === ann.id && (await clocks()).owner_invited_at === before.owner_invited_at, "the owner or the invitation's clock changed");
+});
 await check("it asks another student to take the account over: the owner stays, its two people read it, one answer changes nothing, and it can be taken back", async () => {
   const bobName = await val(`select username from public.profiles where id = ${lit(bob.id)}`);
   await hourPassed();
