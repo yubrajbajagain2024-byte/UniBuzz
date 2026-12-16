@@ -22,6 +22,9 @@
 // direct one (no email: the database refuses both, behind Auth's own 500s), and of the database itself, which answers
 // with the rule's sentence for each column. A change to another address at the same university is still taken.
 //
+// What the organization posted on Orbit is read through the apps' own feed and comment queries while it is open, and
+// again once its owner stepped down: it closes with the profile, and no row comes back without its author.
+//
 // A hand-over takes two people: the person asked and the owner in place, or staff for an owner who cannot be reached.
 import fs from "node:fs";
 import { register } from "node:module";
@@ -60,6 +63,8 @@ const BUZZ = "20261217000000_buzz_students.sql";
 const S = (rel) => import(new URL(`packages/shared/src/${rel}`, ROOT));
 const { createEvent, getEvent, getOrganizationAccount, getOrganizationWithOwner, listEvents, listOwnerInvitations, listHandoverInvitations, listSavedEvents, respondToOrganizationHandover, respondToOrganizationOwnership, saveOrganizationAccount, setOrganizationAccountOwner, toggleEventSave, withdrawOrganizationHandover } = await S("queries/events.ts");
 const { getProfile } = await S("queries/profiles.ts");
+const { getFeedPost, listFeedPosts } = await S("queries/feed.ts");
+const { getPostPreviewsMany, listComments } = await S("queries/engagement.ts");
 const { confirmEmailChange } = await S("queries/auth.ts");
 const { CODE_REFUSED, authErrorMessage } = await S("auth.ts");
 const { reportContent } = await S("queries/moderation.ts");
@@ -292,6 +297,7 @@ await check("no listings, no classes, and it starts no conversation; a student w
 const NEW_EMAIL = `st-org-${run}-club@txstate.edu`;
 const bobPost = await val(`select id from public.feed_posts where author_id = ${lit(bob.id)} order by created_at desc limit 1`);
 const orbitRefused = (error) => /reads Orbit and posts events/i.test(error?.message ?? "");
+const orbit = {};
 await check("registered outside the university it reads Orbit and writes nothing there; an event it still likes", async () => {
   const state = await getOrganizationAccount(org.c);
   expect(state.open === true && state.orbit === false && state.email === ORG_EMAIL, JSON.stringify({ open: state.open, orbit: state.orbit, email: state.email }));
@@ -333,8 +339,49 @@ await check("its address changes to its campus's only once the codes are entered
   expect(!post.error, `its post: ${post.error?.message}`);
   const like = await org.c.from("post_likes").insert({ target_type: "post", target_id: bobPost, user_id: org.id });
   expect(!like.error, `its like: ${like.error?.message}`);
+  const comment = await org.c.from("post_comments").insert({ user_id: org.id, target_type: "post", target_id: bobPost, body: `Come by ${run}` }).select("id").single();
+  expect(!comment.error, `its comment: ${comment.error?.message}`);
   const seen = await cara.c.from("feed_posts").select("id").eq("id", post.data.id);
   expect(!seen.error && seen.data.length === 1, "a student does not see its post");
+  orbit.post = post.data.id;
+  orbit.comment = comment.data.id;
+});
+
+// What the organization posted, as the apps read it: the feed's own queries (a post is asked for with its author, as a
+// condition), the comments under a student's post, the faces under it, and a Story (written here as the database's
+// owner: its photo would have to be an upload, which is not this rule's).
+const orbitAs = async (c) => {
+  const byAuthor = await listFeedPosts(c, { authorId: org.id });
+  const one = await getFeedPost(c, orbit.post);
+  const comments = await listComments(c, "post", bobPost);
+  const previews = await getPostPreviewsMany(c, "post", [bobPost]);
+  // The same post asked for without the condition on its author: what the database itself hands over.
+  const bare = await c.from("feed_posts").select("id, author:profiles!feed_posts_author_id_fkey(id)").eq("id", orbit.post);
+  if (bare.error) throw new Error(bare.error.message);
+  const story = await c.from("stories").select("id").eq("id", orbit.story);
+  if (story.error) throw new Error(story.error.message);
+  const home = await listFeedPosts(c, {});
+  return {
+    listed: byAuthor.data.length, counted: byAuthor.count, byId: one ? 1 : 0, rows: bare.data.length,
+    comment: comments.filter((x) => x.id === orbit.comment).length,
+    face: previews[bobPost].likers.filter((x) => x.id === org.id).length,
+    story: story.data.length,
+    // Never a row with nobody on it, whoever reads.
+    authorless: [...byAuthor.data, ...home.data, ...comments, ...(one ? [one] : [])].filter((x) => !x.author).length + bare.data.filter((x) => !x.author).length,
+    inHome: home.data.filter((x) => x.author_id === org.id).length,
+  };
+};
+const ALL = { listed: 1, counted: 1, byId: 1, rows: 1, comment: 1, face: 1, story: 1, authorless: 0 };
+const NONE = { listed: 0, counted: 0, byId: 0, rows: 0, comment: 0, face: 0, story: 0, authorless: 0 };
+const same = (got, want) => Object.keys(want).every((k) => got[k] === want[k]);
+await check("what it posted is read by students through the apps' own queries: its post in the feed and by its id, its comment and its face under a student's post, its Story; the following feed still answers", async () => {
+  orbit.story = (await sql(`insert into public.stories (author_id, kind, image_url) values (${lit(org.id)}, 'photo', 'https://x.example/rehearsal-${run}.jpg') returning id`))[0].id;
+  await sql(`update public.profiles set liked_visibility = 'public' where id = ${lit(org.id)}`);
+  const got = await orbitAs(cara.c);
+  expect(same(got, ALL) && got.inHome === 1, JSON.stringify(got));
+  // The feed of the people one follows goes through a function: the condition on the author must hold there too.
+  const following = await listFeedPosts(cara.c, { following: true });
+  expect(Array.isArray(following.data) && following.data.every((x) => x.author), "the following feed");
 });
 
 // --- A university address is kept ----------------------------------------------------------------------------------------------------
@@ -513,6 +560,18 @@ await check("the owner steps down: the organization is unverified, its event wai
   expect((await getOrganizationAccount(org.c)).open === false, "still open");
   expect((await getProfile(cara.c, org.id)) === null, "its profile still shows");
   expect((await getEvent(cara.c, ev.org)) === null, "its event still shows");
+});
+await check("…and what it posted closes with it: no post, comment, Story or face of its reaches a student, and no row comes back without its author; the person it named and staff still read it all; a student's own are untouched", async () => {
+  for (const [name, c] of [["Cara", cara.c], ["Bob", bob.c]]) {
+    const got = await orbitAs(c);
+    expect(same(got, NONE) && got.inHome === 0, `${name} still reads: ${JSON.stringify(got)}`);
+  }
+  for (const [name, c] of [["Ann, whom it named,", ann.c], ["staff", staff.c]]) {
+    const got = await orbitAs(c);
+    expect(same(got, ALL), `${name} cannot read: ${JSON.stringify(got)}`);
+  }
+  const bobs = await getFeedPost(cara.c, bobPost);
+  expect(bobs?.author?.id === bob.id, "Bob's post went with it");
 });
 
 if (withBuzzRule) {
