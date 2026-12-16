@@ -1,7 +1,8 @@
 // Migration 82 (organization accounts, and events from students) against PGlite, twice: in this repo's order and in
 // production's. An organization signs up with any address, names its campus and becomes an organization account with
 // its details kept (a student still needs a university address); the owner it names is told only once the account signs in, and accepts or declines; staff verify only
-// after that. Until then the account is closed on the student side and its profile is hidden. Open, it is refused the
+// after that. Until then the account is closed on the student side and its profile is hidden; an account closed again
+// (hidden by staff, or its owner stepped down) takes its posts, comments, Stories and likes with it. Open, it is refused the
 // listings, classes and course chats, opens no conversation and joins no group, and its profile says what its
 // organization says. Students post events on their verified campus (five a day, not across a block), organizations'
 // events stay official, and nobody changes an event's kind. Events are reported and hidden through Trust & Safety.
@@ -663,6 +664,55 @@ for (const live of [false, true]) {
     await expectError(t("…and its last owner cannot leave"), () => as(BOB, () => db.query("delete from public.organization_members where organization_id = $1 and user_id = $2", [o.id, BOB])), "at least one owner");
   });
 
+  // --- What it posted goes with its profile ---------------------------------------------------------------------------
+  // The account is open and, for these writes, on its campus's address (put back by hand right after, as above): a
+  // post, a comment and a like on Bob's post, a Story. (The Story is written as the database's owner: its photo would
+  // have to be an upload, which is not this rule's.)
+  await setEmail(ORG, "robotics@txstate.edu");
+  const orgPost = (await as(ORG, () => one(db.query("insert into public.feed_posts (author_id, kind, body) values ($1, 'post', 'Robot night is on Thursday') returning id", [ORG])))).id;
+  const orgComment = (await as(ORG, () => one(db.query("insert into public.post_comments (user_id, target_type, target_id, body) values ($1, 'post', $2, 'Come by') returning id", [ORG, POST])))).id;
+  await as(ORG, () => db.query("insert into public.post_likes (target_type, target_id, user_id) values ('post', $1, $2)", [POST, ORG]));
+  await db.query("update public.profiles set liked_visibility = 'public' where id = $1", [ORG]);
+  await db.exec(`begin; select set_config('app.organization_email', 'on', true); update auth.users set email = 'txst.robotics@gmail.com' where id = '${ORG}'; commit;`);
+  const orgStory = (await one(db.query("insert into public.stories (author_id, kind, image_url) values ($1, 'photo', 'https://x.example/robots.jpg') returning id", [ORG]))).id;
+  /** What `who` reads of the organization's: its post, its comment, its Story, its name under Bob's post, its Liked list. */
+  const readsOf = async (who, claims = {}) => [
+    await asVal(who, "select count(*)::int from public.feed_posts where id = $1", [orgPost], claims),
+    await asVal(who, "select count(*)::int from public.post_comments where id = $1", [orgComment], claims),
+    await asVal(who, "select count(*)::int from public.stories where id = $1", [orgStory], claims),
+    await asVal(who, "select count(*)::int from public.post_likers_many('post', $1::uuid[], 10) where user_id = $2", [[POST], ORG], claims),
+    (await asVal(who, "select public.can_view_profile_section($1, 'liked')", [ORG], claims)) ? 1 : 0,
+  ].join("");
+  await expectOk(t("an open organization's post, comment, Story and likes are read by students"), async () => {
+    check((await readsOf(CAT)) === "11111" && (await readsOf(BOB)) === "11111", `${await readsOf(CAT)} ${await readsOf(BOB)}`);
+    check((await asVal(CAT, "select count(*)::int from public.post_comments where target_id = $1", [POST])) === 2, "Bob's post does not show both comments");
+  });
+  await expectOk(t("staff hide the organization: what it posted goes with its profile, for students; its owner and staff still read it"), async () => {
+    await asVal(ADMIN, "select public.events_console_set_organization($1, null, 'hidden')", [org.id], MFA);
+    check((await asVal(CAT, "select count(*)::int from public.profiles where id = $1", [ORG])) === 0, "its profile still shows");
+    check((await readsOf(CAT)) === "00000" && (await readsOf(BOB)) === "00000", `a student still reads: ${await readsOf(CAT)} ${await readsOf(BOB)}`);
+    check((await readsOf(ANN)) === "11111" && (await readsOf(ADMIN, MFA)) === "11111", `its owner or staff do not: ${await readsOf(ANN)} ${await readsOf(ADMIN, MFA)}`);
+    // Nothing of a student's goes with it: Bob's post and his own comment on it are read as before.
+    check((await asVal(CAT, "select count(*)::int from public.feed_posts where id = $1", [POST])) === 1, "Bob's post went too");
+    check((await asVal(CAT, "select count(*)::int from public.post_comments where target_id = $1", [POST])) === 1 && (await asVal(CAT, "select count(*)::int from public.post_comments where id = $1", [COMMENT])) === 1, "Bob's comment went too, or the organization's stayed");
+    // The feed's own question, a post with the author it may read: no row comes back without one.
+    const orphans = await asVal(CAT, "select count(*)::int from public.feed_posts f where not exists (select 1 from public.profiles p where p.id = f.author_id)");
+    const orphanComments = await asVal(CAT, "select count(*)::int from public.post_comments c where not exists (select 1 from public.profiles p where p.id = c.user_id)");
+    const orphanStories = await asVal(CAT, "select count(*)::int from public.stories s where not exists (select 1 from public.profiles p where p.id = s.author_id)");
+    check(orphans === 0 && orphanComments === 0 && orphanStories === 0, `rows whose author a student cannot read: ${orphans} posts, ${orphanComments} comments, ${orphanStories} Stories`);
+  });
+  await expectOk(t("…and it all comes back when staff show the organization again"), async () => {
+    await asVal(ADMIN, "select public.events_console_set_organization($1, null, 'active')", [org.id], MFA);
+    check((await readsOf(CAT)) === "11111", await readsOf(CAT));
+  });
+  await expectOk(t("a student's own posts, comments, Stories and Liked list are not this rule's"), async () => {
+    check((await val("select bool_and(public.organization_author_visible(id)) from public.profiles where role <> 'organization'")) === true, "an account that is no organization's was hidden");
+    check((await val("select count(*)::int from pg_policies where policyname in ('feed_posts_organization_scope', 'post_comments_organization_scope', 'stories_organization_scope') and permissive = 'RESTRICTIVE' and cmd = 'SELECT'")) === 3, "the three read rules are not all there");
+    let refused = false;
+    try { await asAnon(() => db.query("select public.organization_author_visible(gen_random_uuid())")); } catch { refused = true; }
+    check(refused, "signed out, the question is answered");
+  });
+
   // --- The owner steps down -------------------------------------------------------------------------------------------
   await expectOk(t("the owner steps down: the organization is unverified, its events wait, its account closes"), async () => {
     const r = await asVal(ANN, "select public.organization_owner_respond($1, false)", [org.id]);
@@ -672,6 +722,10 @@ for (const live of [false, true]) {
     check((await asVal(ORG, "select public.student_side_ok()")) === false && (await val("select public.verified_university($1)", [ORG])) === null, "still open");
     check((await val("select count(*)::int from public.organization_members where organization_id = $1", [org.id])) === 0, "still a member");
     check((await asVal(CAT, "select count(*)::int from public.profiles where id = $1", [ORG])) === 0, "its profile still shows");
+  });
+  await expectOk(t("…and what it posted closes with it: no post, comment or Story of its reaches a student, nor its name under a post"), async () => {
+    check((await readsOf(CAT)) === "00000" && (await readsOf(BOB)) === "00000", `a student still reads: ${await readsOf(CAT)} ${await readsOf(BOB)}`);
+    check((await readsOf(ANN)) === "11111" && (await readsOf(ADMIN, MFA)) === "11111", `the person it named or staff do not: ${await readsOf(ANN)} ${await readsOf(ADMIN, MFA)}`);
   });
   const had = await val("select conversation_id from public.conversation_members where user_id = $1 limit 1", [ORG]);
   await expectError(t("…and writes no message in a conversation it had"), () => as(ORG, () => db.query("insert into public.messages (conversation_id, sender_id, content) values ($1, $2, 'Still here.')", [had, ORG])));

@@ -1,5 +1,5 @@
 -- Rollback of migration 82 (20261216000000_organization_accounts.sql): every function and policy it replaced goes back
--- to its earlier text (migrations 39, 43, 51, 61, 62, 64 and 75), and what it added is dropped.
+-- to its earlier text (migrations 37, 39, 43, 51, 61, 62, 64 and 75), and what it added is dropped.
 --
 -- What it does to data, since the earlier schema cannot hold it:
 --   * Events students posted are deleted (the earlier rule has no place for an event without an organization or a feed).
@@ -585,6 +585,47 @@ as $$
 $$;
 revoke all on function public.verified_university(uuid) from public, anon, authenticated;
 
+-- A part of a profile: migration 37's text, which asked nothing about organization accounts.
+create or replace function public.can_view_profile_section(p_owner uuid, p_section text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select case
+    when p_owner is null then false
+    when auth.uid() is not null and auth.uid() = p_owner then true
+    when public.is_blocked_either_way(p_owner) then false
+    else coalesce((
+      select case s.v
+        when 'public' then true
+        when 'friends' then public.are_friends(auth.uid(), p_owner)
+        else false
+      end
+      from (
+        select case p_section
+          when 'classes' then p.classes_visibility
+          when 'saved' then p.saved_visibility
+          when 'liked' then p.liked_visibility
+          when 'listings' then p.listings_visibility
+        end as v
+        from public.profiles p
+        where p.id = p_owner
+      ) s
+    ), false)
+  end;
+$$;
+
+drop policy if exists feed_posts_organization_scope on public.feed_posts;
+drop policy if exists post_comments_organization_scope on public.post_comments;
+do $$
+begin
+  if to_regclass('public.stories') is not null then
+    drop policy if exists stories_organization_scope on public.stories;
+  end if;
+end $$;
+drop function if exists public.organization_author_visible(uuid);
 drop policy if exists "profiles_organization_scope" on public.profiles;
 drop function if exists public.organization_profile_visible(uuid);
 drop function if exists public.organization_account_closed(uuid);

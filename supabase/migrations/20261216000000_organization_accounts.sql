@@ -15,7 +15,9 @@
 --     owner without agreeing. Staff then verify the organization as they always did (events_console_set_organization),
 --     which now needs that acceptance.
 --   * Until an organization is verified, active and has its owner, its account is as closed on the student side as a
---     business account (student_side_ok()), and its profile shows to itself, its owner and staff alone.
+--     business account (student_side_ok()), and its profile shows to itself, its owner and staff alone. An account
+--     that was open and is closed again takes what it posted with it: its posts, Reels, Stories and comments show
+--     where its profile does (organization_author_visible()), and come back with it.
 --   * An approved organization uses the feed, posts, Stories, Reels, Events and its profile like a student. It is
 --     refused the listings (apartments, roommate posts, the Marketplace, saved listings), classes and course chats;
 --     it never opens a conversation (it answers people who wrote first) and joins no group.
@@ -47,7 +49,8 @@
 --
 -- Adds: the role; organizations.account_id, owner_id, owner_status, owner_invited_at, owner_invites, contact_email,
 -- phone, address, hours, services and the kind 'university'; events.author_id; organization_account_closed(),
--- organization_profile_visible(), explore_side_ok(), organization_owner_eligible(); the API's organization_account_open(),
+-- organization_profile_visible(), organization_author_visible() and its policies on feed_posts, post_comments and
+-- stories, explore_side_ok(), organization_owner_eligible(); the API's organization_account_open(),
 -- organization_account_save(), organization_account_set_owner() and organization_owner_respond(); ts_event_snapshot();
 -- the lockouts' triggers and policies (block_organization_explore_writes(), block_organization_saved_listings(),
 -- conversations_block_organization(), conversation_members_skip_organization(), organizations_account_scope);
@@ -56,7 +59,7 @@
 -- organization_handovers_mine(), organization_handover_respond(), organization_handover_settle() and the staff's
 -- events_console_handover().
 -- Replaces: enforce_university_email(), handle_new_user(), verified_university(), student_side_ok(),
--- block_business_social_writes(), organization_role(), organizations_before_write(),
+-- block_business_social_writes(), can_view_profile_section(), organization_role(), organizations_before_write(),
 -- organization_members_guard(), events_before_write(), the events policies, events_console_events(),
 -- events_console_organizations(), events_console_set_organization(), ts_snapshot(), ts_author_of() and
 -- ts_set_content_status(). Safe to run more than once.
@@ -239,6 +242,72 @@ grant execute on function public.organization_profile_visible(uuid) to authentic
 drop policy if exists "profiles_organization_scope" on public.profiles;
 create policy "profiles_organization_scope" on public.profiles as restrictive for select to authenticated
   using (role <> 'organization' or id = (select auth.uid()) or public.organization_profile_visible(id));
+
+-- What an organization account posted shows with its profile. An open account posts, comments and shares Stories on
+-- Orbit; closed again (its owner stepped down, or staff unverified or hid its organization) its profile is hidden, and
+-- what it posted goes with it: left readable, the feed handed students a post whose author they may not read, which
+-- the apps cannot draw. It all comes back with the profile once the account is open again. Everyone who is not an
+-- organization account passes. Tells the caller what organization_profile_visible() already does, nothing else.
+create or replace function public.organization_author_visible(p_author uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select public.role_of(p_author) is distinct from 'organization'
+    or p_author = auth.uid()
+    or public.organization_profile_visible(p_author);
+$$;
+revoke all on function public.organization_author_visible(uuid) from public, anon;
+grant execute on function public.organization_author_visible(uuid) to authenticated;
+
+do $$
+declare
+  t text[];
+begin
+  foreach t slice 1 in array array[['feed_posts', 'author_id'], ['post_comments', 'user_id'], ['stories', 'author_id']] loop
+    if to_regclass('public.' || t[1]) is not null then
+      execute format('drop policy if exists %I on public.%I', t[1] || '_organization_scope', t[1]);
+      execute format('create policy %I on public.%I as restrictive for select to authenticated using (public.organization_author_visible(%I))', t[1] || '_organization_scope', t[1], t[2]);
+    end if;
+  end loop;
+end $$;
+
+-- Migration 37's rule for a part of a profile (the Liked, Saved, Listings and Classes lists), with the organization
+-- accounts: a part shows only where the profile does. It is also what decides whose face stands under a post as
+-- "Liked by" (post_likers_many()), so a closed organization's name does not show there either.
+create or replace function public.can_view_profile_section(p_owner uuid, p_section text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select case
+    when p_owner is null then false
+    when auth.uid() is not null and auth.uid() = p_owner then true
+    when public.is_blocked_either_way(p_owner) then false
+    when not public.organization_author_visible(p_owner) then false
+    else coalesce((
+      select case s.v
+        when 'public' then true
+        when 'friends' then public.are_friends(auth.uid(), p_owner)
+        else false
+      end
+      from (
+        select case p_section
+          when 'classes' then p.classes_visibility
+          when 'saved' then p.saved_visibility
+          when 'liked' then p.liked_visibility
+          when 'listings' then p.listings_visibility
+        end as v
+        from public.profiles p
+        where p.id = p_owner
+      ) s
+    ), false)
+  end;
+$$;
 
 -- The caller is not an organization account: the test of everything an organization is kept out of (the listings and
 -- classes). Tells the caller only about themselves.

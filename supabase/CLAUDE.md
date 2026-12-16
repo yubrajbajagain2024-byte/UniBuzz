@@ -19,6 +19,11 @@ migration's production status is in [docs/migrations.md](../docs/migrations.md).
   Explore table also takes the `explore_side_ok()` policy and the trigger; a table that mixes kinds is split by kind,
   as `saved_listings` is (saved posts stay). An organization's profile fields are its organization's
   (`organizations_sync_profile()`), and an account's organization shows only once it is open (`organizations_account_scope`).
+  **What it posted shows with its profile:** `feed_posts`, `post_comments` and `stories` each carry a restrictive read
+  policy asking `organization_author_visible(<author column>)`, so a closed account's content is hidden from students and
+  returns when it opens again. A new table whose rows students read under their author's name takes the same policy, or
+  a closed organization's row reaches a screen without its author; a function that hands out a name with the definer's
+  rights asks it too (`can_view_profile_section()` does, for "Liked by").
   **Orbit by address:** an organization posts and interacts on Orbit only while its account's confirmed address is at
   its own campus's domain (`organization_orbit_ok()`); otherwise it reads. A new table that holds an Orbit post or
   interaction takes the `*_block_organization_orbit` trigger (`block_organization_orbit_writes()`; events' likes and
@@ -129,8 +134,8 @@ Supabase's `auth` and `storage` schemas.
   `buzz-students.mjs`, migration 83 the same way: what a business account reaches in Buzz before it and after
   (`--restore`); `organization-accounts.mjs`, migration 82 the same way, on top of 83 when staging has it
   (apply 83 alone first to rehearse production's order, and roll it back afterwards): an organization from sign-up
-  to an open account, Orbit by its address and the address kept, a hand-over by its two people and by staff, Buzz
-  refused (`--restore`); `organization-e2e-accounts.mjs`, the staging accounts for the website's
+  to an open account, Orbit by its address and the address kept, what it posted read through the apps' queries open
+  and closed, a hand-over by its two people and by staff, Buzz refused (`--restore`); `organization-e2e-accounts.mjs`, the staging accounts for the website's
   `apps/web/e2e/organization-accounts.mjs` and a look at the app (`create`, `env`, `codes`, `hour`, `delete`; it needs
   82 on staging and applies nothing); `admin-authority.mjs`, migration 67 applied, checked through Auth and the REST API, rolled back and applied again
   (`--restore` leaves it rolled back); `event-engagement.mjs`, events' likes, comments and who is going (migration 69,
