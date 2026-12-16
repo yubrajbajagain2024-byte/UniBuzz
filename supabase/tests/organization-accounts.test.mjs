@@ -321,7 +321,9 @@ for (const live of [false, true]) {
   // --- Handing the account over: two people agree ------------------------------------------------------------------------
   const catName = await val("select username from public.profiles where id = $1", [CAT]);
   const adminName = await val("select username from public.profiles where id = $1", [ADMIN]);
-  const hourPassed = (id = org.id) => db.query("update public.organizations set owner_invited_at = now() - interval '2 hours' where id = $1", [id]);
+  // The hour between two requests to hand over has its own clock, apart from the owner's first invitation.
+  const hourPassed = (id = org.id) => db.query("update public.organization_handover_asks set asked_at = now() - interval '2 hours' where organization_id = $1", [id]);
+  const askedAgo = (interval, id = org.id) => db.query(`update public.organization_handover_asks set asked_at = now() - interval '${interval}' where organization_id = $1`, [id]);
   const told = (who, event) => val("select count(*)::int from public.notifications where user_id = $1 and data ->> 'event' = $2", [who, event]);
   const ownedBy = async (who) => {
     const o = await one(db.query("select owner_id, owner_status, verified from public.organizations where id = $1", [org.id]));
@@ -493,6 +495,48 @@ for (const live of [false, true]) {
     const r = await answerAs(ADMIN, true);
     check(r.status === "handed_over" && r.side === "current" && (await ownedBy(ANN)) && (await onlyOwner(ANN)), JSON.stringify(r));
   });
+  // The hour's own clock. On staging (2026-12-16) a new organization was told it had asked "less than an hour ago" when
+  // it had asked nobody: the hour was counted from its owner's first invitation.
+  await expectOk(t("the owner's invitation is no hand-over: an organization whose owner was asked a minute ago asks at once"), async () => {
+    await hourPassed();
+    await db.query("update public.organizations set owner_invited_at = now() - interval '1 minute' where id = $1", [org.id]);
+    const invited = await val("select owner_invited_at::text from public.organizations where id = $1", [org.id]);
+    const r = await asVal(ORG, "select public.organization_account_set_owner($1)", [catName]);
+    check(r.next_owner_id === CAT && (await waiting()).user_id === CAT, JSON.stringify(r));
+    check((await val("select owner_invited_at::text from public.organizations where id = $1", [org.id])) === invited, "a request to hand over moved the owner's invitation");
+    check((await val("select count(*)::int from public.organization_handover_asks where organization_id = $1 and asked_at > now() - interval '1 minute'", [org.id])) === 1, "the request was not counted");
+  });
+  await expectOk(t("…the hour runs from the request whatever became of it: taken back, declined, or ended by staff"), async () => {
+    await asVal(ORG, "select public.organization_account_set_owner('')");
+    let said = await refusal(() => asVal(ORG, "select public.organization_account_set_owner($1)", [bobName]));
+    check(said.includes("less than an hour ago") && (await none()), said || "taking a request back started the hour again");
+    await ask(catName);
+    await answerAs(CAT, false);
+    said = await refusal(() => asVal(ORG, "select public.organization_account_set_owner($1)", [bobName]));
+    check(said.includes("less than an hour ago") && (await none()), said || "a decline started the hour again");
+    await ask(catName);
+    await staffAnswer(ADMIN, false, "Asked for by mistake.");
+    said = await refusal(() => asVal(ORG, "select public.organization_account_set_owner($1)", [bobName]));
+    check(said.includes("less than an hour ago") && (await none()), said || "staff ending a request started the hour again");
+  });
+  await expectOk(t("…an hour is an hour: refused at 59 minutes, taken at 61"), async () => {
+    await askedAgo("59 minutes");
+    const said = await refusal(() => asVal(ORG, "select public.organization_account_set_owner($1)", [bobName]));
+    check(said.includes("less than an hour ago"), said || "asked twice inside an hour");
+    await askedAgo("61 minutes");
+    const r = await asVal(ORG, "select public.organization_account_set_owner($1)", [bobName]);
+    check(r.next_owner_id === BOB && (await ownedBy(ANN)), JSON.stringify(r));
+    await asVal(ORG, "select public.organization_account_set_owner('')");
+    check(await none(), "a request was left waiting");
+  });
+  await expectOk(t("…its clock is one row an organization, and nobody reads it through the API"), async () => {
+    check((await val("select count(*)::int from public.organization_handover_asks where organization_id = $1", [org.id])) === 1, "more than one row, or none");
+    for (const who of [ORG, ANN, BOB, CAT]) {
+      let refused = false;
+      try { await as(who, () => db.query("select count(*) from public.organization_handover_asks")); } catch { refused = true; }
+      check(refused, "the clock is open to the API");
+    }
+  });
   await expectOk(t("its words, picture, hours and services are its own, and its profile follows; the profile cannot say otherwise"), async () => {
     const pic = await upload(ORG, `organizations/${ORG}/logo.jpg`);
     const hours = { timezone: "America/Chicago", week: { mon: [{ open: "09:00", close: "17:00" }], tue: [], wed: [], thu: [], fri: [], sat: [], sun: [] }, special: [] };
@@ -642,7 +686,8 @@ for (const live of [false, true]) {
   await expectOk(t("signed out, nothing of this is reachable"), async () => {
     for (const q of ["select public.organization_account_open()", "select public.explore_side_ok()", "select public.organization_profile_visible(gen_random_uuid())",
       "select public.organization_owner_respond(gen_random_uuid(), true)", "select count(*) from public.organizations", "select count(*) from public.events",
-      "select public.organization_handovers_mine()", "select count(*) from public.organization_handovers", "select public.organization_orbit_ok(gen_random_uuid())"]) {
+      "select public.organization_handovers_mine()", "select count(*) from public.organization_handovers", "select count(*) from public.organization_handover_asks",
+      "select public.organization_orbit_ok(gen_random_uuid())"]) {
       let refused = false;
       try { await asAnon(() => db.query(q)); } catch { refused = true; }
       check(refused, `anon ran: ${q}`);
@@ -674,7 +719,8 @@ for (const live of [false, true]) {
     check(a.owner === null && a.open === true, JSON.stringify({ owner: a.owner, open: a.open }));
   });
   await expectOk(t("…its hand-over takes the person asked and staff, there being no owner to agree"), async () => {
-    await hourPassed(LAB);
+    // Its owner was invited minutes ago, and it has never asked for a hand-over: no hour to wait (the clock is its own).
+    check((await val("select count(*)::int from public.organization_handover_asks where organization_id = $1", [LAB])) === 0, "a hand-over was counted before any was asked");
     const r = await asVal(DUP, "select public.organization_account_set_owner($1)", [catName]);
     check(r.next_owner_id === CAT && r.owner_id === null, JSON.stringify(r));
     const first = await asVal(CAT, "select public.organization_handover_respond($1, true)", [LAB]);

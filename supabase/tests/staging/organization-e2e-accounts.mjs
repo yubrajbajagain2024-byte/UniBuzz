@@ -118,7 +118,7 @@ if (command === "codes") {
 // --- hour: the hand-over's clock -------------------------------------------------------------------------------------------------
 if (command === "hour") {
   if (!state) throw new Error("No accounts yet: run `create` first.");
-  await sql(`update public.organizations set owner_invited_at = now() - interval '2 hours' where account_id = ${lit(state.accounts.org.id)}`);
+  await sql(`update public.organization_handover_asks set asked_at = now() - interval '2 hours' where organization_id = (select id from public.organizations where account_id = ${lit(state.accounts.org.id)})`);
   console.log("The organization may ask again.");
   process.exit(0);
 }

@@ -427,7 +427,7 @@ if (withBuzzRule) {
 }
 
 // --- Handing the account over: two people agree --------------------------------------------------------------------------------------
-const hourPassed = () => sql(`update public.organizations set owner_invited_at = now() - interval '2 hours' where id = ${lit(orgId)}`);
+const hourPassed = () => sql(`update public.organization_handover_asks set asked_at = now() - interval '2 hours' where organization_id = ${lit(orgId)}`);
 const ownerSeen = async () => (await getOrganizationWithOwner(cara.c, { id: orgId })).owner?.id;
 await check("it asks another student to take the account over: the owner stays, its two people read it, one answer changes nothing, and it can be taken back", async () => {
   const bobName = await val(`select username from public.profiles where id = ${lit(bob.id)}`);

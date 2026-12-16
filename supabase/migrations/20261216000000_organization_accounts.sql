@@ -52,8 +52,9 @@
 -- the lockouts' triggers and policies (block_organization_explore_writes(), block_organization_saved_listings(),
 -- conversations_block_organization(), conversation_members_skip_organization(), organizations_account_scope);
 -- organization_orbit_ok(), block_organization_orbit_writes() and its triggers; organization_email_guard() and its
--- triggers on auth.users; organization_handovers, organization_handovers_mine(), organization_handover_respond(),
--- organization_handover_settle() and the staff's events_console_handover().
+-- triggers on auth.users; organization_handovers, organization_handover_asks (the clock of one request an hour),
+-- organization_handovers_mine(), organization_handover_respond(), organization_handover_settle() and the staff's
+-- events_console_handover().
 -- Replaces: enforce_university_email(), handle_new_user(), verified_university(), student_side_ok(),
 -- block_business_social_writes(), organization_role(), organizations_before_write(),
 -- organization_members_guard(), events_before_write(), the events policies, events_console_events(),
@@ -122,6 +123,18 @@ create table if not exists public.organization_handovers (
 create index if not exists organization_handovers_user_idx on public.organization_handovers (user_id);
 alter table public.organization_handovers enable row level security;
 revoke all on public.organization_handovers from public, anon, authenticated;
+
+-- When each organization last asked someone to take its account over: the clock of "one request an hour". It is kept
+-- apart from the request itself, whose row goes when the request is taken back, declined or done (so none of those
+-- starts the hour again), and apart from the owner's first invitation (organizations.owner_invited_at), which is not
+-- a hand-over: an organization opened minutes ago may ask at once. Closed to the API: that an organization asked for
+-- a hand-over is nobody else's business, and organizations' own columns are read by everyone.
+create table if not exists public.organization_handover_asks (
+  organization_id uuid primary key references public.organizations (id) on delete cascade,
+  asked_at timestamptz not null default now()
+);
+alter table public.organization_handover_asks enable row level security;
+revoke all on public.organization_handover_asks from public, anon, authenticated;
 
 -- The organizations students made before: their first owner is the person who answers for them.
 update public.organizations o
@@ -858,8 +871,9 @@ grant execute on function public.organization_account_save(jsonb) to authenticat
 -- replaces the last one (five times at most, so nobody is pestered with invitations). A verified organization hands
 -- its account over instead: the person it names and the owner in place are both asked, and until both agreed
 -- (organization_handover_respond(); staff for an owner who cannot be reached, events_console_handover()), the owner
--- people see and the account's standing stay as they are; once an hour at most. An empty name withdraws a hand-over
--- that has not happened yet, whoever agreed so far.
+-- people see and the account's standing stay as they are; once an hour at most, counted from the last request to
+-- hand over alone (organization_handover_asks), never from the owner's first invitation. An empty name withdraws a
+-- hand-over that has not happened yet, whoever agreed so far.
 create or replace function public.organization_account_set_owner(p_username text)
 returns jsonb
 language plpgsql
@@ -886,7 +900,8 @@ begin
   end if;
   select h.user_id into v_asked from public.organization_handovers h where h.organization_id = o.id;
   if v_name = '' then
-    -- Withdrawn: the person asked finds no invitation any more. When it was sent stays, for the hour's limit.
+    -- Withdrawn: the person asked finds no invitation any more. When it was asked stays (organization_handover_asks),
+    -- for the hour's limit.
     delete from public.organization_handovers where organization_id = o.id;
     return jsonb_build_object('owner_id', o.owner_id, 'owner_status', o.owner_status, 'next_owner_id', null);
   end if;
@@ -904,15 +919,15 @@ begin
     if v_owner is not distinct from v_asked then
       return jsonb_build_object('owner_id', o.owner_id, 'owner_status', o.owner_status, 'next_owner_id', v_owner);
     end if;
-    if o.owner_invited_at is not null and o.owner_invited_at > now() - interval '1 hour' then
+    if exists (select 1 from public.organization_handover_asks a
+               where a.organization_id = o.id and a.asked_at > now() - interval '1 hour') then
       raise exception 'You asked someone to take the account over less than an hour ago. Try again later.' using errcode = '22023';
     end if;
     insert into public.organization_handovers (organization_id, user_id) values (o.id, v_owner)
     on conflict (organization_id) do update set user_id = excluded.user_id, invited_at = now(),
       accepted_at = null, released_at = null, released_by = null;
-    perform set_config('app.events_console', 'on', true);
-    update public.organizations set owner_invited_at = now() where id = o.id;
-    perform set_config('app.events_console', coalesce(v_flag, ''), true);
+    insert into public.organization_handover_asks (organization_id, asked_at) values (o.id, now())
+    on conflict (organization_id) do update set asked_at = excluded.asked_at;
     perform public.notify(v_owner, null, 'system', o.name || ' asks you to run its account',
       'Accept only if you now answer for this organization on UniBuzz: once its owner agrees too, your name replaces theirs on its profile and events.',
       '/organizations/' || o.id::text, jsonb_build_object('event', 'organization_handover_invite', 'organizationId', o.id),

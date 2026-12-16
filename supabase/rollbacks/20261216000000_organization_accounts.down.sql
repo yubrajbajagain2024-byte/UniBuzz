@@ -593,6 +593,7 @@ drop function if exists public.explore_side_ok();
 drop function if exists public.organization_orbit_ok(uuid);
 
 -- 2. The organization's details (a hand-over nobody answered goes with its table)
+drop table if exists public.organization_handover_asks;
 drop table if exists public.organization_handovers;
 drop index if exists public.organizations_owner_idx;
 drop index if exists public.organizations_account_once;
