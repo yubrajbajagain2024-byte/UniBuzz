@@ -1,6 +1,10 @@
 import type { Client, CommentVote, EngagementTargetType, PostCommentNode, PostCommentWithAuthor, PostEngagement, PostLiker, PostPreview } from "../types/models";
 
-export const COMMENT_SELECT = "*, author:profiles!post_comments_user_id_fkey(id, full_name, avatar_url)";
+/**
+ * A comment with who wrote it. The author is required (`!inner`), as a post's is (FEED_POST_SELECT): a comment whose
+ * author the reader may not read is not returned.
+ */
+export const COMMENT_SELECT = "*, author:profiles!post_comments_user_id_fkey!inner(id, full_name, avatar_url)";
 
 /** Like and comment counts for a post, plus whether the signed-in user liked it. */
 export async function getPostEngagement(supabase: Client, targetType: EngagementTargetType, targetId: string): Promise<PostEngagement> {

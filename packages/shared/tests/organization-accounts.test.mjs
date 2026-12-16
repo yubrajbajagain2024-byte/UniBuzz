@@ -316,3 +316,16 @@ test("after the sign-in email changes, only a profile left showing the old one i
   assert.equal(access.contactEmailIsStale("club@txstate.edu", "club@gmail.com", "club@txstate.edu"), false);
   assert.equal(access.contactEmailIsStale("club@gmail.com", "club@gmail.com", "club@gmail.com"), false);
 });
+
+test("a post or a comment is read with its author, or not at all", async () => {
+  // A closed organization's profile is hidden from students (migration 82). The database hides what it posted too; the
+  // queries ask for the author as a condition, so a row that slips past never reaches a screen without one.
+  const { FEED_POST_SELECT } = await import("../src/queries/feed-select.ts");
+  const { COMMENT_SELECT } = await import("../src/queries/engagement.ts");
+  assert.match(FEED_POST_SELECT, /author:profiles!feed_posts_author_id_fkey!inner\(/);
+  assert.match(COMMENT_SELECT, /author:profiles!post_comments_user_id_fkey!inner\(/);
+  const migration = (await import("node:fs")).readFileSync(new URL("../../../supabase/migrations/20261216000000_organization_accounts.sql", import.meta.url), "utf8");
+  for (const [table, column] of [["feed_posts", "author_id"], ["post_comments", "user_id"], ["stories", "author_id"]]) {
+    assert.ok(migration.includes(`['${table}', '${column}']`), `${table} is not hidden with a closed organization's profile`);
+  }
+});
