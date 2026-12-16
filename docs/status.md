@@ -52,7 +52,9 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
 
 - **Organization accounts and students' events** (the owner's brief of 2026-12-15; branch `organization-accounts`,
   draft PR #150): written for the database, the website, the app and both staff views; offline suites and a staging
-  rehearsal pass. **Not merged and not on production.** Before the merge, each with the owner's approval: a backup and
+  rehearsal pass. Two rules the owner set on 2026-12-16 (a hand-over needs the owner in place to agree as well, or
+  staff for them; a university address never goes back to another kind) are written and tested offline only, not yet
+  on staging. **Not merged and not on production.** Before the merge, each with the owner's approval: a backup and
   migration 82, applied alone (migration 83, Buzz for students only, went live ahead of it on 2026-12-16 and has its
   own branch, `buzz-students`); the "Change email address" email printing its code
   on production. Then the merge, then the app's update (which needs PR #142's packages). Nobody has looked at the

@@ -72,6 +72,9 @@ export interface ConsoleOrganization {
   account_orbit?: boolean | null;
   /** Who a verified organization asked to take its account over, until they answer. */
   next_owner_username?: string | null;
+  /** A hand-over waiting: whether the person asked accepted, and whether the owner (or staff for them) agreed. */
+  handover_accepted?: boolean | null;
+  handover_released?: boolean | null;
 }
 
 export interface ConsoleEvent {

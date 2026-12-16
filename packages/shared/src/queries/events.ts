@@ -414,8 +414,11 @@ export type OrganizationWithOwner = Organization & { owner: EventPersonSummary |
 /** What an organization account typed at sign-up, kept for the form that finishes its details. */
 export type OrganizationSignUpDraft = { name: string | null; kind: string | null; about: string | null; website: string | null; phone: string | null; address: string | null; owner: string | null; services: string[] | null; university_id: string | null };
 
-/** The person a verified organization asked to take its account over, until they answer. */
-export type OrganizationNextOwner = EventPersonSummary & { invited_at: string };
+/**
+ * The person a verified organization asked to take its account over, until the hand-over happens. Two people must
+ * agree: this person (`accepted`) and the owner in place, or staff for an owner who cannot be reached (`released`).
+ */
+export type OrganizationNextOwner = EventPersonSummary & { invited_at: string; accepted: boolean; released: boolean };
 
 /**
  * An organization account's own state: its organization (null when the sign-up could not keep its details: a name
@@ -466,7 +469,8 @@ export async function saveOrganizationAccount(supabase: Client, input: Partial<O
 /**
  * The account names the verified student or staff member who answers for it. Before staff verified the organization
  * the name replaces the last one. A verified organization hands its account over instead: `next_owner_id` is the
- * person asked, and the owner stays who it was until they accept (respondToOrganizationOwnership).
+ * person asked, and the owner stays who it was until that person and the owner in place both agreed
+ * (respondToOrganizationHandover; staff agree for an owner who cannot be reached).
  */
 export async function setOrganizationAccountOwner(supabase: Client, username: string): Promise<{ owner_id: string | null; owner_status: OrganizationOwnerStatus; next_owner_id: string | null }> {
   const { data, error } = await supabase.rpc("organization_account_set_owner", { p_username: username });
@@ -474,16 +478,39 @@ export async function setOrganizationAccountOwner(supabase: Client, username: st
   return data as unknown as { owner_id: string | null; owner_status: OrganizationOwnerStatus; next_owner_id: string | null };
 }
 
-/** The account takes back a hand-over nobody answered yet. */
+/** The account takes back a hand-over that has not happened yet, whoever agreed so far. */
 export async function withdrawOrganizationHandover(supabase: Client): Promise<void> {
   const { error } = await supabase.rpc("organization_account_set_owner", { p_username: "" });
   if (error) throw error;
 }
 
-/** An organization that asked the caller to take its account over. */
-export type OrganizationHandoverInvitation = { id: string; name: string; kind: string; avatar_url: string | null; invited_at: string };
+/**
+ * A hand-over the caller is one of the two people of: asked to take the account (`side` "incoming"), or its owner in
+ * place (`side` "current"). `accepted` and `released` say who agreed so far; `next_owner` is the person asked.
+ */
+export type OrganizationHandoverInvitation = {
+  id: string;
+  name: string;
+  kind: string;
+  avatar_url: string | null;
+  invited_at: string;
+  side: "incoming" | "current";
+  accepted: boolean;
+  released: boolean;
+  next_owner: EventPersonSummary | null;
+};
 
-/** The hand-overs waiting for the caller's answer (respondToOrganizationOwnership accepts or declines one). */
+/** Where a hand-over stands after an answer: it happened, it was declined, or one side is still awaited. */
+export type OrganizationHandoverStatus = "handed_over" | "declined" | "waiting_incoming" | "waiting_current";
+
+/** One of a hand-over's two people accepts or declines. It happens once both agreed; either declining ends it. */
+export async function respondToOrganizationHandover(supabase: Client, organizationId: string, accept: boolean): Promise<OrganizationHandoverStatus> {
+  const { data, error } = await supabase.rpc("organization_handover_respond", { p_org: organizationId, p_accept: accept });
+  if (error) throw error;
+  return (data as unknown as { status: OrganizationHandoverStatus }).status;
+}
+
+/** The hand-overs the caller has a say in (respondToOrganizationHandover accepts or declines one). */
 export async function listHandoverInvitations(supabase: Client): Promise<OrganizationHandoverInvitation[]> {
   const { data, error } = await supabase.rpc("organization_handovers_mine");
   if (error) {
@@ -495,8 +522,8 @@ export async function listHandoverInvitations(supabase: Client): Promise<Organiz
 }
 
 /**
- * The named owner accepts, declines, or later steps down (which unverifies the organization until another accepts).
- * The person asked to take a verified organization over answers here too: accepting makes them its owner at once.
+ * The named owner accepts, declines, or later steps down (which unverifies the organization until another accepts,
+ * and ends a hand-over that was waiting). A hand-over's two people answer with respondToOrganizationHandover.
  */
 export async function respondToOrganizationOwnership(supabase: Client, organizationId: string, accept: boolean): Promise<OrganizationOwnerStatus> {
   const { data, error } = await supabase.rpc("organization_owner_respond", { p_org: organizationId, p_accept: accept });

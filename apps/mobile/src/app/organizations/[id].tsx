@@ -1,7 +1,16 @@
 import { useCallback, useRef, useState } from "react";
 import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { getOrganizationWithOwner, listEvents, listHandoverInvitations, listOrganizationMembers, ORGANIZATION_KINDS, respondToOrganizationOwnership, type EventSummary } from "@apartment-book/shared";
+import {
+  getOrganizationWithOwner,
+  listEvents,
+  listHandoverInvitations,
+  listOrganizationMembers,
+  ORGANIZATION_KINDS,
+  respondToOrganizationHandover,
+  respondToOrganizationOwnership,
+  type EventSummary,
+} from "@apartment-book/shared";
 import { Avatar } from "@/components/avatar";
 import { EventCard, useToggleSavedEvent } from "@/components/events/event-card";
 import { RowGap } from "@/components/events/events-page";
@@ -24,7 +33,9 @@ import { makeStyles, useColors } from "@/lib/theme-provider";
  * also Edit and Members. Pending (unverified) and hidden organizations show to their members and staff alone: the
  * database decides, this only draws what it sent. An organization with its own account (migration 82) also shows who
  * runs it once they accepted, and a way to its profile; the person it named sees the invitation here (Accept or
- * Decline: their notification opens this page), and once they accepted, a quiet Step down.
+ * Decline: their notification opens this page), and once they accepted, a quiet Step down. A hand-over asks two
+ * people here, each on their own: the person named to take the account, and the owner in place, who hands it over or
+ * keeps it. It happens once both agreed.
  */
 export default function OrganizationScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -36,7 +47,7 @@ export default function OrganizationScreen() {
   const [answering, setAnswering] = useState(false);
   const members = useQuery(() => listOrganizationMembers(supabase, id), [id]);
   const events = useQuery(() => listEvents(supabase, { organizationId: id, from: new Date().toISOString(), limit: 50 }), [id]);
-  // The organizations that asked this person to take their account over (only they are told).
+  // The hand-overs waiting on this person: asked to take an account, or the owner of one that asks to be handed on.
   const handovers = useQuery(() => (user?.id ? listHandoverInvitations(supabase) : Promise.resolve([])), [user?.id]);
   const timeZone = useCampusTimeZone(org.data?.university_id);
   const saved = savedEvents.useIds(user?.id ?? null);
@@ -65,11 +76,12 @@ export default function OrganizationScreen() {
   const upcoming: EventSummary[] = events.data ?? [];
   // The person this organization's account named to answer for it: asked to accept, and able to step down afterwards.
   const namedOwner = Boolean(user && o.account_id && o.owner_id === user.id);
-  const askedToTakeOver = Boolean(handovers.data?.some((h) => h.id === o.id));
-  async function answer(accept: boolean) {
+  const handover = handovers.data?.find((h) => h.id === o.id) ?? null;
+  async function answer(accept: boolean, kind: "ownership" | "handover" = "ownership") {
     setAnswering(true);
     try {
-      await respondToOrganizationOwnership(supabase, id, accept);
+      if (kind === "handover") await respondToOrganizationHandover(supabase, id, accept);
+      else await respondToOrganizationOwnership(supabase, id, accept);
       if (accept) hapticSuccess();
       await Promise.all([refreshOrg(), refreshMembers(), refreshEvents(), handovers.refresh()]);
     } catch (e) {
@@ -120,13 +132,33 @@ export default function OrganizationScreen() {
             </View>
           </View>
         ) : null}
-        {askedToTakeOver ? (
+        {handover?.side === "incoming" ? (
           <View style={styles.invite}>
-            <Text style={styles.inviteTitle}>{o.name} asks you to take its account over</Text>
-            <Text style={styles.inviteBody}>Accept only if you now run this organization on UniBuzz: your name replaces its owner's on its profile and events, and you answer for its account.</Text>
+            <Text style={styles.inviteTitle}>{handover.accepted ? `You accepted ${o.name}'s account` : `${o.name} asks you to take its account over`}</Text>
+            <Text style={styles.inviteBody}>
+              {handover.accepted
+                ? "It becomes yours once its owner agrees too, or UniBuzz staff do for an owner who cannot be reached."
+                : "Accept only if you now run this organization on UniBuzz: once its owner agrees too, your name replaces theirs on its profile and events, and you answer for its account."}
+            </Text>
             <View style={styles.buttons}>
-              <Button title="Accept" icon="checkmark" loading={answering} onPress={() => void answer(true)} style={{ flex: 1 }} />
-              <Button title="Decline" variant="secondary" disabled={answering} onPress={() => void answer(false)} style={{ flex: 1 }} />
+              {handover.accepted ? null : <Button title="Accept" icon="checkmark" loading={answering} onPress={() => void answer(true, "handover")} style={{ flex: 1 }} />}
+              <Button title={handover.accepted ? "Decline after all" : "Decline"} variant="secondary" disabled={answering} onPress={() => void answer(false, "handover")} style={{ flex: 1 }} />
+            </View>
+          </View>
+        ) : null}
+        {handover?.side === "current" ? (
+          <View style={styles.invite}>
+            <Text style={styles.inviteTitle}>
+              {o.name} asks to hand its account to {handover.next_owner ? `@${handover.next_owner.username}` : "someone else"}
+            </Text>
+            <Text style={styles.inviteBody}>
+              {handover.released
+                ? "You agreed. It changes hands once they accept too; until then you are still its owner."
+                : "Nothing changes unless you agree. Hand it over only if they now run this organization: their name replaces yours on its profile and on every event it posts."}
+            </Text>
+            <View style={styles.buttons}>
+              {handover.released ? null : <Button title="Hand it over" icon="checkmark" loading={answering} onPress={() => void answer(true, "handover")} style={{ flex: 1 }} />}
+              <Button title={handover.released ? "Keep it after all" : "Keep the account"} variant="secondary" disabled={answering} onPress={() => void answer(false, "handover")} style={{ flex: 1 }} />
             </View>
           </View>
         ) : null}

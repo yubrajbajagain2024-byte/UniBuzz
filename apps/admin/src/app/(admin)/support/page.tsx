@@ -9,6 +9,7 @@ import { SetupNotice } from "@/components/ui/setup-notice";
 import { Time } from "@/components/common/time";
 import { EmptyBox, Pill } from "@/components/console/parts";
 import { StatCard } from "@/components/overview/stat-card";
+import { HandoverReview } from "@/components/support/handover-review";
 import { OrganizationReview } from "@/components/support/organization-review";
 import { PageHeader } from "@/components/shell/page-header";
 import { SectionTabs } from "@/components/shell/section-tabs";
@@ -17,14 +18,17 @@ export const metadata: Metadata = { title: "Support" };
 
 /**
  * What people are waiting on the team for: organizations asking to be verified (their events stay pending until
- * then), businesses asking to be reviewed (admins, under Business), and appeals (Moderation). There is no ticket
+ * then), organizations handing their account to someone else (staff agree in place of an owner who cannot be
+ * reached), businesses asking to be reviewed (admins, under Business), and appeals (Moderation). There is no ticket
  * system: a student reaches the team through reports and appeals, a business through its application and its ads.
  */
 export default async function SupportPage() {
   const access = await requireStaff("/support", { permission: "support.view" });
   const admin = hasRole(access, "admin");
-  const [organizations, counts, business] = await Promise.all([
+  const [organizations, handovers, counts, business] = await Promise.all([
     maybeDeployed(fetchConsoleOrganizations({ verified: false, status: "active" })),
+    // A database without migration 82 ignores the filter and lists every organization: only those naming someone count.
+    maybeDeployed(fetchConsoleOrganizations({ handover: true })).then((list) => (list ?? []).filter((o) => o.next_owner_username)),
     maybeDeployed(fetchQueueCounts()),
     admin && (await hasBusinessRole()) ? maybeDeployed(fetchBusinessOpsOverview()) : Promise.resolve(null),
   ]);
@@ -43,6 +47,32 @@ export default async function SupportPage() {
           <StatCard label="Businesses awaiting review" value="–" hint={admin ? "needs the UniBuzz admin role on your account" : "admins only"} icon={Building2} />
         )}
       </div>
+
+      {handovers.length > 0 ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Organizations handing their account over</CardTitle>
+          </CardHeader>
+          <ul className="divide-y divide-gray-100">
+            {handovers.map((o) => (
+              <li key={o.id} className="flex flex-col gap-2 px-5 py-4" data-testid="organization-handover-row">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-semibold text-gray-900">{o.name}</span>
+                  <Pill tone="gray">{o.kind}</Pill>
+                  <span className="text-xs text-gray-600">{o.university_name}</span>
+                </div>
+                <p className="text-xs text-gray-700">
+                  From {o.owner_username ? `${o.owner_name || "unnamed"} @${o.owner_username}` : "an owner whose account is gone"} to @{o.next_owner_username}. Two people must agree: @{o.next_owner_username}{" "}
+                  <Pill tone={o.handover_accepted ? "green" : "amber"}>{o.handover_accepted ? "accepted" : "has not answered"}</Pill> and the owner{" "}
+                  <Pill tone={o.handover_released ? "green" : "amber"}>{o.handover_released ? "agreed" : "has not agreed"}</Pill>
+                </p>
+                <p className="text-xs text-gray-500">Approve only when the owner cannot be reached (graduated, the account lost, gone) and the organization has shown who runs it now.</p>
+                <HandoverReview id={o.id} released={Boolean(o.handover_released)} />
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
 
       <Card>
         <CardHeader className="flex items-center justify-between gap-3">
@@ -92,7 +122,7 @@ export default async function SupportPage() {
                       {o.account_confirmed ? "" : " (not confirmed)"}{" "}
                       <Pill tone={o.account_orbit ? "green" : "amber"}>{o.account_orbit ? "university email: posts on Orbit" : "other email: reads Orbit"}</Pill>
                     </span>
-                    {o.next_owner_username ? <span>Asked @{o.next_owner_username} to take over</span> : null}
+                    {o.next_owner_username ? <span>Hand-over to @{o.next_owner_username} waiting</span> : null}
                     <span>
                       <span className="font-semibold">Owner</span> {o.owner_username ? `${o.owner_name || "unnamed"} @${o.owner_username}` : "none named"}{" "}
                       <Pill tone={o.owner_status === "accepted" ? "green" : o.owner_status === "declined" ? "red" : "amber"}>{o.owner_status ?? "none"}</Pill>

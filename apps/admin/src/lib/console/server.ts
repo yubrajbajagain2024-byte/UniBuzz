@@ -90,7 +90,8 @@ export const fetchEventFeeds = () => consoleFetch<ConsoleFeed[]>("events_console
 // Universities (migration 77): owners and admins with a second factor (ts_require_admin).
 export const fetchConsoleUniversities = (q?: string | null) => consoleFetch<ConsoleUniversity[]>("console_universities", { p_q: q ?? null });
 export const fetchConsoleUniversity = (id: string) => consoleFetch<ConsoleUniversity>("console_university", { p_id: id });
-export const fetchConsoleOrganizations = (filter: { verified?: boolean; status?: string; q?: string } = {}) =>
+// `handover: true` lists only the organizations with a hand-over waiting (migration 82).
+export const fetchConsoleOrganizations = (filter: { verified?: boolean; status?: string; q?: string; handover?: boolean } = {}) =>
   consoleFetch<ConsoleOrganization[]>("events_console_organizations", { p_filter: filter });
 export const fetchConsoleEvents = (filter: ConsoleEventsFilter = {}) => consoleFetch<{ items: ConsoleEvent[]; total: number }>("events_console_events", { p_filter: filter });
 

@@ -13,7 +13,13 @@
 //
 // The change of address is confirmed with the codes Supabase Auth itself makes (the admin API hands them over instead
 // of emailing them: staging's mailer sends two emails an hour, and these addresses have no mailbox), entered through
-// the apps' own confirmEmailChange, on whatever "secure email change" setting the project has.
+// the apps' own confirmEmailChange, on whatever "secure email change" setting the project has. Going back to an outside
+// address is then asked of Auth itself, as the account and as the admin API: the database refuses both, and what Auth
+// answers is printed (the apps never ask for it, so nobody has seen those words yet).
+//
+// Since 2026-12-16 a hand-over takes two people, and staff for an owner who cannot be reached. Those steps and the
+// address rule were written without access to staging: this script has not been run since (docs/branches/
+// organization-accounts.md).
 import fs from "node:fs";
 import { register } from "node:module";
 import { createClient } from "@supabase/supabase-js";
@@ -47,9 +53,9 @@ const read = (rel) => fs.readFileSync(new URL(rel, ROOT), "utf8");
 const MIGRATION = "20261216000000_organization_accounts.sql";
 const ROLLBACK = "supabase/rollbacks/20261216000000_organization_accounts.down.sql";
 const S = (rel) => import(new URL(`packages/shared/src/${rel}`, ROOT));
-const { createEvent, getEvent, getOrganizationAccount, getOrganizationWithOwner, listEvents, listOwnerInvitations, listHandoverInvitations, listSavedEvents, respondToOrganizationOwnership, saveOrganizationAccount, setOrganizationAccountOwner, toggleEventSave, withdrawOrganizationHandover } = await S("queries/events.ts");
+const { createEvent, getEvent, getOrganizationAccount, getOrganizationWithOwner, listEvents, listOwnerInvitations, listHandoverInvitations, listSavedEvents, respondToOrganizationHandover, respondToOrganizationOwnership, saveOrganizationAccount, setOrganizationAccountOwner, toggleEventSave, withdrawOrganizationHandover } = await S("queries/events.ts");
 const { getProfile } = await S("queries/profiles.ts");
-const { confirmEmailChange } = await S("queries/auth.ts");
+const { confirmEmailChange, requestEmailChange } = await S("queries/auth.ts");
 const { CODE_REFUSED } = await S("auth.ts");
 const { reportContent } = await S("queries/moderation.ts");
 const { eventHost } = await S("events.ts");
@@ -111,8 +117,14 @@ await check("the objects are there: the role, the organization's new columns, ev
     (select count(*)::int from pg_proc where pronamespace = 'public'::regnamespace and proname in ('organization_account_open', 'organization_account_save', 'organization_account_set_owner', 'organization_owner_respond') and has_function_privilege('authenticated', oid, 'execute') and not has_function_privilege('anon', oid, 'execute')) as functions,
     (select count(*)::int from pg_policies where policyname in ('profiles_organization_scope', 'organizations_account_scope')) as scopes,
     (select count(*)::int from pg_trigger where tgname like '%\_block\_organization\_orbit') as orbit_triggers,
-    (select has_function_privilege('authenticated', 'public.organization_handovers_mine()', 'execute') and not has_table_privilege('authenticated', 'public.organization_handovers', 'select')) as handovers`))[0];
+    (select has_function_privilege('authenticated', 'public.organization_handovers_mine()', 'execute') and not has_table_privilege('authenticated', 'public.organization_handovers', 'select')
+        and has_function_privilege('authenticated', 'public.organization_handover_respond(uuid, boolean)', 'execute')
+        and has_function_privilege('authenticated', 'public.events_console_handover(uuid, boolean, text)', 'execute')
+        and not has_function_privilege('authenticated', 'public.organization_handover_settle(uuid)', 'execute')) as handovers,
+    (select count(*)::int from pg_trigger where tgrelid = 'auth.users'::regclass and tgname in ('organization_email_guard', 'organization_email_change_guard')) as email_guards`))[0];
   expect(o.role && o.org_columns === 8 && o.author === 1 && o.functions === 4 && o.scopes === 2 && o.orbit_triggers === 6 && o.handovers === true, JSON.stringify(o));
+  // Supabase's auth.users has the pending address's column, so both guards are expected on a real project.
+  expect(o.email_guards === 2, `${o.email_guards} of the address rule's 2 triggers on auth.users`);
 });
 const baseline = await counts();
 
@@ -315,35 +327,68 @@ await check("its address changes to its campus's only once the codes are entered
   expect(!seen.error && seen.data.length === 1, "a student does not see its post");
 });
 
-// --- Handing the account over -----------------------------------------------------------------------------------------------------
+// --- A university address is kept ----------------------------------------------------------------------------------------------------
+await check("its university address does not go back to an outside one: Auth is refused as the account and as the admin API, and no change is left pending", async () => {
+  let said = "";
+  try { await requestEmailChange(org.c, ORG_EMAIL); } catch (e) { said = e.message; }
+  console.log(`    Auth's answer to the account: ${said || "(none: the change was taken)"}`);
+  expect(said !== "", "the account asked for an outside address and Auth took the request");
+  const byAdmin = await admin.auth.admin.updateUserById(org.id, { email: ORG_EMAIL, email_confirm: true });
+  console.log(`    Auth's answer to the admin API: ${byAdmin.error?.message ?? "(none: the change was taken)"}`);
+  expect(byAdmin.error, "the admin API moved it to an outside address");
+  const u = (await sql(`select email::text, coalesce(email_change, '') as pending from auth.users where id = ${lit(org.id)}`))[0];
+  expect(u.email === NEW_EMAIL && u.pending === "", JSON.stringify(u));
+  expect((await getOrganizationAccount(org.c)).orbit === true, "it stopped posting");
+});
+
+// --- Handing the account over: two people agree --------------------------------------------------------------------------------------
 const hourPassed = () => sql(`update public.organizations set owner_invited_at = now() - interval '2 hours' where id = ${lit(orgId)}`);
-await check("it asks another student to take the account over: the owner stays, only the person asked reads it, and it can be taken back", async () => {
+const ownerSeen = async () => (await getOrganizationWithOwner(cara.c, { id: orgId })).owner?.id;
+await check("it asks another student to take the account over: the owner stays, its two people read it, one answer changes nothing, and it can be taken back", async () => {
   const bobName = await val(`select username from public.profiles where id = ${lit(bob.id)}`);
   await hourPassed();
   const asked = await setOrganizationAccountOwner(org.c, bobName);
   expect(asked.owner_id === ann.id && asked.owner_status === "accepted" && asked.next_owner_id === bob.id, JSON.stringify(asked));
-  expect((await getOrganizationAccount(org.c)).next_owner?.id === bob.id, "the account does not read who it asked");
-  expect((await listHandoverInvitations(bob.c)).some((h) => h.id === orgId) && (await listHandoverInvitations(cara.c)).length === 0, "who reads the request");
+  const next = (await getOrganizationAccount(org.c)).next_owner;
+  expect(next?.id === bob.id && next.accepted === false && next.released === false, `the account reads ${JSON.stringify(next)}`);
+  const forBob = (await listHandoverInvitations(bob.c)).find((h) => h.id === orgId);
+  const forAnn = (await listHandoverInvitations(ann.c)).find((h) => h.id === orgId);
+  expect(forBob?.side === "incoming" && forAnn?.side === "current" && forAnn.next_owner?.id === bob.id && (await listHandoverInvitations(cara.c)).length === 0, "who reads the request");
   const table = await bob.c.from("organization_handovers").select("organization_id");
   expect(table.error, "the table answers the API");
-  expect((await getOrganizationWithOwner(cara.c, { id: orgId })).owner?.id === ann.id, "the owner changed before anyone accepted");
-  await withdrawOrganizationHandover(org.c);
-  expect((await listHandoverInvitations(bob.c)).length === 0, "still asked after it was taken back");
+  expect((await respondToOrganizationHandover(bob.c, orgId, true)) === "waiting_current", "the person asked could not accept");
+  expect((await ownerSeen()) === ann.id, "the owner changed on one answer");
+  // Whoever holds the organization's login agrees for neither side, and the owner's invitation is no way around it.
+  await rejects(respondToOrganizationHandover(org.c, orgId, true), "not available");
+  await rejects(respondToOrganizationHandover(cara.c, orgId, true), "not available");
   await rejects(respondToOrganizationOwnership(bob.c, orgId, true), "not available");
+  await rejects(rpc(bob.c, "events_console_handover", { p_org: orgId, p_approve: true }), ".");
+  expect((await ownerSeen()) === ann.id, "someone other than the owner or staff handed it over");
+  await withdrawOrganizationHandover(org.c);
+  expect((await listHandoverInvitations(bob.c)).length === 0 && (await listHandoverInvitations(ann.c)).length === 0, "still asked after it was taken back");
+  await rejects(respondToOrganizationHandover(bob.c, orgId, true), "not available");
 });
-await check("the person asked accepts: they are the owner on its page and its event at once, it stays verified; then it is handed back", async () => {
+await check("the owner in place and the person asked both agree: the new owner is on its page and its event at once, and it stays verified", async () => {
   const bobName = await val(`select username from public.profiles where id = ${lit(bob.id)}`);
   await hourPassed();
   await setOrganizationAccountOwner(org.c, bobName);
-  expect((await respondToOrganizationOwnership(bob.c, orgId, true)) === "accepted", "not accepted");
+  expect((await respondToOrganizationHandover(ann.c, orgId, true)) === "waiting_incoming", "the owner could not agree");
+  expect((await ownerSeen()) === ann.id, "the owner changed on the owner's answer alone");
+  expect((await respondToOrganizationHandover(bob.c, orgId, true)) === "handed_over", "not handed over once both agreed");
   const o = await getOrganizationWithOwner(cara.c, { id: orgId });
   expect(o.owner?.id === bob.id && o.verified === true && o.owner_status === "accepted", JSON.stringify({ owner: o.owner?.id, verified: o.verified }));
   expect(eventHost(await getEvent(cara.c, ev.org)).runBy?.id === bob.id, "its event still names the owner before");
   expect((await getOrganizationAccount(org.c)).open === true, "the account closed");
+});
+await check("staff agree in place of an owner who cannot be reached: the account goes back once the person asked accepts", async () => {
   await hourPassed();
   await setOrganizationAccountOwner(org.c, annName);
-  expect((await respondToOrganizationOwnership(ann.c, orgId, true)) === "accepted", "not handed back");
-  expect((await getOrganizationWithOwner(cara.c, { id: orgId })).owner?.id === ann.id, "Ann is not the owner again");
+  const listed = await rpc(staff.c, "events_console_organizations", { p_filter: { handover: true } });
+  expect(listed.some((x) => x.id === orgId && x.handover_accepted === false && x.handover_released === false), "staff do not see the hand-over waiting");
+  const first = await rpc(staff.c, "events_console_handover", { p_org: orgId, p_approve: true, p_note: `Rehearsal ${run}` });
+  expect(first.status === "waiting_incoming" && (await ownerSeen()) === bob.id, JSON.stringify(first));
+  expect((await respondToOrganizationHandover(ann.c, orgId, true)) === "handed_over", "not handed over once the person asked accepted");
+  expect((await ownerSeen()) === ann.id, "Ann is not the owner again");
 });
 
 // --- The owner steps down ------------------------------------------------------------------------------------------------------------

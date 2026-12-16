@@ -51,8 +51,8 @@ export default async function OrganizationPage({ params }: Props) {
   // An organization with an account: the person it named answers here, and its profile is the account's.
   const namedOwner = Boolean(user && org.account_id && org.owner_id === user.id);
   const open = Boolean(org.account_id && org.verified && org.owner_status === "accepted");
-  // The organization asked this person to take its account over (only they are told).
-  const askedToTakeOver = handovers.some((h) => h.id === org.id);
+  // A hand-over this person has a say in: asked to take the account over, or its owner asked to hand it on.
+  const handover = handovers.find((h) => h.id === org.id) ?? null;
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
@@ -80,7 +80,10 @@ export default async function OrganizationPage({ params }: Props) {
           <OrganizationFollowButton organizationId={org.id} following={followedIds.has(org.id)} signedIn={signedIn} size="md" />
         </div>
         {namedOwner && org.owner_status === "invited" ? <OwnerResponse organizationId={org.id} name={org.name} status="invited" /> : null}
-        {askedToTakeOver ? <OwnerResponse organizationId={org.id} name={org.name} status="handover" /> : null}
+        {handover?.side === "incoming" ? <OwnerResponse organizationId={org.id} name={org.name} status="handover" answered={handover.accepted} /> : null}
+        {handover?.side === "current" ? (
+          <OwnerResponse organizationId={org.id} name={org.name} status="release" answered={handover.released} other={handover.next_owner?.username ?? null} />
+        ) : null}
         {!org.verified ? <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800">Awaiting verification by UniBuzz staff: its events show to its members only until then.</p> : null}
         {org.description ? <p className="whitespace-pre-line break-words text-[15px] leading-relaxed text-gray-800">{org.description}</p> : null}
         <OrganizationInfo organization={org} nowMs={nowMs} />

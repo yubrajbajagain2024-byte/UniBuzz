@@ -16,8 +16,8 @@
 | May an organization start a private conversation | No: it replies to students who wrote first, and joins no group |
 | Buzz (revised brief) | None for an organization account, whatever address it is registered with (restated 2026-12-16). The database refuses it since migration 83 |
 | Orbit (revised brief) | By the address the account is registered with: a university address posts and interacts like a student; any other reads Orbit and posts events only |
-| Changing the address (revised brief) | To a university one, confirmed by a code before it takes effect; Orbit opens once confirmed |
-| Another handler (revised brief) | The organization can hand its account to another verified UniBuzz account, shown in place of the one before |
+| Changing the address (revised brief) | To a university one, confirmed by a code before it takes effect; Orbit opens once confirmed. Never back: the database refuses to move a university address to another kind (2026-12-16) |
+| Another handler (revised brief) | The organization can hand its account to another verified UniBuzz account, shown in place of the one before, once that person **and the current handler** both accepted; a campus admin or the platform's staff accept in place of a handler who cannot be reached (2026-12-16) |
 
 **The rules as the owner restated them on 2026-12-16** (the screens and the database follow them):
 
@@ -32,32 +32,36 @@
   address must be confirmed by a code before it takes effect; once confirmed, the account gains Orbit posting and
   interaction.
 - Order of release (the owner, 2026-12-16): migration 83 has its own branch and pull request, merged first; this
-  branch then goes on top of it. Migration 82 is applied on its own and must be live on production before this branch
-  merges or any app build ships from it. No merge into `main` and no deploy until the owner says so.
+  branch then takes `main` by a merge (no rebase and no force-push: the branch is pushed). Migration 82 is applied on
+  its own and must be live on production before this branch merges or any app build ships from it. No merge into
+  `main` and no deploy until the owner says so.
 
-**Asked by the owner on 2026-12-16, not decided yet. How it works as written:**
+**The owner's answers of 2026-12-16** to what the brief left open:
 
-- *The reverse change, a university address back to a non-university one.* Not offered and not refused. Both apps accept only
-  an address at the organization's own campus's domain as the new one, so no screen makes the reverse change. The
-  database has no rule about it: Supabase Auth changes any signed-in account's address when called directly (the
-  sign-up rule, `enforce_university_email()`, runs on sign-up only), and an organization that did so would read Orbit
-  again from its next write, its earlier posts staying. Refusing it would be a trigger on `auth.users` in migration 82
-  (applied nowhere yet).
-- *A verified organization registered with a non-university address, in the Official tab.* Yes. An event is official
-  by its source: a calendar feed's, or an organization's, which shows once staff (a campus admin for their campus, or
-  the platform's staff) verified the organization and its owner accepted. The address decides Orbit only; no rule
-  about events reads it.
+- *The reverse change, a university address back to a non-university one:* **refused, and by the database**, not the
+  apps alone. Once the account is registered with an address at its own campus's domain it changes only to another
+  address there (`organization_email_guard()` on `auth.users`, in migration 82).
+- *A verified organization registered with a non-university address, in the Official tab:* yes, as written (described
+  to the owner, who left it). An event is official by its source: a calendar feed's, or an organization's, which shows
+  once staff (a campus admin for their campus, or the platform's staff) verified the organization and its owner
+  accepted. The address decides Orbit only; no rule about events reads it.
+- *"A recognized university email" is an address at the organization's own campus's domain*, confirmed: the rule that
+  proves a student's campus. An address of another university's domain reads only. **Confirmed as written.**
+- *A reading organization may still* follow people, save posts, answer messages, and like or comment on events
+  (events are its own ground). It may not post, share a Reel or a Story, like or comment on Orbit. **Confirmed as
+  written.**
+- *A hand-over* was written as needing the new person's acceptance only. **Changed:** the current handler must accept
+  as well. Where they cannot be reached (graduated, the account lost, gone), a campus admin or the platform's staff
+  approve in their place. One request an hour and taking it back before it happens both stay. The owner's reason: as
+  first written, anyone with the organization's login could move the account to a person of their choosing who then
+  accepted it, a notification the only thing in the way.
+- *The apps offer only a university address* in "Registration email". **Confirmed as written**, with the refusal above
+  added in the database.
 
-Choices the brief left open, made by the AI session and easy to change (say so):
-
-- **"A recognized university email" is an address at the organization's own campus's domain**, confirmed: the rule that
-  proves a student's campus. An address of another university's domain reads only.
-- **A reading organization may still** follow people, save posts, answer messages, and like or comment on events
-  (events are its own ground). It may not post, share a Reel or a Story, like or comment on Orbit.
-- **A hand-over needs the new person's acceptance only**, not the current owner's (who is told at once and when it
-  happens) and not a second staff approval: the organization stays verified. One request an hour.
-- **The apps offer only a university address** in "Registration email"; the database itself does not refuse another
-  one (the account would simply read Orbit again).
+One narrower choice is still the AI session's, easy to change (say so): the database does not stop an account on an
+*outside* address from moving to another outside address when Auth is called directly. The apps do not offer it and
+nothing is gained by it (the account reads Orbit before and after); the rule as asked is about a university address
+going back.
 
 ## Design
 
@@ -80,9 +84,20 @@ Choices the brief left open, made by the AI session and easy to change (say so):
   `post_likes`, `post_comment_votes`, `stories`, `story_likes`): the account's confirmed address at its campus's
   domain, or it only reads. Likes and comments on events pass. Supabase Auth writes a new address to
   `auth.users.email` only once it is confirmed, so nothing has to be switched afterwards.
-- **Handing over.** On a verified organization `organization_account_set_owner()` asks the person named instead of
-  replacing the owner; the request lives in `organization_handovers` (closed to the API; the person asked reads theirs
-  through `organization_handovers_mine()`), and `organization_owner_respond()` puts them in the owner's place.
+- **A university address is kept.** `organization_email_guard()`, a trigger on `auth.users`, refuses a change from an
+  address at the organization's own campus's domain to any other kind, whoever asks (the account through Auth, the
+  admin API, SQL), and already on the address Auth holds until its codes are entered (`email_change`, where the
+  project has that column), so no code goes out. The database's owner lifts it for one transaction
+  (`app.organization_email`).
+- **Handing over, two people agreeing.** On a verified organization `organization_account_set_owner()` asks instead
+  of replacing the owner; the request lives in `organization_handovers` (closed to the API) with who agreed so far.
+  The person named and the owner in place each answer with `organization_handover_respond()` (they read the request
+  through `organization_handovers_mine()`, nobody else does), in either order; the organization's own login can answer
+  for neither. Staff agree for an owner who cannot be reached, or end it, with `events_console_handover()` (whoever may
+  verify that organization; never one the hand-over names; audited). `organization_handover_settle()` (internal) makes
+  the change once both sides agreed. An agreement is for the person named: naming someone else starts over.
+- **An owner whose account is deleted** leaves the organization open with no owner shown (`owner_id` empty). Its
+  hand-over then takes the person asked and staff.
 - **An account's organization shows with its account:** until it is open, the `organizations` row is read by the
   account, the owner it named and staff only, so nobody's name sits beside an organization they did not agree to.
 - **Events.** `events.source` gains `'student'` and events gain `author_id`. Official: a calendar feed's event, or a
@@ -93,16 +108,17 @@ Choices the brief left open, made by the AI session and easy to change (say so):
 
 ## State (as of 2026-12-16)
 
-Committed and pushed: the first brief (`452a22d`) and the revised brief (the commit after it), in draft PR #150.
+Committed and pushed, in draft PR #150: the first brief (`452a22d`), the revised brief (`e68cd2f`), the brief as
+restated, and the owner's two rules of 2026-12-16 (the commit this note is in).
 
 | Part | State |
 | --- | --- |
-| Migration 82, `20261216000000_organization_accounts.sql`, with its rollback | Written. Rehearsed on staging three times and rolled back each time: **applied nowhere** |
+| Migration 82, `20261216000000_organization_accounts.sql`, with its rollback | Written. Rehearsed on staging three times and rolled back each time: **applied nowhere**. The kept university address and the two-person hand-over (2026-12-16) came after those rehearsals: offline only |
 | `supabase/tests/organization-accounts.test.mjs` (in `db:test`) | See "Checks" |
 | `packages/shared` (types, schemas, queries, `eventHost`, the email change, `usesBuzz`) | Written; unit tests in `packages/shared/tests/organization-accounts.test.mjs` |
 | Website | Written; typechecks and lints. Not opened in a browser |
 | App | Written; typechecks, the route and image guards pass. Not run on a simulator or a device |
-| Staff: the website's console and the Master Admin Portal | Show the account's address and whether it posts on Orbit, contact details, owner, a pending hand-over; Verify waits for the owner. Typechecks |
+| Staff: the website's console and the Master Admin Portal | Show the account's address and whether it posts on Orbit, contact details, owner, a pending hand-over with who agreed and "Approve for the owner" / "Refuse" (the console's Organizations list; the portal's Support page, in a card of its own); Verify waits for the owner. Typechecks |
 
 ### What the website has
 
@@ -115,12 +131,14 @@ Committed and pushed: the first brief (`452a22d`) and the revised brief (the com
   "verified student"), the organization panel, no Classes or Listings tab.
 - Events: For you | Official | Unofficial (an old `view=all` link opens Official), "Post" and `/events/new` (times read
   on the campus's clock), who posted each event on cards and pages, Report, and Delete for whoever posted it.
-- `/organizations/<id>`: the owner's Accept / Decline, "Run by", Step down; Accept / Decline for a hand-over.
+- `/organizations/<id>`: the owner's Accept / Decline, "Run by", Step down; for a hand-over, Accept / Decline for the
+  person asked and "Hand it over" / "Keep the account" for the owner in place, each told when the other has agreed.
 - No Buzz for an organization account: no Home tab, no "Buzz" in Create, `/buzz/…` sends it home.
 - A reading organization: Create offers Event alone, `/posts/new` and `/reels/new` send it to `/organization#email`,
   and Home says why with a link there.
 - `/organization`: "Registration email" (the address, what it allows, a new address, the code or codes) and, once
-  verified, "Account owner" with the hand-over (ask, pending, take it back).
+  verified, "Account owner" with the hand-over (ask, who has agreed so far, take it back, and where to write when the
+  owner cannot be reached).
 
 ### What the app has
 
@@ -130,7 +148,8 @@ listing entry points, the organization panel on profiles, three Events pages, th
 ("Posted by: Myself" by default), the owner's Accept / Decline / Step down, Report on an event. And for the revised
 brief: Home has Orbit alone for an organization account (the pager does not reach Buzz, the camera has no BUZZ mode);
 a reading organization's create buttons offer the event form or the address change; the organization screen has
-"Registration email" and the hand-over; the organization's page asks the person a hand-over names.
+"Registration email" and the hand-over with who has agreed; the organization's page asks the two people of a
+hand-over, each on their side.
 
 ## Known gaps and decisions still open
 
@@ -138,6 +157,23 @@ a reading organization's create buttons offer the event form or the address chan
   refuses business and organization accounts at every Buzz function and server write. It is on its own branch,
   `buzz-students`, with its own pull request; this branch takes it from `main` once that merges. 82 on top of 83 is
   rehearsed offline in that work (the schema is the one the file order gives).
+- **The two rules of 2026-12-16 have not met a real project.** The address rule is a trigger on `auth.users`, which
+  Supabase Auth itself writes: offline it is tested against the harness's imitation of that table (with and without
+  the `email_change` column). What Auth answers the account when the database refuses is not known (the apps never ask
+  for the refused change; `authErrorMessage` maps the database's own sentence). The staging script is extended for
+  both rules and has not been run since (no token on 2026-12-16).
+- **Nobody is told when an owner's account is deleted**: the organization stays open with no owner shown until its
+  account asks for a hand-over. Staff are not notified of a waiting hand-over either: they see it in the console's
+  list and the portal's Support card, or hear of it through support.
+- **An organization can point at a maker who is gone, on `main` today** (found 2026-12-16 while testing the deleted
+  owner; seen offline on production's migration order through 81). Migration 61's `organizations_before_write()` puts
+  `created_by` back when a client's update changes it, and that also undoes the foreign key's own "set null" when the
+  maker deletes their account from their own session: the row keeps the id of an account that no longer exists
+  (Postgres does not check a referential action's result again). Nothing reads `created_by` for access, so it is a
+  wrong value and not a way in; a row-by-row restore into an empty project would refuse such a row. Migration 82
+  replaces that trigger and keeps the cleared value, for `created_by` and for the new `owner_id` (tested). Whether
+  production has such a row was not looked at (a read-only count, with the owner's approval); rows already wrong would
+  need one `update` there.
 - **The "Change email address" email must print a code.** Staging's template prints a link only (read 2026-12-16), so
   a real person changing the address there gets no code to type; production's template was not read. Changing a
   project's template is a change to that project's Auth settings: production's needs the owner's approval. The
@@ -166,32 +202,47 @@ a reading organization's create buttons offer the event form or the address chan
 
 ## Checks
 
-All on 2026-12-16, on the tree this note is committed with:
+All on 2026-12-16, on the tree this note is committed with (before `main`, with migration 83, is merged in):
 
-- `npm run db:test`'s 77 suites, each run on its own, one after another: ✅ 77 passed, 3015 checks, 0 failures.
+- `npm run db:test`'s 77 suites, each run on its own, one after another: ✅ 77 passed, 3061 checks, 0 failures.
   Earlier failures were this branch's doing and are fixed here: `business-hours.test.mjs` rolled 57 back with 82 in
   place (see Known gaps), and the five rollout rehearsals (`stories-`, `events-`, `story-actions-`, `discover-buzz-`
   and `production-rollout`) needed 82 in their lists of migrations that came later.
-- `node supabase/tests/organization-accounts.test.mjs`: ✅ 154/154, in this repo's order and production's, the
-  rollback's exactness included.
+- `node supabase/tests/organization-accounts.test.mjs`: ✅ 200/200, in this repo's order and production's (production's
+  with Supabase Auth's pending-address column on `auth.users`, the repo's without it), the rollback's exactness
+  included. The 46 checks added on 2026-12-16:
+  - *the kept university address*: refused back to an outside address and to another university's, a change within the
+    campus allowed, the pending address refused as early, the database owner's setting lasting one transaction, an
+    outside address not held, students' and businesses' addresses untouched, both triggers gone with the rollback;
+  - *the two-person hand-over*: each answer alone changing nothing, either person declining, the organization's own
+    login and the owner's invitation refused, taking it back after one agreed, an agreement not carried to another
+    person, staff agreeing for the owner and ending one (audited), a campus admin in and out of scope, staff never for
+    a hand-over naming themselves, non-staff and staff without their second factor refused;
+  - *an owner or a maker who deletes their own account*: no organization left pointing at nobody, and that
+    organization's hand-over taking the person asked and staff.
 - `npm run check -- --concurrency=1 --cache=local:r`: ✅ 9/9 tasks, none cached (typecheck of shared, moderation,
   web, admin and mobile; lint and build of web and admin; the app's route and image guards).
-- `npm run test:shared`: ✅ 346/346 (13 of them `packages/shared/tests/organization-accounts.test.mjs`).
-- Staging, `node supabase/tests/staging/organization-accounts.mjs --restore`, three runs: the first brief ✅ 22/22;
-  the revised brief 25 of 26 (the one failure was the script's own row-count comparison catching
+- `npm run test:shared`: ✅ 348/348 (15 of them `packages/shared/tests/organization-accounts.test.mjs`).
+- Staging, `node supabase/tests/staging/organization-accounts.mjs --restore`: **not run since the two rules of
+  2026-12-16** (the script is extended for them and parses, nothing more). Before them, three runs: the first brief
+  ✅ 22/22; the revised brief 25 of 26 (the one failure was the script's own row-count comparison catching
   `platform_activity_daily`, which pg_cron grows; now left out), then ✅ 26/26: sign-up through Auth, the closed
   account, staff verifying, the owner accepting, Orbit refused for an outside address and allowed after a real address
-  change with both of Auth's codes, the hand-over, events from both kinds of account, the rollback. 82 is rolled back
-  there; each run leaves three rows in staging's append-only audit log and nothing else.
+  change with both of Auth's codes, the hand-over as it then was, events from both kinds of account, the rollback. 82
+  is rolled back there; each run left three rows in staging's append-only audit log and nothing else.
 - Not run: any browser, simulator or device; anything on production.
 
 ## Next steps
 
-1. The owner's answers: the open choices and the two questions above, the email template.
-2. `buzz-students`' pull request merges (the owner's word). Then this branch goes on top of `main`: the owner asked
-   for a rebase; the branch is pushed, so that rewrites pushed commits (root CLAUDE.md says not to), unless `main` is
-   merged into it instead. To settle with the owner then.
-3. Each with the owner's approval, one at a time: a backup and 82 on production, applied alone (83 is recorded after
-   it, so `db:setup` would refuse it without `ALLOW_OUT_OF_ORDER=1`), the "Change email address" email, the merge
-   (which deploys both sites), the app's update (after PR #142's packages).
-4. A look at the screens in a browser and on a simulator against staging.
+1. Run the staging rehearsal with the two rules of 2026-12-16 (needs a token and the staging ref from the owner): the
+   address rule's first meeting with Supabase Auth itself.
+2. The owner's read of production's Auth settings (their token, read-only): whether the "Change email address" email
+   prints the code, whether both addresses confirm, which sender. Changing the template and a test with a real mailbox
+   wait on what that shows.
+3. `buzz-students`' pull request (#151) merges, on the owner's word. Then `main` is merged into this branch (the
+   owner, 2026-12-16: no rebase and no force-push on a pushed branch), bringing 83 and the organization accounts'
+   additions to its suite (local branch `buzz-students-on-82`).
+4. Each with the owner's approval, one at a time: a backup and 82 on production, applied alone (83 is recorded after
+   it, so `db:setup` would refuse it without `ALLOW_OUT_OF_ORDER=1`), the merge (which deploys both sites), the app's
+   update (after PR #142's packages, which the owner is holding as of 2026-12-16).
+5. A look at the screens in a browser and on a simulator against staging.

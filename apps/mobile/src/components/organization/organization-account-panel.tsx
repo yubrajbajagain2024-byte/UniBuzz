@@ -189,7 +189,7 @@ export function OrganizationAccountPanel({ closed }: { closed: boolean }) {
         {closed ? <Button title="Check again" variant="secondary" size="compact" icon="refresh-outline" loading={checking} onPress={() => void check()} style={{ alignSelf: "flex-start" }} /> : null}
       </FormSection>
 
-      {verified && state.owner ? (
+      {verified && o?.owner_status === "accepted" ? (
         <OrganizationHandoverSection state={state} refresh={refresh} />
       ) : (
       <FormSection title="Account owner">

@@ -164,14 +164,27 @@ emails a code to the new address and, where the project has "Secure email change
 another to the current one; `auth.users.email` changes only once every code asked for was entered, and the next write
 on Orbit is then allowed with nothing to switch. **The project's "Change email address" template must print the code**
 (`{{ .Token }}`): Supabase's default prints a link only (staging's did, 2026-12-16; production's was not read). The
-code's length is the project's own setting (eight digits on staging).
+code's length is the project's own setting (eight digits on staging). **A university address is kept**
+(`organization_email_guard()`, a trigger on `auth.users`): once the account is registered with an address at its own
+campus's domain, the database refuses a change to any other kind, whoever asks, the admin API included, and refuses it
+already on the address Auth holds until its codes are entered (`auth.users.email_change`), so no code is sent. It may
+still change to another address at the same campus. An account on an outside address is not held by the database (the
+apps offer it a university address only). The database's owner lifts the rule for one transaction by setting
+`app.organization_email` to `on`.
 
 **Handing the account over** (`organization_account_set_owner()` on a verified organization). The account names
-another verified student or staff member, who is asked (`organization_handovers_mine()` lists it for them alone; the
-request lives in `organization_handovers`, closed to the API). Until they accept, the owner people see and the
-account's standing stay as they are; on acceptance the new owner replaces the old one on the profile and every event
-at once, the organization stays verified, and the owner before is told and is no longer among its people. One request
-an hour; the account can take one back.
+another verified student or staff member, and **two people must agree**: the person named, and the owner in place
+(`organization_handover_respond()`, each from the organization's page; `organization_handovers_mine()` lists the
+request for those two alone, with the side each is on and who has agreed; it lives in `organization_handovers`, closed
+to the API). The organization's own login can agree for neither, so holding that login is not enough to move the
+account. Where the owner cannot be reached (graduated, the account lost or deleted), a member of staff who may verify
+that organization agrees in their place (`events_console_handover()`, audited: the platform's staff, or a campus admin
+for their campus; never for a hand-over that names themselves), from the website's console (Events, Organizations) or
+the Master Admin Portal (Support). Either person declining, or staff refusing, ends it. Until both have agreed, the
+owner people see and the account's standing stay as they are; then the new owner replaces the old one on the profile
+and every event at once, the organization stays verified, and the owner before is told and is no longer among its
+people. An agreement is for the person named: naming someone else starts over. One request an hour; the account can
+take one back until it has happened.
 
 **Events.** Three tabs: **For you** (ranked, official events only), **Official** (the campus calendars and verified
 organizations) and **Unofficial** (students' own). Any verified student may post an event of their own

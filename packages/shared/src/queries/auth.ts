@@ -45,7 +45,12 @@ async function emailChangeState(supabase: Client): Promise<EmailChangeState> {
   return { email: data.user?.email ?? null, pending: data.user?.new_email ?? null };
 }
 
-/** Asks for the change: Supabase sends the code(s). Nothing changes until confirmEmailChange. */
+/**
+ * Asks for the change: Supabase sends the code(s). Nothing changes until confirmEmailChange. The apps offer an
+ * organization an address at its own campus's domain only, and check first; the database itself refuses one change,
+ * a university address back to another kind (organization_email_guard(), migration 82). How Supabase Auth words
+ * that refusal has not been seen on a real project: the apps never ask for it.
+ */
 export async function requestEmailChange(supabase: Client, email: string): Promise<EmailChangeState> {
   const { error } = await supabase.auth.updateUser({ email: email.trim().toLowerCase() });
   if (error) throw new Error(authErrorMessage(error.message));

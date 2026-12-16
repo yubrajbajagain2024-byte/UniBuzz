@@ -7,6 +7,7 @@ import {
   getOrganizationAccount,
   organizationDetailsSchema,
   requestEmailChange,
+  respondToOrganizationHandover,
   respondToOrganizationOwnership,
   saveOrganizationAccount,
   setOrganizationAccountOwner,
@@ -84,8 +85,8 @@ export async function setOrganizationOwnerAction(_prev: OrganizationFormState, f
 }
 
 /**
- * A verified organization hands its account to someone else: the person named is asked, and the owner stays who it
- * was until they accept.
+ * A verified organization hands its account to someone else: the person named and the owner in place are both asked,
+ * and the owner stays who it was until both agreed (UniBuzz staff agree for an owner who cannot be reached).
  */
 export async function handOverOrganizationAction(_prev: OrganizationFormState, formData: FormData): Promise<OrganizationFormState> {
   const username = String(formData.get("owner") ?? "").trim().replace(/^@+/, "");
@@ -98,10 +99,10 @@ export async function handOverOrganizationAction(_prev: OrganizationFormState, f
     return { error: errorMessage(error), values };
   }
   revalidatePath("/organization");
-  return { success: `We asked @${username}. Your owner stays the same until they accept.` };
+  return { success: `We asked @${username} and your owner. Nothing changes until both have agreed.` };
 }
 
-/** The account takes back a hand-over nobody answered yet. */
+/** The account takes back a hand-over that has not happened yet. */
 export async function withdrawOrganizationHandoverAction(): Promise<{ error?: string }> {
   if (!(await getCurrentUser())) return { error: "Log in again." };
   try {
@@ -164,7 +165,21 @@ export async function confirmOrganizationEmailAction(_prev: OrganizationEmailSta
   }
 }
 
-/** The person an organization named (or asked to take it over) accepts, declines, or later steps down. */
+/** One of a hand-over's two people (the person asked, or the owner in place) accepts or declines. */
+export async function respondOrganizationHandoverAction(organizationId: string, accept: boolean): Promise<{ status?: string; error?: string }> {
+  if (!(await getCurrentUser())) return { error: "Log in to answer." };
+  if (!UUID.test(organizationId)) return { error: "That organization is not available." };
+  try {
+    const status = await respondToOrganizationHandover(await createClient(), organizationId, accept);
+    revalidatePath(`/organizations/${organizationId}`);
+    revalidatePath("/events");
+    return { status };
+  } catch (error) {
+    return { error: errorMessage(error) };
+  }
+}
+
+/** The person an organization named as its owner accepts, declines, or later steps down. */
 export async function respondOrganizationOwnershipAction(organizationId: string, accept: boolean): Promise<{ status?: string; error?: string }> {
   if (!(await getCurrentUser())) return { error: "Log in to answer." };
   if (!UUID.test(organizationId)) return { error: "That organization is not available." };

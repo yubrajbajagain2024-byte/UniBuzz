@@ -4,6 +4,7 @@ import {
   APP_NAME,
   confirmEmailChange,
   getAllowedEmailDomains,
+  handoverWaitsFor,
   ORGANIZATION_ORBIT_READ_ONLY,
   requestEmailChange,
   setOrganizationAccountOwner,
@@ -22,14 +23,16 @@ import { makeStyles } from "@/lib/theme-provider";
 import { RunByRow } from "./organization-panel";
 
 /**
- * A verified organization hands its account to someone else: the person named is asked, and the owner stays who it
- * was (on the profile, on every event) until they accept. One request at a time; it can be taken back.
+ * A verified organization hands its account to someone else. Two people must agree: the person named, and the owner in
+ * place (UniBuzz staff, for an owner who cannot be reached). The owner stays who it was, on the profile and on every
+ * event, until both have. One request at a time; it can be taken back.
  */
 export function OrganizationHandoverSection({ state, refresh }: { state: OrganizationAccountState; refresh: () => Promise<void> }) {
   const styles = useStyles();
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const next = state.next_owner;
+  const owner = state.owner;
 
   async function ask() {
     if (name.trim().length < 2) return Alert.alert("Almost there", "Enter their UniBuzz username.");
@@ -59,12 +62,18 @@ export function OrganizationHandoverSection({ state, refresh }: { state: Organiz
 
   return (
     <FormSection title="Account owner">
-      {state.owner ? <RunByRow owner={state.owner} /> : null}
+      {owner ? <RunByRow owner={owner} /> : <Text style={styles.note}>Your owner's {APP_NAME} account is gone. Name the person who runs this account now; {APP_NAME} staff agree in the old owner's place.</Text>}
       {next ? (
         <>
+          <Text style={styles.body}>You asked @{next.username} to take the account over. Two people must agree, and nothing changes until both have.</Text>
           <Text style={styles.note}>
-            You asked @{next.username} to take the account over. They accept from their {APP_NAME} notifications; until then nothing changes.
+            @{next.username}: {next.accepted ? "accepted" : "has not answered yet"}
+            {"\n"}
+            {owner ? `@${owner.username}, your owner` : "Your owner"}: {next.released ? "agreed" : "has not agreed yet"}
           </Text>
+          {handoverWaitsFor(next) === "current" || !owner ? (
+            <Text style={styles.note}>If your owner cannot be reached, write to {APP_NAME} support (Settings, About & Support): staff can agree in their place.</Text>
+          ) : null}
           <Button title="Take it back" variant="secondary" size="compact" loading={busy} onPress={() => void takeBack()} style={{ alignSelf: "flex-start" }} />
         </>
       ) : (
@@ -76,7 +85,7 @@ export function OrganizationHandoverSection({ state, refresh }: { state: Organiz
             autoCapitalize="none"
             autoCorrect={false}
             placeholder="their username"
-            hint="A verified student or staff account. They replace the owner once they accept."
+            hint="A verified student or staff account. They replace the owner once they and your owner have both agreed; staff agree for an owner who cannot be reached."
           />
           <Button title="Ask them" variant="secondary" loading={busy} onPress={() => void ask()} />
         </>

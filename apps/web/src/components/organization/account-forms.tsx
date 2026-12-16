@@ -1,8 +1,10 @@
 "use client";
 
 import { useActionState, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  handoverWaitsFor,
   ORGANIZATION_ADDRESS_MAX,
   ORGANIZATION_DESCRIPTION_MAX,
   ORGANIZATION_KINDS,
@@ -153,10 +155,11 @@ export function OrganizationOwnerForm({ current, status }: { current: string | n
 }
 
 /**
- * A verified organization's owner, and handing the account to someone else: the person named is asked, and the owner
- * stays who it was (on the profile, on every event) until they accept. One request at a time; it can be taken back.
+ * A verified organization's owner, and handing the account to someone else: the person named and the owner in place
+ * are both asked, and the owner stays who it was (on the profile, on every event) until both agreed. UniBuzz staff
+ * agree for an owner who cannot be reached. One request at a time, once an hour; it can be taken back until it happens.
  */
-export function OrganizationHandoverForm({ owner, next }: { owner: EventPersonSummary; next: OrganizationNextOwner | null }) {
+export function OrganizationHandoverForm({ owner, next }: { owner: EventPersonSummary | null; next: OrganizationNextOwner | null }) {
   const router = useRouter();
   const [state, action, pending] = useActionState(handOverOrganizationAction, null);
   const [withdrawing, startWithdraw] = useTransition();
@@ -171,21 +174,43 @@ export function OrganizationHandoverForm({ owner, next }: { owner: EventPersonSu
   return (
     <section className="flex flex-col gap-3 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-gray-200" data-testid="organization-handover">
       <h2 className="text-lg font-semibold">Account owner</h2>
-      <p className="text-sm text-gray-700">
-        Run by <span className="font-semibold">{owner.full_name || `@${owner.username}`}</span> (@{owner.username}). Their name is shown on your profile and on every event you post.
-      </p>
+      {owner ? (
+        <p className="text-sm text-gray-700">
+          Run by <span className="font-semibold">{owner.full_name || `@${owner.username}`}</span> (@{owner.username}). Their name is shown on your profile and on every event you post.
+        </p>
+      ) : (
+        <p className="text-sm text-gray-700">Your owner&apos;s UniBuzz account is gone. Name the person who runs this account now; UniBuzz staff agree in the old owner&apos;s place.</p>
+      )}
       {next ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900 ring-1 ring-amber-200" data-testid="organization-handover-pending">
-          <p>
-            You asked <span className="font-semibold">@{next.username}</span> to take the account over. They accept from their UniBuzz notifications; until then nothing changes.
-          </p>
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <p>
+              You asked <span className="font-semibold">@{next.username}</span> to take the account over. Two people must agree, and nothing changes until both have.
+            </p>
+            <ul className="text-xs" data-testid="organization-handover-answers">
+              <li>
+                @{next.username}: {next.accepted ? "accepted" : "has not answered yet"}
+              </li>
+              <li>
+                {owner ? `@${owner.username}, your owner` : "Your owner"}: {next.released ? "agreed" : "has not agreed yet"}
+              </li>
+            </ul>
+            {handoverWaitsFor(next) === "current" || !owner ? (
+              <p className="text-xs">
+                If your owner cannot be reached, write to <Link href="/support" className="font-semibold underline">UniBuzz support</Link>: staff can agree in their place.
+              </p>
+            ) : null}
+          </div>
           <Button variant="secondary" size="sm" onClick={withdraw} loading={withdrawing}>
             Take it back
           </Button>
         </div>
       ) : (
         <form action={action} className="flex flex-col gap-3">
-          <p className="text-sm text-gray-600">To hand the account to someone else, name a verified student or staff member with a UniBuzz account. They replace the owner once they accept.</p>
+          <p className="text-sm text-gray-600">
+            To hand the account to someone else, name a verified student or staff member with a UniBuzz account. They replace the owner once they and your owner have both agreed; UniBuzz staff agree for an owner who cannot
+            be reached.
+          </p>
           <FormMessage error={state?.error} success={state?.success} />
           <div className="flex flex-wrap items-end gap-3">
             <Field label="New owner's UniBuzz username" htmlFor="handover-owner" className="min-w-0 flex-1">

@@ -22,7 +22,10 @@ migration's production status is in [docs/migrations.md](../docs/migrations.md).
   **Orbit by address:** an organization posts and interacts on Orbit only while its account's confirmed address is at
   its own campus's domain (`organization_orbit_ok()`); otherwise it reads. A new table that holds an Orbit post or
   interaction takes the `*_block_organization_orbit` trigger (`block_organization_orbit_writes()`; events' likes and
-  comments pass). A hand-over nobody answered lives in `organization_handovers`, closed to the API.
+  comments pass). A hand-over waiting for its two people (the person asked, and the owner in place or staff for them)
+  lives in `organization_handovers`, closed to the API. An organization's university address never moves to another
+  kind (`organization_email_guard()` on `auth.users`): to change one by hand, set `app.organization_email` to `on` in
+  the same transaction.
 - Closed to the API entirely, read only through `security definer` functions: `user_activity`, the
   `buzz_*` tables, `snaps`, `staff*`, `account_restrictions`, `media_jobs`, `event_feeds` (staff
   read and write them through `events_console_*`; the website's sync uses the service role),

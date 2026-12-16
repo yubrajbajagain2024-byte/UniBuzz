@@ -423,8 +423,11 @@ export interface ConsoleOrganization {
   owner_name?: string | null;
   /** Whether the account posts on Orbit (registered with a confirmed address at its campus's domain) or only reads it. */
   account_orbit?: boolean | null;
-  /** Who a verified organization asked to take its account over, until they answer. */
+  /** Who a verified organization asked to take its account over, until the hand-over happens. */
   next_owner_username?: string | null;
+  /** Of that hand-over: whether the person asked accepted, and whether the owner (or staff for them) agreed. */
+  handover_accepted?: boolean | null;
+  handover_released?: boolean | null;
 }
 
 export interface ConsoleEvent {

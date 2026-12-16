@@ -5,7 +5,9 @@
 // listings, classes and course chats, opens no conversation and joins no group, and its profile says what its
 // organization says. Students post events on their verified campus (five a day, not across a block), organizations'
 // events stay official, and nobody changes an event's kind. Events are reported and hidden through Trust & Safety.
-// The rollback restores 81 exactly, and the migration applies again.
+// A university address is kept (never back to another kind), and a hand-over takes two people: the person asked and
+// the owner in place, or staff for an owner who cannot be reached. The rollback restores 81 exactly, and the
+// migration applies again.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,6 +31,10 @@ for (const live of [false, true]) {
   const expectTs = async (name, fn, code) => {
     try { await fn(); fail(name, "no error"); } catch (e) { if (e.message.includes(`ts:${code}:`)) ok(name); else fail(name, e.message); }
   };
+  // Supabase Auth keeps an address that was asked for in auth.users.email_change until its codes are entered. The
+  // harness's auth.users has no such column: production's order gets one, so the migration is run both with it and
+  // without (it guards the column only where it exists).
+  if (live) await db.exec("alter table auth.users add column if not exists email_change text default ''");
   await expectOk(t(`the migration applies after ${BEFORE} and re-runs cleanly`), async () => { await db.exec(read(MIGRATION)); await db.exec(read(MIGRATION)); });
 
   const TX = await val("select id from public.universities where email_domain = 'txstate.edu'");
@@ -47,7 +53,14 @@ for (const live of [false, true]) {
   } else {
     await db.query("insert into public.staff_members (user_id, role) values ($1, 'admin')", [ADMIN]);
   }
-  for (const u of [...(live ? [OWNER] : []), ADMIN]) await as(u, () => val("select 1"), MFA);
+  // Two campus admins (migration 72): one for the organization's campus, one for another.
+  const CAM = await mk("cam@txstate.edu", "Cam Campus");
+  const FAR = await mk("far@txstate.edu", "Far Campus");
+  const ELSEWHERE = await val("select id from public.universities where id <> $1 order by name limit 1", [TX]);
+  if (live) await db.query("insert into public.staff (user_id, role, granted_by) values ($1, 'campus_admin', $3), ($2, 'campus_admin', $3)", [CAM, FAR, OWNER]);
+  else await db.query("insert into public.staff_members (user_id, role) values ($1, 'campus_admin'), ($2, 'campus_admin')", [CAM, FAR]);
+  await db.query("insert into public.staff_campuses (user_id, university_id) values ($1, $2), ($3, $4)", [CAM, TX, FAR, ELSEWHERE]);
+  for (const u of [...(live ? [OWNER] : []), ADMIN, CAM, FAR]) await as(u, () => val("select 1"), MFA);
   const annName = await val("select username from public.profiles where id = $1", [ANN]);
   const bobName = await val("select username from public.profiles where id = $1", [BOB]);
   const BASE = "https://abcdefghijklmnopqrst.supabase.co/storage/v1/object/public/uploads/";
@@ -217,10 +230,10 @@ for (const live of [false, true]) {
   });
   await expectOk(t("an address that is not confirmed, or of no university, counts for nothing; a student is never asked"), async () => {
     check((await val("select public.organization_orbit_ok($1)", [BOB])) === true && (await val("select public.organization_orbit_ok($1)", [BIZ])) === true, "someone who is not an organization was refused");
-    await db.query("update auth.users set email = 'robotics@txstate.edu', email_confirmed_at = null where id = $1", [ORG]);
-    check((await val("select public.organization_orbit_ok($1)", [ORG])) === false, "an unconfirmed university address counted");
     await db.query("update auth.users set email = 'robotics@outlook.com', email_confirmed_at = now() where id = $1", [ORG]);
     check((await val("select public.organization_orbit_ok($1)", [ORG])) === false, "an Outlook address counted");
+    await db.query("update auth.users set email = 'robotics@txstate.edu', email_confirmed_at = null where id = $1", [ORG]);
+    check((await val("select public.organization_orbit_ok($1)", [ORG])) === false, "an unconfirmed university address counted");
   });
   await expectOk(t("its address changed to its campus's and confirmed, it posts, likes and comments like a student"), async () => {
     // Supabase Auth writes the new address to auth.users.email only once it is confirmed.
@@ -235,83 +248,250 @@ for (const live of [false, true]) {
     check((await asVal(BOB, "select count(*)::int from public.feed_posts where id = $1", [mine])) === 1, "a student does not see its post");
     const list = await asVal(ADMIN, "select public.events_console_organizations('{}'::jsonb)", [], MFA);
     check(list.find((o) => o.id === org.id).account_orbit === true, "staff do not see that it posts");
-    // The rest of this suite runs with the address it signed up with: reading again.
     await db.query("delete from public.post_comment_votes where user_id = $1", [ORG]);
     await db.query("delete from public.post_comments where user_id = $1", [ORG]);
     await db.query("delete from public.post_likes where user_id = $1", [ORG]);
     await db.query("delete from public.feed_posts where author_id = $1", [ORG]);
-    await db.query("update auth.users set email = 'txst.robotics@gmail.com' where id = $1", [ORG]);
-    check((await asVal(ORG, "select (public.organization_account_open() ->> 'orbit')::boolean")) === false, "still posting after the address went back");
   });
 
-  // --- Handing the account over ---------------------------------------------------------------------------------------
+  // --- A university address is kept -------------------------------------------------------------------------------------
+  const KEPT = "university email can only change";
+  const setEmail = (id, email) => db.query("update auth.users set email = $2 where id = $1", [id, email]);
+  const emailOf = (id) => val("select email::text from auth.users where id = $1", [id]);
+  const guards = () => val("select count(*)::int from pg_trigger where tgrelid = 'auth.users'::regclass and tgname like 'organization_email%'");
+  await expectError(t("a university address never goes back to another kind: the database refuses it, whoever asks"), () => setEmail(ORG, "txst.robotics@gmail.com"), KEPT);
+  await expectOk(t("…nor to another university's address, which proves another campus"), async () => {
+    const was = await val("select email_domain from public.universities where id = $1", [ELSEWHERE]);
+    const domain = was ?? "elsewhere.example.edu";
+    if (!was) await db.query("update public.universities set email_domain = $2 where id = $1", [ELSEWHERE, domain]);
+    let refused = "";
+    try { await setEmail(ORG, `robotics@${domain}`); } catch (e) { refused = e.message; }
+    if (!was) await db.query("update public.universities set email_domain = null where id = $1", [ELSEWHERE]);
+    check(refused.includes(KEPT), refused || "another university's address was taken");
+  });
+  await expectOk(t("…it is still its university address, and still posts"), async () => {
+    const a = await asVal(ORG, "select public.organization_account_open()");
+    check(a.email === "robotics@txstate.edu" && a.orbit === true, JSON.stringify({ email: a.email, orbit: a.orbit }));
+  });
+  await expectOk(t("…and it changes to another address at its own campus"), async () => {
+    await setEmail(ORG, "robots@txstate.edu");
+    check((await asVal(ORG, "select (public.organization_account_open() ->> 'orbit')::boolean")) === true, "the new university address does not post");
+    await setEmail(ORG, "robotics@txstate.edu");
+  });
+  await expectOk(t(live ? "the address Supabase Auth holds until its codes are entered is refused as early" : "a project without Auth's pending-address column gets the one guard"), async () => {
+    check((await guards()) === (live ? 2 : 1), `${await guards()} guards on auth.users`);
+    if (!live) return;
+    let refused = "";
+    try { await db.query("update auth.users set email_change = 'txst.robotics@gmail.com' where id = $1", [ORG]); } catch (e) { refused = e.message; }
+    check(refused.includes(KEPT) && (await val("select email_change from auth.users where id = $1", [ORG])) === "", refused || "an outside address was kept waiting for its code");
+    // An address at its own campus waits for its codes, then takes the place of the old one, as Auth does it.
+    await db.query("update auth.users set email_change = 'robots@txstate.edu' where id = $1", [ORG]);
+    await db.query("update auth.users set email = email_change, email_change = '' where id = $1", [ORG]);
+    check((await emailOf(ORG)) === "robots@txstate.edu", "the pending university address was not taken");
+    await setEmail(ORG, "robotics@txstate.edu");
+  });
+  await expectOk(t("the database's owner puts an address back by hand, for that transaction alone"), async () => {
+    // The rest of this suite runs with the address the account signed up with: reading again.
+    await db.exec(`begin; select set_config('app.organization_email', 'on', true); update auth.users set email = 'txst.robotics@gmail.com' where id = '${ORG}'; commit;`);
+    const a = await asVal(ORG, "select public.organization_account_open()");
+    check(a.email === "txst.robotics@gmail.com" && a.orbit === false, JSON.stringify({ email: a.email, orbit: a.orbit }));
+    // The setting ended with its transaction: the rule holds again for an account that has a university address.
+    let refused = "";
+    try { await setEmail(DUP, "rockets@gmail.com"); } catch (e) { refused = e.message; }
+    check(refused.includes(KEPT) && (await emailOf(DUP)) === "robots2@txstate.edu", refused || "the setting outlived its transaction");
+  });
+  await expectOk(t("an outside address is not held: it changes to another outside one, and still only reads"), async () => {
+    await setEmail(ORG, "robotics.club@outlook.com");
+    check((await val("select public.organization_orbit_ok($1)", [ORG])) === false, "an Outlook address posts");
+    if (live) {
+      // …and asks for a university one the way Auth does: pending first, in force once the codes are entered.
+      await db.query("update auth.users set email_change = 'robotics@txstate.edu' where id = $1", [ORG]);
+      check((await val("select public.organization_orbit_ok($1)", [ORG])) === false, "an address nobody confirmed yet posts");
+      await db.query("update auth.users set email_change = '' where id = $1", [ORG]);
+    }
+    await setEmail(ORG, "txst.robotics@gmail.com");
+  });
+  await expectOk(t("a student's and a business's addresses are not this rule's"), async () => {
+    await setEmail(BIZ, "shop2@gmail.com");
+    await setEmail(BIZ, "shop@gmail.com");
+    await setEmail(CAT, "cat2@txstate.edu");
+    await setEmail(CAT, "cat@txstate.edu");
+  });
+
+  // --- Handing the account over: two people agree ------------------------------------------------------------------------
   const catName = await val("select username from public.profiles where id = $1", [CAT]);
-  const hourPassed = () => db.query("update public.organizations set owner_invited_at = now() - interval '2 hours' where id = $1", [org.id]);
+  const adminName = await val("select username from public.profiles where id = $1", [ADMIN]);
+  const hourPassed = (id = org.id) => db.query("update public.organizations set owner_invited_at = now() - interval '2 hours' where id = $1", [id]);
   const told = (who, event) => val("select count(*)::int from public.notifications where user_id = $1 and data ->> 'event' = $2", [who, event]);
-  await expectOk(t("a verified organization asks someone to take its account over: its owner stays until they accept, and both are told"), async () => {
-    await hourPassed();
-    const r = await asVal(ORG, "select public.organization_account_set_owner($1)", [bobName]);
-    check(r.owner_id === ANN && r.owner_status === "accepted" && r.next_owner_id === BOB, JSON.stringify(r));
+  const ownedBy = async (who) => {
     const o = await one(db.query("select owner_id, owner_status, verified from public.organizations where id = $1", [org.id]));
-    check(o.owner_id === ANN && o.owner_status === "accepted" && o.verified === true, JSON.stringify(o));
+    return o.owner_id === who && o.owner_status === "accepted" && o.verified === true;
+  };
+  const people = async () => (await db.query("select user_id, role from public.organization_members where organization_id = $1", [org.id])).rows;
+  const onlyOwner = async (who) => { const m = await people(); return m.length === 1 && m[0].user_id === who && m[0].role === "owner"; };
+  const waiting = () => one(db.query("select user_id, accepted_at is not null as accepted, released_at is not null as released, released_by from public.organization_handovers where organization_id = $1", [org.id]));
+  const none = async () => (await val("select count(*)::int from public.organization_handovers")) === 0;
+  /** The account asks someone, an hour after its last request. */
+  const ask = async (name) => { await hourPassed(); return asVal(ORG, "select public.organization_account_set_owner($1)", [name]); };
+  const answerAs = (who, accept) => asVal(who, "select public.organization_handover_respond($1, $2)", [org.id, accept]);
+  const mine = (who) => asVal(who, "select public.organization_handovers_mine()");
+  const staffAnswer = (who, approve, note = null, claims = MFA) => asVal(who, "select public.events_console_handover($1, $2, $3)", [org.id, approve, note], claims);
+  const refusal = async (fn) => { try { await fn(); return ""; } catch (e) { return e.message; } };
+
+  await expectOk(t("a verified organization asks someone to take its account over: its owner stays, and both people are asked"), async () => {
+    const r = await ask(bobName);
+    check(r.owner_id === ANN && r.owner_status === "accepted" && r.next_owner_id === BOB, JSON.stringify(r));
+    check(await ownedBy(ANN), "the owner changed");
     check((await asVal(ORG, "select public.student_side_ok()")) === true, "the account closed");
-    check((await told(BOB, "organization_handover_invite")) === 1 && (await told(ANN, "organization_handover_started")) === 1, "not both told");
+    check((await told(BOB, "organization_handover_invite")) === 1 && (await told(ANN, "organization_handover_started")) === 1, "not both asked");
     const again = await asVal(ORG, "select public.organization_account_set_owner($1)", ["@" + bobName]);
     check(again.next_owner_id === BOB && (await told(BOB, "organization_handover_invite")) === 1, "asked twice");
     const a = await asVal(ORG, "select public.organization_account_open()");
-    check(a.next_owner?.username === bobName && a.owner?.username === annName, JSON.stringify({ next: a.next_owner, owner: a.owner }));
-    const list = await asVal(ADMIN, "select public.events_console_organizations('{}'::jsonb)", [], MFA);
-    check(list.find((x) => x.id === org.id).next_owner_username === bobName, "staff do not see who was asked");
+    check(a.next_owner?.username === bobName && a.next_owner.accepted === false && a.next_owner.released === false && a.owner?.username === annName, JSON.stringify({ next: a.next_owner, owner: a.owner }));
+    const row = (await asVal(ADMIN, "select public.events_console_organizations('{}'::jsonb)", [], MFA)).find((x) => x.id === org.id);
+    check(row.next_owner_username === bobName && row.handover_accepted === false && row.handover_released === false, "staff do not see who was asked, or who agreed");
+    const listed = await asVal(ADMIN, "select public.events_console_organizations($1::jsonb)", [JSON.stringify({ handover: true })], MFA);
+    check(listed.length === 1 && listed[0].id === org.id, `the list of hand-overs has ${listed.length}`);
+    const rest = await asVal(ADMIN, "select public.events_console_organizations($1::jsonb)", [JSON.stringify({ handover: false })], MFA);
+    check(rest.length > 0 && !rest.some((x) => x.id === org.id), "listed among those with none");
   });
   await expectError(t("…one person an hour"), () => asVal(ORG, "select public.organization_account_set_owner($1)", [catName]), "less than an hour ago");
-  await expectError(t("…never the owner it has"), async () => { await hourPassed(); await asVal(ORG, "select public.organization_account_set_owner($1)", [annName]); }, "already runs this account");
+  await expectError(t("…never the owner it has"), () => ask(annName), "already runs this account");
   await expectError(t("…never a business or an organization"), () => asVal(ORG, "select public.organization_account_set_owner($1)", ["sam-shop-no-such-name"]), "No verified student or staff account");
-  await expectOk(t("who was asked is read by that person alone"), async () => {
-    const mine = await asVal(BOB, "select public.organization_handovers_mine()");
-    check(mine.length === 1 && mine[0].id === org.id && mine[0].name === "Robotics Club", JSON.stringify(mine));
-    check((await asVal(CAT, "select public.organization_handovers_mine()")).length === 0, "someone else reads it");
-    for (const who of [BOB, CAT, ORG]) {
+  await expectOk(t("the request is read by its two people alone, each on their own side"), async () => {
+    const bob = await mine(BOB);
+    check(bob.length === 1 && bob[0].id === org.id && bob[0].name === "Robotics Club" && bob[0].side === "incoming" && bob[0].accepted === false && bob[0].released === false, JSON.stringify(bob));
+    const ann = await mine(ANN);
+    check(ann.length === 1 && ann[0].id === org.id && ann[0].side === "current" && ann[0].next_owner?.username === bobName, JSON.stringify(ann));
+    check((await mine(CAT)).length === 0 && (await mine(ORG)).length === 0, "someone else reads it");
+    for (const who of [BOB, ANN, CAT, ORG]) {
       let refused = false;
       try { await as(who, () => db.query("select count(*) from public.organization_handovers")); } catch { refused = true; }
       check(refused, "the table is open to the API");
     }
   });
-  await expectError(t("nobody else answers the hand-over"), () => asVal(CAT, "select public.organization_owner_respond($1, true)", [org.id]), "not available");
-  await expectOk(t("the account withdraws it: nothing is left to accept"), async () => {
+  await expectError(t("nobody else answers it"), () => answerAs(CAT, true), "not available");
+  await expectError(t("…least of all the organization's own login, which can agree for neither side"), () => answerAs(ORG, true), "not available");
+  await expectError(t("…and the owner's invitation is no way around it"), () => asVal(BOB, "select public.organization_owner_respond($1, true)", [org.id]), "not available");
+  await expectOk(t("the person asked accepts: nothing changes on that answer alone, and the account is told whose is awaited"), async () => {
+    const r = await answerAs(BOB, true);
+    check(r.status === "waiting_current" && r.side === "incoming", JSON.stringify(r));
+    check((await ownedBy(ANN)) && (await onlyOwner(ANN)), "handed over on one answer");
+    check((await told(ORG, "organization_handover_waiting")) === 1, "the account was not told");
+    const w = await waiting();
+    check(w.accepted === true && w.released === false && w.released_by === null, JSON.stringify(w));
+    const next = await asVal(ORG, "select public.organization_account_open() -> 'next_owner'");
+    check(next.accepted === true && next.released === false, JSON.stringify(next));
+    check((await mine(ANN))[0].accepted === true, "the owner does not see that the other accepted");
+    check((await answerAs(BOB, true)).status === "waiting_current" && (await ownedBy(ANN)), "accepting twice handed it over");
+  });
+  await expectOk(t("the account takes it back, even after one of them agreed: nothing is left to answer"), async () => {
     const r = await asVal(ORG, "select public.organization_account_set_owner('')");
     check(r.next_owner_id === null && r.owner_id === ANN, JSON.stringify(r));
-    check((await asVal(BOB, "select public.organization_handovers_mine()")).length === 0, "still asked");
-    let refusal = "";
-    try { await asVal(BOB, "select public.organization_owner_respond($1, true)", [org.id]); } catch (e) { refusal = e.message; }
-    check(refusal.includes("not available") && (await val("select owner_id from public.organizations where id = $1", [org.id])) === ANN, refusal || "Bob took a withdrawn hand-over");
+    for (const who of [BOB, ANN]) {
+      check((await mine(who)).length === 0, "still asked");
+      const said = await refusal(() => answerAs(who, true));
+      check(said.includes("not available"), said || "answered a hand-over that was taken back");
+    }
+    check((await ownedBy(ANN)) && (await none()), "the owner changed, or something is still pending");
   });
   await expectOk(t("the person asked declines: everything stays, and the account is told"), async () => {
-    await hourPassed();
-    await asVal(ORG, "select public.organization_account_set_owner($1)", [bobName]);
-    const r = await asVal(BOB, "select public.organization_owner_respond($1, false)", [org.id]);
-    const o = await one(db.query("select owner_id, owner_status, verified from public.organizations where id = $1", [org.id]));
-    check(r.handed_over === false && o.owner_id === ANN && o.owner_status === "accepted" && o.verified === true, JSON.stringify({ r, o }));
-    check((await told(ORG, "organization_handover_declined")) === 1 && (await val("select count(*)::int from public.organization_handovers")) === 0, "not told, or still pending");
+    await ask(bobName);
+    const r = await answerAs(BOB, false);
+    check(r.status === "declined" && r.side === "incoming" && (await ownedBy(ANN)), JSON.stringify(r));
+    check((await told(ORG, "organization_handover_declined")) === 1 && (await none()), "not told, or still pending");
+    check((await mine(ANN)).length === 0, "the owner is still asked");
   });
-  await expectOk(t("the person asked accepts: they are the owner at once, shown in the other's place; the organization stays verified and open"), async () => {
-    await hourPassed();
-    await asVal(ORG, "select public.organization_account_set_owner($1)", [bobName]);
-    const r = await asVal(BOB, "select public.organization_owner_respond($1, true)", [org.id]);
-    const o = await one(db.query("select owner_id, owner_status, verified from public.organizations where id = $1", [org.id]));
-    check(r.handed_over === true && r.owner_status === "accepted" && o.owner_id === BOB && o.owner_status === "accepted" && o.verified === true, JSON.stringify({ r, o }));
-    const members = (await db.query("select user_id, role from public.organization_members where organization_id = $1", [org.id])).rows;
-    check(members.length === 1 && members[0].user_id === BOB && members[0].role === "owner", JSON.stringify(members));
+  await expectOk(t("the owner in place declines: the account stays theirs whatever the other answered, and both are told"), async () => {
+    await ask(bobName);
+    await answerAs(BOB, true);
+    const r = await answerAs(ANN, false);
+    check(r.status === "declined" && r.side === "current" && (await ownedBy(ANN)) && (await onlyOwner(ANN)), JSON.stringify(r));
+    check((await none()) && (await told(ORG, "organization_handover_declined")) === 1 && (await told(BOB, "organization_handover_off")) === 1, "still pending, or the account or the person asked was not told");
+  });
+  await expectOk(t("the owner in place agrees first: still nothing changes"), async () => {
+    await ask(bobName);
+    const r = await answerAs(ANN, true);
+    check(r.status === "waiting_incoming" && r.side === "current" && (await ownedBy(ANN)), JSON.stringify(r));
+    const w = await waiting();
+    check(w.accepted === false && w.released === true && w.released_by === ANN, JSON.stringify(w));
+    check((await mine(BOB))[0].released === true, "the person asked does not see that the owner agreed");
+  });
+  await expectOk(t("…then the person asked accepts: they are the owner, shown in the other's place; the organization stays verified and open"), async () => {
+    const r = await answerAs(BOB, true);
+    check(r.status === "handed_over" && r.side === "incoming" && (await ownedBy(BOB)), JSON.stringify(r));
+    check(await onlyOwner(BOB), JSON.stringify(await people()));
     check((await asVal(ORG, "select public.student_side_ok()")) === true, "the account closed");
     check((await asVal(ORG, "select public.organization_account_open() -> 'owner' ->> 'username'")) === bobName, "the profile still names the owner before");
-    check((await told(ORG, "organization_handover_accepted")) === 1 && (await told(ANN, "organization_handover_done")) === 1, "the account or the owner before was not told");
-    check((await val("select count(*)::int from public.organization_handovers")) === 0, "still pending");
+    check((await told(ORG, "organization_handover_accepted")) === 1 && (await told(ANN, "organization_handover_done")) === 1 && (await told(BOB, "organization_handover_yours")) === 1, "one of the three was not told");
+    check((await none()) && (await mine(ANN)).length === 0 && (await mine(BOB)).length === 0, "still pending");
   });
-  await expectOk(t("…and it can be handed on again (back to the first owner, for the checks below)"), async () => {
-    await hourPassed();
-    await asVal(ORG, "select public.organization_account_set_owner($1)", [annName]);
-    await asVal(ANN, "select public.organization_owner_respond($1, true)", [org.id]);
-    const members = (await db.query("select user_id from public.organization_members where organization_id = $1", [org.id])).rows;
-    check((await val("select owner_id from public.organizations where id = $1", [org.id])) === ANN && members.length === 1 && members[0].user_id === ANN, JSON.stringify(members));
+  await expectOk(t("an agreement is for the person named: asking someone else starts over"), async () => {
+    await ask(annName); // Bob is the owner now.
+    await answerAs(BOB, true);
+    await ask(catName);
+    const w = await waiting();
+    check(w.user_id === CAT && w.accepted === false && w.released === false && w.released_by === null, JSON.stringify(w));
+    const r = await answerAs(CAT, true);
+    check(r.status === "waiting_current" && (await ownedBy(BOB)), "Cat took the account on Bob's agreement to Ann: " + JSON.stringify(r));
+    check((await mine(ANN)).length === 0, "Ann is still asked");
+    await answerAs(BOB, false);
+    check(await none(), "still pending");
+  });
+
+  // Staff, in place of an owner who cannot be reached.
+  await expectTs(t("staff have nothing to agree to when no hand-over waits"), () => staffAnswer(ADMIN, true), "validation_failed");
+  await expectOk(t("staff agree in place of an owner who cannot be reached: it is recorded, and still waits for the person asked"), async () => {
+    await ask(annName);
+    const r = await staffAnswer(ADMIN, true, "  The owner graduated in May.  ");
+    check(r.status === "waiting_incoming" && r.id === org.id && (await ownedBy(BOB)), JSON.stringify(r));
+    const w = await waiting();
+    check(w.released === true && w.released_by === ADMIN && w.accepted === false, JSON.stringify(w));
+    const a = await one(db.query("select actor_role, target_type, target_id, reason, metadata from public.audit_log where actor_id = $1 and action = 'organization.handover_approve'", [ADMIN]));
+    check(a && a.target_type === "organization" && a.target_id === org.id && a.reason === "The owner graduated in May." && a.metadata.asked === ANN && a.metadata.owner === BOB && a.metadata.result === "waiting_incoming", JSON.stringify(a));
+  });
+  await expectOk(t("…and happens once they accept"), async () => {
+    const r = await answerAs(ANN, true);
+    check(r.status === "handed_over" && (await ownedBy(ANN)) && (await onlyOwner(ANN)), JSON.stringify(r));
+    check((await told(BOB, "organization_handover_done")) === 1 && (await none()), "the owner before was not told, or it is still pending");
+  });
+  await expectOk(t("a student, the organization and staff without their second factor are no one to agree"), async () => {
+    await ask(bobName);
+    await answerAs(BOB, true);
+    for (const [who, claims] of [[CAT, {}], [BOB, {}], [ORG, {}], [ADMIN, { aal: "aal1" }]]) {
+      const said = await refusal(() => staffAnswer(who, true, null, claims));
+      check(said.includes("ts:") && (await ownedBy(ANN)), said || "someone who is not staff agreed for the owner");
+    }
+    check((await waiting()).released === false, "an agreement was recorded");
+  });
+  await expectOk(t("a campus admin agrees for their own campus, never for another"), async () => {
+    const said = await refusal(() => staffAnswer(FAR, true));
+    check(said.includes("ts:not_found:") && (await ownedBy(ANN)) && (await waiting()).released === false, said || "another campus's admin agreed");
+    const r = await staffAnswer(CAM, true);
+    check(r.status === "handed_over" && (await ownedBy(BOB)) && (await onlyOwner(BOB)), JSON.stringify(r));
+    check((await val("select actor_role from public.audit_log where actor_id = $1 and action = 'organization.handover_approve'", [CAM])) === "campus_admin", "the recorded role");
+  });
+  await expectOk(t("staff never agree to a hand-over that names themselves: the owner, or a colleague, does"), async () => {
+    await ask(adminName);
+    check((await answerAs(ADMIN, true)).status === "waiting_current", "the member of staff could not accept as the person asked");
+    const said = await refusal(() => staffAnswer(ADMIN, true));
+    check(said.includes("ts:validation_failed:") && said.includes("names you") && (await ownedBy(BOB)), said || "a member of staff handed an account to themselves");
+    const r = await staffAnswer(CAM, true);
+    check(r.status === "handed_over" && (await ownedBy(ADMIN)), JSON.stringify(r));
+  });
+  await expectOk(t("staff end a hand-over: nothing changes, both are told, and it is recorded"), async () => {
+    await ask(annName);
+    await answerAs(ANN, true);
+    const r = await staffAnswer(ADMIN, false, "Not the club's officer.");
+    check(r.status === "declined" && (await ownedBy(ADMIN)) && (await none()), JSON.stringify(r));
+    check((await told(ORG, "organization_handover_declined")) === 1 && (await told(ANN, "organization_handover_off")) === 1, "the account or the person asked was not told");
+    check((await val("select count(*)::int from public.audit_log where actor_id = $1 and action = 'organization.handover_refuse' and reason = 'Not the club''s officer.'", [ADMIN])) === 1, "not recorded");
+  });
+  await expectOk(t("…and the account goes back to its first owner, both agreeing (for the checks below)"), async () => {
+    await ask(annName);
+    await answerAs(ANN, true);
+    const r = await answerAs(ADMIN, true);
+    check(r.status === "handed_over" && r.side === "current" && (await ownedBy(ANN)) && (await onlyOwner(ANN)), JSON.stringify(r));
   });
   await expectOk(t("its words, picture, hours and services are its own, and its profile follows; the profile cannot say otherwise"), async () => {
     const pic = await upload(ORG, `organizations/${ORG}/logo.jpg`);
@@ -469,9 +649,46 @@ for (const live of [false, true]) {
     }
   });
 
+  // --- An owner whose account is gone ---------------------------------------------------------------------------------
+  const LAB = await val("select id from public.organizations where account_id = $1", [DUP]);
+  await expectOk(t("an owner who deletes their own account leaves the organization open, with no owner shown and no row pointing at nobody"), async () => {
+    const EVE = await mk("eve@txstate.edu", "Eve Leaving");
+    const eveName = await val("select username from public.profiles where id = $1", [EVE]);
+    await asVal(DUP, "select public.organization_account_set_owner($1)", [eveName]);
+    await asVal(EVE, "select public.organization_owner_respond($1, true)", [LAB]);
+    await asVal(ADMIN, "select public.events_console_set_organization($1, true)", [LAB], MFA);
+    // A club she made herself, shared with another owner, keeps going too.
+    const club = (await as(EVE, () => one(db.query("insert into public.organizations (name, university_id) values ('Eve''s Book Club', $1) returning id", [TX])))).id;
+    await as(EVE, () => db.query("insert into public.organization_members (organization_id, user_id, role) values ($1, $2, 'owner')", [club, CAT]));
+    await asVal(EVE, "select public.delete_my_account()");
+    check((await val("select count(*)::int from auth.users where id = $1", [EVE])) === 0, "the account stayed");
+    const o = await one(db.query("select owner_id, owner_status, verified from public.organizations where id = $1", [LAB]));
+    check(o.owner_id === null && o.owner_status === "accepted" && o.verified === true, JSON.stringify(o));
+    const c = await one(db.query("select owner_id, created_by from public.organizations where id = $1", [club]));
+    check(c.owner_id === CAT && c.created_by === null, JSON.stringify(c));
+    const lost = await val(`select count(*)::int from public.organizations o
+      where (o.owner_id is not null and not exists (select 1 from public.profiles p where p.id = o.owner_id))
+         or (o.created_by is not null and not exists (select 1 from auth.users u where u.id = o.created_by))`);
+    check(lost === 0, `${lost} organizations point at an account that is gone`);
+    const a = await asVal(DUP, "select public.organization_account_open()");
+    check(a.owner === null && a.open === true, JSON.stringify({ owner: a.owner, open: a.open }));
+  });
+  await expectOk(t("…its hand-over takes the person asked and staff, there being no owner to agree"), async () => {
+    await hourPassed(LAB);
+    const r = await asVal(DUP, "select public.organization_account_set_owner($1)", [catName]);
+    check(r.next_owner_id === CAT && r.owner_id === null, JSON.stringify(r));
+    const first = await asVal(CAT, "select public.organization_handover_respond($1, true)", [LAB]);
+    check(first.status === "waiting_current" && (await val("select owner_id from public.organizations where id = $1", [LAB])) === null, JSON.stringify(first));
+    const second = await asVal(ADMIN, "select public.events_console_handover($1, true, 'The owner left UniBuzz.')", [LAB], MFA);
+    const o = await one(db.query("select owner_id, owner_status, verified from public.organizations where id = $1", [LAB]));
+    check(second.status === "handed_over" && o.owner_id === CAT && o.owner_status === "accepted" && o.verified === true, JSON.stringify({ second, o }));
+    check((await val("select role from public.organization_members where organization_id = $1 and user_id = $2", [LAB, CAT])) === "owner", "not among its people");
+  });
+
   // --- Rollback -------------------------------------------------------------------------------------------------------
   await expectOk(t("the rollback restores 81 exactly; organization accounts stay closed; the migration applies again"), async () => {
     await db.exec(read(ROLLBACK));
+    check((await guards()) === 0, "the address rule's triggers stayed on auth.users");
     const reference = await boot({ upTo: BEFORE, live });
     const changed = diffCatalogs(await catalog(async (q) => (await reference.db.query(q)).rows), await catalog(async (q) => (await db.query(q)).rows));
     await reference.db.close();
@@ -481,6 +698,7 @@ for (const live of [false, true]) {
     check((await asVal(ORG, "select public.student_side_ok()")) === false, "the account is open after the rollback");
     await db.exec(read(MIGRATION));
     check((await val("select count(*)::int from information_schema.columns where table_name = 'events' and column_name = 'author_id'")) === 1, "not re-applied");
+    check((await guards()) === (live ? 2 : 1), "the address rule's triggers did not come back");
   });
   await db.close();
 }

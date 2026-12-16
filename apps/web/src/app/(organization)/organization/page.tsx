@@ -91,7 +91,7 @@ export default async function OrganizationAccountPage() {
       )}
 
       {org && !org.verified ? <OrganizationOwnerForm current={owner?.username ?? null} status={ownerStatus} /> : null}
-      {org?.verified && owner ? <OrganizationHandoverForm owner={owner} next={account?.next_owner ?? null} /> : null}
+      {org?.verified && org.owner_status === "accepted" ? <OrganizationHandoverForm owner={owner ?? null} next={account?.next_owner ?? null} /> : null}
       {org && user.email ? <OrganizationEmailForm email={user.email} orbit={account?.orbit === true} pendingEmail={user.new_email ?? null} domain={domain} /> : null}
 
       <OrganizationDetailsForm

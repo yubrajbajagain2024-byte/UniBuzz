@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 import { BadgeCheck, Building2 } from "lucide-react";
 import { ORGANIZATION_KINDS } from "@apartment-book/shared";
-import { setOrganizationAction } from "@/lib/staff/actions";
+import { decideOrganizationHandoverAction, setOrganizationAction } from "@/lib/staff/actions";
 import type { ConsoleOrganization } from "@/lib/staff/events";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -16,7 +16,8 @@ import { EmptyBox, Pill } from "@/components/staff/parts";
  * Clubs, departments and organizations: the unverified ones first, each with Verify / Unverify and Hide / Restore and
  * an optional note for the audit row. One with its own sign-in (migration 82) shows its account's address, its contact
  * details and the owner it named; Verify opens its account, and waits for that owner to accept. Verifying publishes the organization's pending events; unverifying or hiding
- * takes them off the campus again (the database does both).
+ * takes them off the campus again (the database does both). A hand-over that is waiting shows who agreed so far, with
+ * Approve (in place of an owner who cannot be reached; the person asked still has to accept) and Refuse.
  */
 export function EventOrganizationsPanel({ organizations }: { organizations: ConsoleOrganization[] }) {
   const [notes, setNotes] = useState<Record<string, string>>({});
@@ -29,6 +30,17 @@ export function EventOrganizationsPanel({ organizations }: { organizations: Cons
     setErrors((e) => ({ ...e, [id]: "" }));
     start(async () => {
       const res = await setOrganizationAction({ id, ...change, note: notes[id] });
+      if (!res.ok) setErrors((e) => ({ ...e, [id]: res.error }));
+      else setNotes((n) => ({ ...n, [id]: "" }));
+      setBusy(null);
+    });
+  }
+
+  function decideHandover(id: string, approve: boolean) {
+    setBusy(id);
+    setErrors((e) => ({ ...e, [id]: "" }));
+    start(async () => {
+      const res = await decideOrganizationHandoverAction({ id, approve, note: notes[id] });
       if (!res.ok) setErrors((e) => ({ ...e, [id]: res.error }));
       else setNotes((n) => ({ ...n, [id]: "" }));
       setBusy(null);
@@ -81,7 +93,12 @@ export function EventOrganizationsPanel({ organizations }: { organizations: Cons
                   {o.account_confirmed ? "" : " (not confirmed)"}{" "}
                   <Pill tone={o.account_orbit ? "green" : "amber"}>{o.account_orbit ? "university email: posts on Orbit" : "other email: reads Orbit"}</Pill>
                 </span>
-                {o.next_owner_username ? <span>Asked @{o.next_owner_username} to take over</span> : null}
+                {o.next_owner_username ? (
+                  <span data-testid="organization-handover-row">
+                    <span className="font-semibold">Hand-over</span> to @{o.next_owner_username}: they {o.handover_accepted ? "accepted" : "have not answered"}; the owner{" "}
+                    {o.handover_released ? "agreed" : "has not agreed"}
+                  </span>
+                ) : null}
                 <span>
                   <span className="font-semibold">Owner</span>{" "}
                   {o.owner_username ? (
@@ -120,6 +137,19 @@ export function EventOrganizationsPanel({ organizations }: { organizations: Cons
                 </Button>
               )}
             </div>
+            {o.next_owner_username ? (
+              <div className="flex flex-wrap items-center gap-2 text-xs text-gray-600">
+                <span>Hand-over to @{o.next_owner_username}:</span>
+                {o.handover_released ? null : (
+                  <Button type="button" variant="outline" size="sm" disabled={rowBusy} title="Agree in place of an owner who cannot be reached. The person asked still has to accept." onClick={() => decideHandover(o.id, true)}>
+                    Approve for the owner
+                  </Button>
+                )}
+                <Button type="button" variant="ghost" size="sm" className="text-red-600 hover:bg-red-50" disabled={rowBusy} onClick={() => decideHandover(o.id, false)}>
+                  Refuse
+                </Button>
+              </div>
+            ) : null}
             {errors[o.id] ? <p className="text-xs text-red-600">{errors[o.id]}</p> : null}
           </li>
         );

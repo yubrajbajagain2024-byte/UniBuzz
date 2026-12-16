@@ -352,9 +352,15 @@ begin
   end loop;
 end $$;
 drop function if exists public.block_organization_orbit_writes();
+drop trigger if exists organization_email_guard on auth.users;
+drop trigger if exists organization_email_change_guard on auth.users;
+drop function if exists public.organization_email_guard();
 
 -- 6. The organization account's own functions
 drop function if exists public.organization_handovers_mine();
+drop function if exists public.organization_handover_respond(uuid, boolean);
+drop function if exists public.organization_handover_settle(uuid);
+drop function if exists public.events_console_handover(uuid, boolean, text);
 drop function if exists public.organization_owner_respond(uuid, boolean);
 drop function if exists public.organization_account_set_owner(text);
 drop function if exists public.organization_account_save(jsonb);
