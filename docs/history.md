@@ -450,3 +450,21 @@ its file in `branches/`.
   wrapper in the app (`scripts/check-image-imports.mjs`). Tests: `signed-in-only` and `private-uploads` PGlite suites
   and staging scripts, the websites' e2e checks, the app on the Simulator against staging, testers' phones after the
   EAS update. Each migration went live alone after a full verified backup (docs/migrations.md has the checks).
+- **2026-12-16 08:16 UTC (02:16 CST):** migration 83 (`buzz-students`: Buzz is students' own) went live alone with the
+  owner's approval, before its branch was pushed. Until then a business account, calling the API by hand, could accept
+  Buzz's guidelines, read Buzz and post a reply or a Global buzz through the website's write API; nothing in the apps
+  offered it, and production's one business account had done none of it (no acceptance, buzz, reply or vote). Found
+  while writing organization accounts (`organization-accounts`, draft PR #150), whose brief gives them no Buzz. Before
+  it: a full backup (`before-migration-83`), staging 15/15; after it: both functions the migration's text, a student's
+  session passing and the business owner's refused (docs/migrations.md has the checks).
+- **2026-12-16:** `buzz-students` (Sunil, written by an AI session) retired after PR #151, merged at 09:47 UTC (merge
+  `0efe672`; the website's and the Master Admin Portal's production builds completed, neither changed: SQL, tests and
+  docs only), and deleted. What it brought: migration 83 and its rollback (`buzz_v2_account_ok()`, asked by
+  `buzz_v2_me()` and `buzz_v2_assert_writer()`), `supabase/tests/buzz-students.test.mjs` (68 checks; it fails on a
+  Buzz function the API can call that passes neither gate), `supabase/tests/staging/buzz-students.mjs`, and 83 in the
+  five rollout suites' lists. It had a branch and a pull request of its own at the owner's request, so the record of a
+  fix already live did not wait behind organization accounts (`organization-accounts`, draft PR #150) or share that
+  feature's rollback. Before the merge: `db:test` 77 suites, 2928 checks, 0 failures; `npm run check` 9/9. Left open:
+  organization accounts' own checks for that suite (they need migration 82's file, so they go into PR #150 once `main`
+  is merged into its branch), and the website's write API still moderating a refused account's text before the
+  database refuses it.

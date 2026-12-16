@@ -1,6 +1,7 @@
 # organization-accounts
 
-- **Owner:** Sunil. **As of 2026-12-16:** branched from `main` at `c390427`; draft PR #150. Written by an AI session.
+- **Owner:** Sunil. **As of 2026-12-16:** branched from `main` at `c390427`, with `main` at `5b18ff1` merged in the
+  same day (it brought migration 83); draft PR #150. Written by an AI session.
 - **Purpose:** organizations (clubs, departments, the university itself) get their own sign-up and login beside the
   student one, a profile like a student's, and official events; students may post events too, shown as unofficial.
   The owner's brief of 2026-12-15. It re-opens the decision of 2026-10-31 ("events come from two sources only"), at
@@ -31,10 +32,10 @@
 - An organization can later change its registration email from a non-university address to a university one. The new
   address must be confirmed by a code before it takes effect; once confirmed, the account gains Orbit posting and
   interaction.
-- Order of release (the owner, 2026-12-16): migration 83 has its own branch and pull request, merged first; this
-  branch then takes `main` by a merge (no rebase and no force-push: the branch is pushed). Migration 82 is applied on
-  its own and must be live on production before this branch merges or any app build ships from it. No merge into
-  `main` and no deploy until the owner says so.
+- Order of release (the owner, 2026-12-16): migration 83 had its own branch and pull request, merged first (PR #151,
+  09:47 UTC); this branch then took `main` by a merge (no rebase and no force-push: the branch is pushed). Migration
+  82 is applied on its own and must be live on production before this branch merges or any app build ships from it.
+  No merge of this branch into `main` and no deploy from it until the owner says so.
 
 **The owner's answers of 2026-12-16** to what the brief left open:
 
@@ -153,10 +154,11 @@ hand-over, each on their side.
 
 ## Known gaps and decisions still open
 
-- **Buzz in the database is migration 83**, live on production since 2026-12-16 (applied alone, ahead of 82): it
-  refuses business and organization accounts at every Buzz function and server write. It is on its own branch,
-  `buzz-students`, with its own pull request; this branch takes it from `main` once that merges. 82 on top of 83 is
-  rehearsed offline in that work (the schema is the one the file order gives).
+- **Buzz in the database is migration 83**, live on production since 2026-12-16 (applied alone, ahead of 82) and on
+  `main` since PR #151: it refuses business and organization accounts at every Buzz function and server write. This
+  branch has it from `main`, and adds the organization accounts' own checks to its suite
+  (`supabase/tests/buzz-students.test.mjs`): 82 applied on top of 83, as production will take it, a closed and an open
+  organization account refused, and the schema the one the file order gives.
 - **The two rules of 2026-12-16 have not met a real project.** The address rule is a trigger on `auth.users`, which
   Supabase Auth itself writes: offline it is tested against the harness's imitation of that table (with and without
   the `email_change` column). What Auth answers the account when the database refuses is not known (the apps never ask
@@ -202,9 +204,10 @@ hand-over, each on their side.
 
 ## Checks
 
-All on 2026-12-16, on the tree this note is committed with (before `main`, with migration 83, is merged in):
+All on 2026-12-16, on the tree this note is committed with (`main` at `5b18ff1`, with migration 83, merged in):
 
-- `npm run db:test`'s 77 suites, each run on its own, one after another: ✅ 77 passed, 3061 checks, 0 failures.
+- `npm run db:test`'s 78 suites, each run on its own, one after another: ✅ 78 passed, 3183 checks, 0 failures
+  (before the merge, without 83's suite: 77 suites, 3061 checks, 0 failures).
   Earlier failures were this branch's doing and are fixed here: `business-hours.test.mjs` rolled 57 back with 82 in
   place (see Known gaps), and the five rollout rehearsals (`stories-`, `events-`, `story-actions-`, `discover-buzz-`
   and `production-rollout`) needed 82 in their lists of migrations that came later.
@@ -220,6 +223,9 @@ All on 2026-12-16, on the tree this note is committed with (before `main`, with 
     a hand-over naming themselves, non-staff and staff without their second factor refused;
   - *an owner or a maker who deletes their own account*: no organization left pointing at nobody, and that
     organization's hand-over taking the person asked and staff.
+- `node supabase/tests/buzz-students.test.mjs`: ✅ 122/122 (68 on `main`). This branch adds: migration 82 applied on
+  top of 83, as production will take it; a closed organization account and an open one that posts on Orbit refused
+  every Buzz call and server write, nothing of theirs kept; the schema the one the file order gives.
 - `npm run check -- --concurrency=1 --cache=local:r`: ✅ 9/9 tasks, none cached (typecheck of shared, moderation,
   web, admin and mobile; lint and build of web and admin; the app's route and image guards).
 - `npm run test:shared`: ✅ 348/348 (15 of them `packages/shared/tests/organization-accounts.test.mjs`).
@@ -239,10 +245,7 @@ All on 2026-12-16, on the tree this note is committed with (before `main`, with 
 2. The owner's read of production's Auth settings (their token, read-only): whether the "Change email address" email
    prints the code, whether both addresses confirm, which sender. Changing the template and a test with a real mailbox
    wait on what that shows.
-3. `buzz-students`' pull request (#151) merges, on the owner's word. Then `main` is merged into this branch (the
-   owner, 2026-12-16: no rebase and no force-push on a pushed branch), bringing 83 and the organization accounts'
-   additions to its suite (local branch `buzz-students-on-82`).
-4. Each with the owner's approval, one at a time: a backup and 82 on production, applied alone (83 is recorded after
+3. Each with the owner's approval, one at a time: a backup and 82 on production, applied alone (83 is recorded after
    it, so `db:setup` would refuse it without `ALLOW_OUT_OF_ORDER=1`), the merge (which deploys both sites), the app's
    update (after PR #142's packages, which the owner is holding as of 2026-12-16).
-5. A look at the screens in a browser and on a simulator against staging.
+4. A look at the screens in a browser and on a simulator against staging.

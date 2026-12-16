@@ -40,7 +40,10 @@ migration's production status is in [docs/migrations.md](../docs/migrations.md).
   (`upload_visible()`, migration 80, run as the reader; staff with their second factor see all). A new table or column
   that holds an upload's address must be added to `upload_visible()`, or its photo is blank for everyone but the
   uploader. A post's and a story's photos must be their author's own uploads. Buzz anonymity depends on only the
-  `buzz_v2_*` functions deciding what leaves the database.
+  `buzz_v2_*` functions deciding what leaves the database. **Buzz is students' own (migration 83):** a new Buzz function
+  the API can call starts with `buzz_v2_me()` or `buzz_v2_viewer()`, and a new server write with
+  `buzz_v2_assert_writer()`; they refuse accounts that are not students' (`buzz_v2_account_ok()`), and
+  `tests/buzz-students.test.mjs` fails on a Buzz function that asks neither.
 - **Since migration 22, `profiles` and `notifications` are granted column by column.** A migration
   that adds a column to either must also
   `grant select (that_column) on public.<table> to authenticated` (not `anon`, since 79), or the API cannot read it
@@ -122,7 +125,8 @@ Supabase's `auth` and `storage` schemas.
   (`--restore`); `private-uploads.mjs`, migrations 80 and 81 the same way (needs 79): who gets a signed link to whose
   photo through the apps' own upload code, nothing signed out (`--restore`); `admin-e2e-accounts.mjs`, the staging staff
   admin, staff moderator and student for CampConnect Admin's browser check (`create`, `env`, `qr`, `delete`);
-  `admin-authority.mjs`, migration 67 applied, checked through Auth and the REST API, rolled back and applied again
+  `buzz-students.mjs`, migration 83 the same way: what a business account reaches in Buzz before it and after
+  (`--restore`); `admin-authority.mjs`, migration 67 applied, checked through Auth and the REST API, rolled back and applied again
   (`--restore` leaves it rolled back); `event-engagement.mjs`, events' likes, comments and who is going (migration 69,
   applied when missing) through the app's own code (`--restore` rolls it back); and
   `release-rehearsal.mjs`, which rehearses a release step by step (see its header) and expects every
