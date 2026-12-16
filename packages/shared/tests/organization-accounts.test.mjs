@@ -219,6 +219,8 @@ test("a refusal on purpose is told apart from a failure, and has a notice of its
   for (const other of ["Buzz didn't load. That's on us.", "That buzz isn't available.", new Error("Network request failed"), null, undefined, 42, {}]) {
     assert.equal(access.isBuzzStudentsOnly(other), false);
   }
+  const buzzMigration = (await import("node:fs")).readFileSync(new URL("../../../supabase/migrations/20261217000000_buzz_students.sql", import.meta.url), "utf8");
+  assert.ok(buzzMigration.includes(`raise exception 'buzz:forbidden:${access.BUZZ_STUDENTS_ONLY_REFUSAL}'`), "migration 83 says something else");
   // Orbit for an organization that reads: the same sentence the database raises.
   assert.equal(access.isOrbitReadOnlyRefusal(new Error(ORGANIZATION_ORBIT_READ_ONLY)), true);
   assert.equal(access.isOrbitReadOnlyRefusal("Could not update your like."), false);
