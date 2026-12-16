@@ -6,6 +6,10 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
 
 ## Completed (on `main`)
 
+- **Buzz is students' own in the database** (2026-12-16, PR #151, migration 83, live; [history.md](history.md)): a
+  business account is refused at every Buzz function and server write; before, one calling the API by hand could read
+  Buzz and post through the website's write API. Nobody had. Left for later: the website's write API moderates a
+  refused account's text before the database refuses it.
 - **Signed in only, and private uploads** (2026-12-14, PRs #146 to #148, migrations 79 to 81; [history.md](history.md)):
   signed out, the website and the app show only Log in, Sign up and the public pages, and the database refuses the rest;
   show/hide on every password field; a link opened signed out in the app returns to its screen after logging in;
