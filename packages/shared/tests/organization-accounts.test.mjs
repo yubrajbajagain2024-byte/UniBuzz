@@ -185,3 +185,116 @@ test("the database's refusal of an organization leaving its university address i
   // Supabase's general report of a failure is not about an address: it stays what it was.
   assert.equal(authErrorMessage("Error updating user"), "Error updating user");
 });
+
+// --- What an account may open, and the words for it (packages/shared/src/account-access.ts) --------------------------
+// Each test below holds one finding of the look at the screens on staging (2026-12-16) in place.
+const access = await import("../src/account-access.ts");
+const { ORGANIZATION_ORBIT_READ_ONLY } = await import("../src/business.ts");
+
+test("one answer for what each kind of account opens", () => {
+  const student = access.accountAccess("student");
+  assert.deepEqual(student, { buzz: true, explore: true, startsChats: true, orbit: true, events: true });
+  // Nothing changes for students, staff, or a profile from before the roles.
+  for (const role of ["admin", null, undefined, "something-new"]) assert.deepEqual(access.accountAccess(role), student);
+  assert.deepEqual(access.accountAccess("student", false), student, "a student is never 'reading'");
+  const posting = access.accountAccess("organization", true);
+  assert.deepEqual(posting, { buzz: false, explore: false, startsChats: false, orbit: true, events: true });
+  const reading = access.accountAccess("organization", false);
+  assert.deepEqual(reading, { buzz: false, explore: false, startsChats: false, orbit: false, events: true });
+  // Not known yet counts as reading: a screen that has not heard never offers the camera.
+  assert.deepEqual(access.accountAccess("organization"), reading);
+  assert.deepEqual(access.accountAccess("organization", null), reading);
+  for (const role of ["business_owner", "business_staff"]) {
+    assert.deepEqual(access.accountAccess(role, true), { buzz: false, explore: false, startsChats: false, orbit: false, events: false });
+  }
+  // Every role the database knows is answered for.
+  for (const role of USER_ROLES) assert.equal(typeof access.accountAccess(role).buzz, "boolean");
+});
+
+test("a refusal on purpose is told apart from a failure, and has a notice of its own", () => {
+  // Buzz (migration 83): the database's sentence, however it arrives.
+  assert.equal(access.isBuzzStudentsOnly("Buzz is for students."), true);
+  assert.equal(access.isBuzzStudentsOnly(new Error("buzz:forbidden:Buzz is for students.")), true);
+  assert.equal(access.isBuzzStudentsOnly({ message: "Buzz is for students.", code: "forbidden" }), true);
+  for (const other of ["Buzz didn't load. That's on us.", "That buzz isn't available.", new Error("Network request failed"), null, undefined, 42, {}]) {
+    assert.equal(access.isBuzzStudentsOnly(other), false);
+  }
+  // Orbit for an organization that reads: the same sentence the database raises.
+  assert.equal(access.isOrbitReadOnlyRefusal(new Error(ORGANIZATION_ORBIT_READ_ONLY)), true);
+  assert.equal(access.isOrbitReadOnlyRefusal("Could not update your like."), false);
+  // The notices blame nothing and nobody: no "didn't load", no "on us", no "try again", no "error".
+  for (const key of ["buzz", "explore", "orbit"]) {
+    const n = access.ACCESS_NOTICES[key];
+    assert.ok(n.title.length > 0 && n.body.length > 0);
+    assert.doesNotMatch(`${n.title} ${n.body}`, /didn.t load|on us|try again|error|went wrong/i);
+    assert.equal(access.accessNoticeKey(key), key);
+  }
+  assert.equal(access.ACCESS_NOTICES.orbit.body, ORGANIZATION_ORBIT_READ_ONLY);
+  for (const other of ["", "Buzz", "listings", null, undefined, ["buzz"]]) assert.equal(access.accessNoticeKey(other), null);
+});
+
+test("an organization that only reads Orbit is not told to post or share Stories", () => {
+  assert.match(access.exploreNoticeBody(true), /Post, share Stories and publish events/);
+  const reading = access.exploreNoticeBody(false);
+  assert.match(reading, /Publish events instead/);
+  assert.doesNotMatch(reading, /^.*\bPost, share Stories\b/);
+  assert.match(reading, /with a university email/);
+  for (const body of [access.exploreNoticeBody(true), reading]) assert.ok(body.startsWith(access.ACCESS_NOTICES.explore.body));
+});
+
+test("the staff views say which of the two an organization is in the same words", () => {
+  assert.equal(access.organizationOrbitLabel(true), "university email: posts on Orbit");
+  assert.equal(access.organizationOrbitLabel(false), "other email: reads Orbit");
+});
+
+test("an empty list of conversations never tells an organization to write first", () => {
+  const organization = access.messagesEmptyText("organization");
+  assert.doesNotMatch(organization, /listing owner|start a new chat/i);
+  assert.match(organization, /reply/);
+  for (const role of ["student", "admin", null, undefined]) assert.match(access.messagesEmptyText(role), /start a new chat/);
+});
+
+test("Log in and Forgot password do not call the address a university email", () => {
+  assert.equal(access.SIGN_IN_COPY.emailLabel, "Email");
+  for (const words of Object.values(access.SIGN_IN_COPY)) assert.doesNotMatch(words, /university/i);
+});
+
+test("the owner field never offers again the person who said no", () => {
+  assert.equal(access.ownerFieldValue("ann", "invited"), "ann");
+  assert.equal(access.ownerFieldValue("ann", "accepted"), "ann");
+  assert.equal(access.ownerFieldValue("ann", "declined"), "");
+  assert.equal(access.ownerFieldValue("ann", "none"), "");
+  for (const status of ["invited", "accepted", "declined", "none", null, undefined]) {
+    assert.equal(access.ownerFieldValue(null, status), "");
+    assert.equal(access.ownerFieldValue("", status), "");
+  }
+  assert.equal(access.ownerFieldValue("ann", null), "");
+});
+
+test("the profile's contact email and the sign-in email are two things, told apart by name", () => {
+  const copy = access.ORGANIZATION_EMAIL_COPY;
+  assert.notEqual(copy.signInTitle, copy.contactLabel);
+  assert.match(copy.signInNote, /not shown on your profile/);
+  assert.match(copy.contactHint, /Shown on your profile/);
+  assert.match(copy.contactHint, /separate from your sign-in email/);
+  assert.equal(access.contactEmailStanding(null, "club@txstate.edu"), "none");
+  assert.equal(access.contactEmailStanding("  ", "club@txstate.edu"), "none");
+  assert.equal(access.contactEmailStanding("Club@TXState.edu ", "club@txstate.edu"), "same");
+  assert.equal(access.contactEmailStanding("hello@club.org", "club@txstate.edu"), "different");
+  assert.equal(access.contactEmailLine(null, "club@txstate.edu"), "Your profile shows no contact email.");
+  assert.match(access.contactEmailLine("club@txstate.edu", "club@txstate.edu"), /this address/);
+  assert.equal(access.contactEmailLine("hello@club.org", "club@txstate.edu"), "Your profile shows hello@club.org as its contact email.");
+});
+
+test("after the sign-in email changes, only a profile left showing the old one is offered the new one", () => {
+  // The finding: registered with an outside address, shown on the profile; changed to the university's; the profile kept the old one.
+  assert.equal(access.contactEmailIsStale("club@gmail.com", "club@gmail.com", "club@txstate.edu"), true);
+  assert.equal(access.contactEmailIsStale("Club@Gmail.com", "club@gmail.com ", "club@txstate.edu"), true);
+  // An address chosen apart from the sign-in email is the organization's own choice, and none shown stays none.
+  assert.equal(access.contactEmailIsStale("hello@club.org", "club@gmail.com", "club@txstate.edu"), false);
+  assert.equal(access.contactEmailIsStale(null, "club@gmail.com", "club@txstate.edu"), false);
+  assert.equal(access.contactEmailIsStale("", "club@gmail.com", "club@txstate.edu"), false);
+  // Nothing changed, or it already shows the new one.
+  assert.equal(access.contactEmailIsStale("club@txstate.edu", "club@gmail.com", "club@txstate.edu"), false);
+  assert.equal(access.contactEmailIsStale("club@gmail.com", "club@gmail.com", "club@gmail.com"), false);
+});
