@@ -17,6 +17,10 @@
 // tool for the two things a browser cannot do on staging: the codes of a change of address (staging's mailer sends two
 // emails an hour and refuses made-up addresses) and an hour passing between two requests to hand over. Run it once
 // per `create`: it walks the account from closed to open and back. Screenshots go to e2e/screenshots/organization-accounts/.
+//
+// The checks of 2026-12-16's fixes (the notices on Home, a like that says why, the empty Messages list, the sign-in
+// and public contact emails, a first hand-over with no hour moved) were written after its last run on staging and
+// have not run: expect a selector or two of theirs to need correcting.
 import fs from "node:fs";
 import { execFileSync } from "node:child_process";
 import { chromium } from "playwright";
@@ -193,18 +197,47 @@ await check("Home opens for it without a Buzz tab, with the note about reading O
   await shot(page, "08-home-reading");
   await open(page, "/?tab=buzz");
   expect(await page.locator('[data-testid="home-tab-buzz"]').count() === 0 && !(await errorScreen(page)), "Buzz showed");
+  // Kept out on purpose: a notice in plain words, never a failed load with Retry.
+  await tid(page, "access-notice").waitFor();
+  const said = await tid(page, "access-notice").innerText();
+  expect(said.includes("Buzz is for students") && !/didn.t load|on us|try again|retry/i.test(await text(page)), `Buzz's address said: ${said.slice(0, 160)}`);
+  await shot(page, "08-buzz-notice");
 });
 await check("no listings, no Buzz pages, no post while it reads, no conversation it starts", async () => {
   const page = people.org;
   const wrong = [];
-  for (const [p, want] of [["/apartments", "/"], ["/roommates", "/"], ["/marketplace", "/"], ["/buzz/mine", "/"], [`/buzz/${S.ids.buzz}`, "/"], ["/posts/new", "/organization"], ["/reels/new", "/organization"]]) {
+  for (const [p, want, notice] of [["/apartments", "/", "explore"], ["/roommates", "/", "explore"], ["/marketplace", "/", "explore"], ["/buzz/mine", "/", "buzz"], [`/buzz/${S.ids.buzz}`, "/", "buzz"], ["/posts/new", "/organization"], ["/reels/new", "/organization"]]) {
     await open(page, p);
     if (path(page) !== want) wrong.push(`${p} → ${path(page)}`);
+    // Sent home from a page it is kept out of: Home says which and why.
+    else if (notice && (await tid(page, "access-notice").getAttribute("data-notice").catch(() => null)) !== notice) wrong.push(`${p}: Home shows no ${notice} notice`);
   }
   expect(wrong.length === 0, wrong.join(", "));
+  // While it reads, Explore's notice does not tell it to post or share Stories.
+  await open(page, "/apartments");
+  const explore = await tid(page, "access-notice").innerText();
+  expect(explore.includes("Explore is for students") && !explore.includes("Post, share Stories"), `Explore's notice said: ${explore.slice(0, 200)}`);
+  await shot(page, "09-explore-notice");
   await open(page, "/messages/new");
   await tid(page, "organization-no-new-chat").waitFor();
   await shot(page, "09-no-new-chat");
+});
+await check("while it reads, a like says why and sends nothing; its empty Messages list does not tell it to write first", async () => {
+  const page = people.org;
+  await open(page, `/posts/${S.ids.post}`);
+  const like = page.locator('button[aria-label="Like"]').first();
+  await like.waitFor();
+  await like.click();
+  await tid(page, "access-notice-bar").waitFor();
+  expect((await tid(page, "access-notice-bar").innerText()).includes("reads Orbit"), "the notice does not say it reads Orbit");
+  expect((await like.getAttribute("aria-pressed")) === "false", "the heart stayed on");
+  await shot(page, "09-like-notice");
+  await open(page, "/messages");
+  const body = await text(page);
+  expect(!/Message a listing owner|start a new chat/i.test(body), "its Messages tell it to message a listing owner or to start a chat");
+  expect(body.includes("People who message your organization appear here"), "its empty list has no words of its own");
+  expect(await page.locator('a[aria-label="New message"]').count() === 0, "its list offers a new message");
+  await shot(page, "09-messages-empty");
 });
 await check("the website's Buzz API refuses it: no buzz, no reply", async () => {
   const page = people.org;
@@ -272,6 +305,11 @@ const NEW_EMAIL = `unibuzz-e2e-org-${S.run}-club@txstate.edu`;
 await check("an outside address is refused by the form itself; a university one goes to Supabase Auth, whose answer is shown", async () => {
   const page = await open(people.org, "/organization");
   const form = tid(page, "organization-email");
+  // Two addresses, told apart by name: the one it signs in with, and the one its profile shows.
+  const words = await form.innerText();
+  expect(words.includes("Sign-in email") && words.includes("not shown on your profile") && !words.includes("Registration email"), "the section does not say it is the sign-in email");
+  expect((await tid(page, "organization-contact-line").innerText()).includes("contact email"), "the section does not say what the profile shows");
+  expect((await tid(page, "organization-details").innerText()).includes("Public contact email"), "the details do not call the profile's address the public contact email");
   await form.locator("#new-email").fill(`somebody-${S.run}@gmail.com`);
   await form.locator("button[type=submit]").first().click();
   await form.getByText("Use an address at your own university's domain.").waitFor();
@@ -298,7 +336,14 @@ await check("with the codes entered (both addresses, where the project asks both
     await f.getByRole("button", { name: "Confirm" }).click();
     await page.waitForTimeout(3500);
   }
+  // The profile was left showing the address it no longer signs in with: the new one is offered in its place, once.
+  await tid(page, "organization-contact-stale").waitFor();
+  await shot(page, "14-contact-stale");
+  await tid(page, "organization-contact-stale").getByRole("button").click();
+  await page.getByText("Your profile now shows").waitFor();
   await open(page, "/organization");
+  expect((await tid(page, "organization-contact-line").innerText()).includes("this address as its contact email too"), "the profile does not show the new address");
+  expect((await page.locator("#contactEmail").inputValue()) === NEW_EMAIL, "the details form still holds the old contact email");
   const body = await text(page);
   expect(body.includes(`signed in as ${NEW_EMAIL}`), "the page does not show the new address");
   expect(!body.includes("On Orbit you read"), "it still says it reads Orbit");
@@ -319,8 +364,8 @@ await check("from a university address the form still refuses an outside one", a
 });
 
 // --- Handing over ---------------------------------------------------------------------------------------------------------------
-const ask = async (username) => {
-  tool("hour");
+const ask = async (username, { hour = true } = {}) => {
+  if (hour) tool("hour");
   const page = await open(people.org, "/organization");
   const section = tid(page, "organization-handover");
   await section.locator("#handover-owner").fill(`@${username}`);
@@ -330,7 +375,8 @@ const ask = async (username) => {
 };
 const ownerShown = async () => { const page = await open(people.cara, `/organizations/${ORG}`); return text(page); };
 await check("it asks Bob to take over: the request waits for two answers, and one answer changes nothing", async () => {
-  const page = await ask(A.bob.username);
+  // No hour is moved first: its owner was invited minutes ago, and that invitation is not a hand-over.
+  const page = await ask(A.bob.username, { hour: false });
   await shot(page, "16-handover-asked");
   const bob = await open(await as("bob"), `/organizations/${ORG}`);
   await tid(bob, "owner-handover").waitFor();

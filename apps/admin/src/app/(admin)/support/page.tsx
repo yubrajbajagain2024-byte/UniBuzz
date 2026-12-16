@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, BadgeCheck, Building2, Inbox, Scale } from "lucide-react";
+import { organizationOrbitLabel } from "@apartment-book/shared";
 import { requireStaff, hasRole } from "@/lib/admin";
 import { fetchBusinessOpsOverview, fetchConsoleOrganizations, fetchQueueCounts, hasBusinessRole, maybeDeployed } from "@/lib/console/server";
 import { plural } from "@/lib/utils";
@@ -120,7 +121,7 @@ export default async function SupportPage() {
                     <span>
                       <span className="font-semibold">Account</span> {o.account_email ?? "unknown address"}
                       {o.account_confirmed ? "" : " (not confirmed)"}{" "}
-                      <Pill tone={o.account_orbit ? "green" : "amber"}>{o.account_orbit ? "university email: posts on Orbit" : "other email: reads Orbit"}</Pill>
+                      <Pill tone={o.account_orbit ? "green" : "amber"}>{organizationOrbitLabel(o.account_orbit === true)}</Pill>
                     </span>
                     {o.next_owner_username ? <span>Hand-over to @{o.next_owner_username} waiting</span> : null}
                     <span>

@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { BadgeCheck, Building2 } from "lucide-react";
-import { ORGANIZATION_KINDS } from "@apartment-book/shared";
+import { ORGANIZATION_KINDS, organizationOrbitLabel } from "@apartment-book/shared";
 import { decideOrganizationHandoverAction, setOrganizationAction } from "@/lib/staff/actions";
 import type { ConsoleOrganization } from "@/lib/staff/events";
 import { Avatar } from "@/components/ui/avatar";
@@ -91,7 +91,7 @@ export function EventOrganizationsPanel({ organizations }: { organizations: Cons
                 <span>
                   <span className="font-semibold">Account</span> {o.account_email ?? "unknown address"}
                   {o.account_confirmed ? "" : " (not confirmed)"}{" "}
-                  <Pill tone={o.account_orbit ? "green" : "amber"}>{o.account_orbit ? "university email: posts on Orbit" : "other email: reads Orbit"}</Pill>
+                  <Pill tone={o.account_orbit ? "green" : "amber"}>{organizationOrbitLabel(o.account_orbit === true)}</Pill>
                 </span>
                 {o.next_owner_username ? (
                   <span data-testid="organization-handover-row">

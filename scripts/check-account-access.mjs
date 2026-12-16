@@ -1,0 +1,121 @@
+// What an account is kept out of on purpose (Buzz and Explore for an organization, the create flow and likes for one
+// that only reads Orbit) is decided in one place, packages/shared/src/account-access.ts, and unit-tested there. This
+// checks the other half, which no unit test reaches: that the screens of the website, the app and the staff views
+// still ask it. Each rule below holds one finding of the look at the screens on staging (2026-12-16) in place; the app
+// has no test runner, and the website's browser scenario (apps/web/e2e/organization-accounts.mjs) needs staging.
+// Run by `npm run typecheck` and `npm run check`; it reads source files and nothing else.
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+const APP = "apps/mobile/src";
+const WEB = "apps/web/src";
+const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
+const exists = (rel) => fs.existsSync(path.join(ROOT, rel));
+function files(rel) {
+  return fs.readdirSync(path.join(ROOT, rel), { withFileTypes: true }).flatMap((e) => {
+    const child = `${rel}/${e.name}`;
+    return e.isDirectory() ? files(child) : /\.(tsx?|jsx?)$/.test(e.name) ? [child] : [];
+  });
+}
+
+const failures = [];
+let rules = 0;
+/** One rule: `ok` must hold for the file, or the reason is reported with it. */
+function rule(file, ok, why) {
+  rules++;
+  if (!exists(file)) return failures.push(`${file}: the file is gone (${why})`);
+  if (!ok(read(file))) failures.push(`${file}: ${why}`);
+}
+const has = (...needles) => (text) => needles.every((n) => (n instanceof RegExp ? n.test(text) : text.includes(n)));
+const lacks = (...needles) => (text) => needles.every((n) => !(n instanceof RegExp ? n.test(text) : text.includes(n)));
+
+// --- 1. Buzz is for students: a notice, never a failed load ---------------------------------------------------------
+for (const file of [...files(`${APP}/app/buzz`), `${APP}/app/create/buzz.tsx`]) {
+  rule(file, has("useAccountAccess", /<AccessNotice notice="buzz"/), "a Buzz screen must show the students-only notice to an account that is not a student's, before anything of Buzz is asked");
+}
+rule(`${APP}/components/buzz/ui.tsx`, has("isBuzzStudentsOnly"), "the app's Buzz ErrorState must draw \"Buzz is for students.\" as the notice, without \"Try again\"");
+rule(`${WEB}/components/buzz/ui.tsx`, has("isBuzzStudentsOnly"), "the website's Buzz ErrorState must draw \"Buzz is for students.\" as the notice, without Retry");
+rule(`${WEB}/app/(app)/buzz/layout.tsx`, has('refuseOrganizationAccount("buzz")'), "the website's Buzz pages must send an organization home with the Buzz notice");
+rule(`${WEB}/app/(app)/page.tsx`, has('redirect("/?notice=buzz")', "accessNoticeKey", 'data-testid="access-notice"'), "Home must say why an account was sent there from Buzz or Explore");
+
+// --- 2. Explore is for students ------------------------------------------------------------------------------------
+for (const file of [`${APP}/app/housing.tsx`, `${APP}/app/compose/listing.tsx`, `${APP}/app/compose/listing-form.tsx`, `${APP}/app/compose/listing-preview.tsx`, `${APP}/app/create/apartment.tsx`, `${APP}/app/create/item.tsx`, `${APP}/app/create/roommate.tsx`]) {
+  rule(file, has("<NoExploreNotice />"), "an Explore screen must show the notice to an organization account");
+}
+rule(`${APP}/components/organization/no-explore-notice.tsx`, has("exploreNoticeBody(access.orbit)"), "the Explore notice must not tell an organization that only reads Orbit to post or share Stories");
+for (const area of ["apartments", "roommates", "marketplace"]) {
+  rule(`${WEB}/app/(app)/${area}/layout.tsx`, has("refuseOrganizationAccount()"), "an Explore page of the website must send an organization home with the Explore notice");
+}
+rule(`${WEB}/lib/auth.ts`, has("redirect(`/?notice=${notice}`)"), "the website's refusal must carry the notice to Home");
+
+// --- 3. An organization that only reads Orbit has no creation tool --------------------------------------------------
+rule(`${APP}/app/compose/_layout.tsx`, has("useAccountAccess", /<AccessNotice notice="orbit"/, "!known"), "the create flow must wait until the account's standing is known and show the notice to one that only reads Orbit");
+for (const kind of ["post", "reel"]) {
+  rule(`${APP}/app/create/${kind}.tsx`, (t) => t.includes('pathname: "/compose"') && !t.includes("expo-camera"), "an old create link must hand over to /compose (whose layout is the gate) and open no camera of its own");
+  rule(`${WEB}/app/(app)/${kind}s/new/page.tsx`, has("refuseReadingOrganization()"), "the website's create page must send a reading organization to its email");
+}
+// Nothing outside the create flow opens a camera: every way to one passes the gate above.
+rules++;
+for (const f of files(`${APP}/app`)) {
+  if (!f.startsWith(`${APP}/app/compose/`) && /from ["']expo-camera["']/.test(read(f))) failures.push(`${f}: a camera outside app/compose is not behind the create flow's gate`);
+}
+rule(`${APP}/components/home/create-menu.ts`, has("orbitReadOnlyAlert(router)"), "the create buttons must tell a reading organization why, before opening anything");
+rule(`${APP}/components/home/stories-tray.tsx`, has("!access.orbit && !mine"), "the story tray must not offer \"+\" to an account that cannot share a story");
+rule(`${APP}/components/profile/profile-view.tsx`, has("access.orbit ? copy[tab].action : undefined"), "an empty profile tab must not offer \"Create post\" to an account that cannot post");
+rule(`${APP}/components/home/for-you-section.tsx`, has("<OrbitReadOnlyNote />"), "the app's Orbit feed must carry the reading note the website's Home has");
+rule(`${APP}/components/engagement.tsx`, has("orbitReadOnlyAlert(router)", 'targetType !== "event"'), "a like by a reading organization must be told why (an event's like passes)");
+rule(`${APP}/components/comments.tsx`, has("orbitReadOnlyAlert(router)", 'targetType !== "event"'), "a comment by a reading organization must be told why (an event's comment passes)");
+rule(`${WEB}/components/posts/like-button.tsx`, has("useViewerAccess", 'viewer.tell("orbit")'), "the website's like must tell a reading organization why");
+rule(`${WEB}/components/posts/comments-section.tsx`, has("useViewerAccess", 'viewer.tell("orbit")'), "the website's comment must tell a reading organization why");
+rule(`${WEB}/app/(app)/layout.tsx`, has("<ViewerAccessProvider orbit={orbit}>"), "the website's layout must hand the account's Orbit standing to the like and comment buttons");
+
+// --- 4. The words come from one place -------------------------------------------------------------------------------
+rules++;
+for (const dir of [APP, WEB, "apps/admin/src"]) {
+  for (const f of files(dir)) {
+    // Code only: a comment may quote the words.
+    const text = read(f).split("\n").filter((line) => !/^\s*(\/\/|\*|\/\*|\{\/\*)/.test(line)).join("\n");
+    for (const phrase of ["Buzz is for students", "Explore is for students", "posts on Orbit\"", "reads Orbit\""]) {
+      if (text.includes(`"${phrase}`)) failures.push(`${f}: "${phrase}" is written out here; use packages/shared's account-access.ts so every screen says the same`);
+    }
+  }
+}
+for (const file of [`${WEB}/components/staff/events-organizations.tsx`, "apps/admin/src/app/(admin)/support/page.tsx"]) {
+  rule(file, has("organizationOrbitLabel("), "a staff view must name an organization's Orbit standing in the shared words");
+}
+
+// --- 5. The organization's own screens ------------------------------------------------------------------------------
+// The answers to an invitation or a hand-over are stacked: side by side, "Keep the account" was cut short on a small iPhone.
+rule(`${APP}/app/organizations/[id].tsx`, (t) => {
+  const answers = t.split("\n").filter((line) => /onPress=\{\(\) => void answer\(/.test(line));
+  const style = /answers:\s*\{([^}]*)\}/.exec(t)?.[1] ?? "row";
+  return answers.length >= 6 && answers.every((line) => !/flex:\s*1/.test(line)) && !/flexDirection:\s*"row"/.test(style) && (t.match(/<View style=\{styles\.answers\}>/g) ?? []).length === 3;
+}, "the Accept / Decline, Hand it over / Keep the account buttons must sit in the stacked `answers` column at full width");
+// Closed, the screen has no bar: the status bar's height is kept clear outside the scroll view.
+rule(`${APP}/components/organization/organization-account-panel.tsx`, (t) => t.includes("closed && { paddingTop: insets.top }") && !/contentContainerStyle=\{\{[^}]*insets\.top/.test(t), "the closed organization's screen must keep the status bar clear outside its scroll view, not as scrolling padding");
+rule(`${APP}/components/organization/organization-account-panel.tsx`, has("ownerFieldValue(state.owner?.username, o.owner_status)", "ownerFieldValue(namedOwner, ownerStatus)"), "the owner field must stop offering someone who declined or stepped down");
+rule(`${WEB}/components/organization/account-forms.tsx`, has("status === \"declined\" ? \"\""), "the website's owner field must stay empty after a decline");
+
+// --- 6. Log in, Messages, and the two addresses ---------------------------------------------------------------------
+for (const file of [`${APP}/app/(auth)/login.tsx`, `${APP}/app/(auth)/forgot-password.tsx`]) {
+  rule(file, (t) => t.includes("SIGN_IN_COPY.emailLabel") && !/university email/i.test(t), "Log in and Forgot password must not call the address a university email (organizations sign in with any)");
+}
+rule(`${WEB}/components/auth/auth-forms.tsx`, (t) => (t.match(/SIGN_IN_COPY\.emailLabel/g) ?? []).length === 2, "the website's Log in and Forgot password must use the shared label");
+rule(`${WEB}/app/(app)/messages/layout.tsx`, has("messagesEmptyText(role)", "newChat: null"), "an organization's Messages must have no \"New message\" and its own empty text");
+rule(`${APP}/app/(tabs)/messages.tsx`, has("Organizations reply to people who mes"), "the app's Messages must keep an organization's own empty text");
+for (const file of [`${APP}/components/organization/organization-account-panel.tsx`, `${WEB}/components/organization/account-forms.tsx`]) {
+  rule(file, (t) => t.includes("ORGANIZATION_EMAIL_COPY.contactLabel") && t.includes("ORGANIZATION_EMAIL_COPY.contactHint") && !/label="Contact email"/.test(t), "the profile's address must be labelled the public contact email, apart from the sign-in email");
+}
+for (const file of [`${APP}/components/organization/organization-account-extras.tsx`, `${WEB}/components/organization/account-forms.tsx`]) {
+  rule(file, (t) => t.includes("ORGANIZATION_EMAIL_COPY.signInTitle") && t.includes("contactEmailLine(") && !t.includes("Registration email"), "the sign-in email's section must be named so and say which address the profile shows");
+}
+rule(`${APP}/components/organization/organization-account-extras.tsx`, has("contactEmailIsStale(", "onContactEmail(address)"), "after the sign-in email changes the app must offer the new one for a profile left showing the old");
+rule(`${WEB}/lib/actions/organization.ts`, has("contactEmailIsStale(", "showSignInEmailOnProfileAction"), "after the sign-in email changes the website must offer the new one for a profile left showing the old");
+
+if (failures.length > 0) {
+  console.error(`✗ account access: ${failures.length} of ${rules} rules do not hold\n  ${failures.join("\n  ")}`);
+  process.exit(1);
+}
+console.log(`✓ account access: ${rules} rules hold on the website, the app and the staff views`);
