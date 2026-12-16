@@ -5,11 +5,13 @@ import { notFound } from "next/navigation";
 import { Bookmark, Clapperboard, Grid3x3, Heart, Lock, Store, type LucideIcon } from "lucide-react";
 import {
   getFollowStats,
+  getOrganizationWithOwner,
   getProfile,
   getProfileSectionAccess,
   getProfileStats,
   groupClassesByTerm,
   isBlocked,
+  isOrganizationRole,
   ITEM_STATUSES,
   LISTING_STATUSES,
   listApartmentsByOwner,
@@ -33,12 +35,13 @@ import {
   type ProfileStats,
   type ProfileTile,
 } from "@apartment-book/shared";
-import { getCurrentUser } from "@/lib/auth";
+import { getCurrentProfile, getCurrentUser } from "@/lib/auth";
 import { getSiteUrl } from "@/lib/env";
 import { firstNameOf, isProfileTab, isSectionTab, PROFILE_TABS, profileHandle, profileTabHref, sectionVisibility, type ProfileTab } from "@/lib/profile";
 import { createClient } from "@/lib/supabase/server";
-import { errorMessage, firstParam } from "@/lib/utils";
+import { errorMessage, firstParam, requestNow } from "@/lib/utils";
 import { LinkButton } from "@/components/ui/button";
+import { OrganizationInfo } from "@/components/organization/organization-info";
 import { ListingsGrid, type ProfileListing } from "@/components/profile/listings-grid";
 import { ProfileClasses } from "@/components/profile/profile-classes";
 import { ProfileGrid } from "@/components/profile/profile-grid";
@@ -146,14 +149,16 @@ export default async function ProfilePage({ params, searchParams }: Props) {
 
   const isMe = user?.id === profile.id;
   const access: ProfileSectionAccess | null = isMe ? OWNER_ACCESS : visitorAccess;
-  const tabs = PROFILE_TABS.filter((t) => isMe || !isSectionTab(t) || access?.[t] === true);
+  // An organization account's profile is laid out like a student's, without what it does not have: classes and listings.
+  const isOrganization = isOrganizationRole(profile.role);
+  const tabs = PROFILE_TABS.filter((t) => (isMe || !isSectionTab(t) || access?.[t] === true) && !(isOrganization && (t === "classes" || t === "listings")));
   const tab: ProfileTab = isProfileTab(requested) && tabs.includes(requested) ? requested : "posts";
   const firstName = firstNameOf(profile.full_name);
   const handle = profileHandle(profile);
   const visibility = sectionVisibility(profile);
   const postKind = tab === "posts" ? "post" : tab === "reels" ? "reel" : null;
 
-  const [blocked, follow, stats, classes, listings, postTab] = await Promise.all([
+  const [blocked, follow, stats, classes, listings, postTab, organization, viewer] = await Promise.all([
     user && !isMe ? isBlocked(supabase, user.id, profile.id).catch(() => false) : Promise.resolve(false),
     getFollowStats(supabase, profile.id).catch(() => NO_FOLLOW_STATS),
     getProfileStats(supabase, profile.id).catch(() => NO_PROFILE_STATS),
@@ -162,6 +167,9 @@ export default async function ProfilePage({ params, searchParams }: Props) {
     tab === "classes" ? listProfileClasses(supabase, profile.id).catch(() => null) : Promise.resolve(null),
     tab === "listings" ? loadListings(supabase, profile.id, isMe).catch(() => null) : Promise.resolve(null),
     postKind ? loadPostGrid(supabase, profile.id, postKind) : Promise.resolve(null),
+    // The organization behind the account, with the person who answers for it; null when it cannot be read.
+    isOrganization ? getOrganizationWithOwner(supabase, { accountId: profile.id }).catch(() => null) : Promise.resolve(null),
+    user && !isMe ? getCurrentProfile() : Promise.resolve(null),
   ]);
   const listTab = tab === "saved" || tab === "liked" ? await loadListGrid(supabase, profile.id, tab, access ? access[tab] : null) : null;
 
@@ -256,7 +264,10 @@ export default async function ProfilePage({ params, searchParams }: Props) {
           follow={follow}
           likes={stats.likesReceived}
           share={share}
+          organization={isOrganization ? { kind: organization?.kind ?? "organization", verified: organization?.verified === true } : null}
+          canMessage={!isOrganizationRole(viewer?.role)}
         />
+        {organization ? <OrganizationInfo organization={organization} nowMs={requestNow()} className="mx-auto w-full max-w-md px-4 pb-5" /> : null}
 
         <ProfileTabs profileId={profile.id} tabs={tabs} active={tab} locks={locks} />
         <div role="tabpanel" id={PROFILE_PANEL_ID} aria-labelledby={`profile-tab-${tab}`} className="min-h-[16rem]">

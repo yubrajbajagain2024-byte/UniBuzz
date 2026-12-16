@@ -8,6 +8,8 @@ import {
   blockUser,
   getFollowStats,
   getOrCreateDirectConversation,
+  getOrganizationWithOwner,
+  isOrganizationRole,
   getProfile,
   getProfileSectionAccess,
   getProfileStats,
@@ -41,6 +43,7 @@ import {
   type ReportReason,
 } from "@apartment-book/shared";
 import { useActionSheet } from "@/components/action-sheet";
+import { OrganizationPanel } from "@/components/organization/organization-panel";
 import { useFollow } from "@/components/follow-button";
 import { Button, EmptyState, ErrorBanner, Loading } from "@/components/ui";
 import { openCompose } from "@/lib/compose-nav";
@@ -49,6 +52,7 @@ import { errorText, useQuery } from "@/lib/hooks";
 import { warm } from "@/lib/query-cache";
 import { emitPostPinned, onPostPinned, onPostRemoved } from "@/lib/posts-events";
 import { setStoryMuted, useStoryMuted } from "@/lib/stories-store";
+import { useIsOrganizationAccount } from "@/lib/organization-account";
 import { useSession } from "@/lib/session";
 import { tabBarInset } from "@/lib/tab-bar";
 import { SITE_URL, supabase } from "@/lib/supabase";
@@ -777,8 +781,17 @@ export function ProfileView({ userId, topBar = false }: { userId: string; topBar
   /** Whether you have muted this person's stories (lib/stories-store.ts): More offers the other choice. */
   const storiesMuted = useStoryMuted(own ? null : userId);
 
+  // An organization account's profile (migration 82) is its organization's: the same layout, with a panel that says
+  // what it is, who runs it and how to reach it, and without what organizations do not use (classes and listings; it
+  // keeps Saved, for the posts it saves). An organization looking at a student finds neither of those either: the
+  // database hands its session nothing of them.
+  const organizationProfile = isOrganizationRole(profile?.role);
+  const viewerIsOrganization = useIsOrganizationAccount();
+  const organizationQ = useQuery(() => (organizationProfile ? getOrganizationWithOwner(supabase, { accountId: userId }).catch(() => null) : Promise.resolve(null)), [userId, organizationProfile]);
+  const withoutExplore = organizationProfile || viewerIsOrganization;
+
   const access = own ? OWNER_ACCESS : accessQ.data;
-  const canSee = (section: ProfileSection) => own || access?.[section] === true;
+  const canSee = (section: ProfileSection) => (own || access?.[section] === true) && !(withoutExplore && (section === "classes" || section === "listings"));
   // The tabs this viewer gets: the owner every one; anyone else Posts and Reels, and of Classes, Saved, Liked and Listings
   // only those they may open (the rest have no tab at all). Until the access is known, or if it cannot be read, only Posts
   // and Reels. Compared by their keys, so a refresh with the same answer keeps the same tabs.
@@ -1106,7 +1119,8 @@ export function ProfileView({ userId, topBar = false }: { userId: string; topBar
   const onOpenFollows = useStableCallback((kind: "followers" | "following") => router.push({ pathname: "/follows/[id]", params: { id: userId, kind, name } }));
   const onShare = useStableCallback(() => setSharing(true));
   const onChangePhoto = useStableCallback(() => void changePhoto());
-  const onEditProfile = useStableCallback(() => router.push("/settings/edit-profile"));
+  // An organization's name, picture and words are its organization's: edited in its details, not in Edit profile.
+  const onEditProfile = useStableCallback(() => router.push((organizationProfile ? "/organization" : "/settings/edit-profile") as never));
   const onFindFriends = useStableCallback(() => router.push("/find-people"));
   const onMessage = useStableCallback(() => void message());
   const onMore = useStableCallback(more);
@@ -1139,11 +1153,14 @@ export function ProfileView({ userId, topBar = false }: { userId: string; topBar
               style={styles.follow}
             />
           ) : null}
-          <HeaderButton title={blocked ? "Blocked" : "Message"} onPress={onMessage} disabled={blocked} />
+          {/* An organization account answers people who wrote to it first (migration 82): it has no Message button. */}
+          {viewerIsOrganization && !blocked ? null : <HeaderButton title={blocked ? "Blocked" : "Message"} onPress={onMessage} disabled={blocked} />}
         </>
       ),
-    [own, blocked, followLabel, followedByMe, followPending, styles.follow, onEditProfile, onShare, onToggleFollow, onMessage],
+    [own, blocked, followLabel, followedByMe, followPending, styles.follow, onEditProfile, onShare, onToggleFollow, onMessage, viewerIsOrganization],
   );
+  const organization = organizationQ.data;
+  const organizationPanel = useMemo(() => (organizationProfile && organization ? <OrganizationPanel organization={organization} /> : null), [organizationProfile, organization]);
   const followStats = followQ.data ?? NO_FOLLOW_STATS;
   const likes = statsQ.data?.likesReceived ?? 0;
   const postCount = statsQ.data?.posts ?? 0;
@@ -1161,13 +1178,14 @@ export function ProfileView({ userId, topBar = false }: { userId: string; topBar
           topInset={topInset}
           onOpenFollows={onOpenFollows}
           onShowQr={onShare}
-          onChangePhoto={own ? onChangePhoto : undefined}
+          onChangePhoto={own && !organizationProfile ? onChangePhoto : undefined}
           changingPhoto={changingPhoto}
           onAccount={own && topBar ? onAccount : undefined}
           actions={actions}
+          extra={organizationPanel}
         />
       ) : null,
-    [profile, own, topBar, followStats, likes, postCount, topInset, onOpenFollows, onShare, onChangePhoto, changingPhoto, onAccount, actions],
+    [profile, own, topBar, followStats, likes, postCount, topInset, onOpenFollows, onShare, onChangePhoto, changingPhoto, onAccount, actions, organizationProfile, organizationPanel],
   );
 
   // The round buttons floating over the cover (and over the bar once the cover has gone). Your own tab (the owner's

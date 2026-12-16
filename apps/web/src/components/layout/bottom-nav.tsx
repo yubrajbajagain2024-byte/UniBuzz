@@ -3,16 +3,16 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
-import { PHONE_TABS } from "./nav-tabs";
+import { PHONE_TABS, tabsFor } from "./nav-tabs";
 import { UnreadBadge } from "./unread-badge";
 
-export function BottomNav({ unread, userId }: { unread: number; userId: string | null }) {
+export function BottomNav({ unread, userId, explore = true }: { unread: number; userId: string | null; explore?: boolean }) {
   const pathname = usePathname();
   // Hide the bar inside an open chat so the composer has the full screen.
   if (/^\/messages\/[^/]+$/.test(pathname) && pathname !== "/messages/new") return null;
 
   // Home, Explore, Messages, Profile, like the app; Search lives in the header.
-  const tabs = PHONE_TABS;
+  const tabs = tabsFor(PHONE_TABS, explore);
 
   return (
     <nav

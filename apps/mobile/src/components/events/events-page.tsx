@@ -33,8 +33,9 @@ export function DayHeader({ label }: { label: string }) {
   );
 }
 
-/** Nothing to show: the words say whether a filter is in the way or the calendar is simply empty. */
-export function EventsEmpty({ filtered, campus }: { filtered: boolean; campus: boolean }) {
+/** Nothing to show: the words say whether a filter is in the way or the calendar is simply empty (`unofficial`: the students' own page). */
+export function EventsEmpty({ filtered, campus, unofficial = false }: { filtered: boolean; campus: boolean; unofficial?: boolean }) {
+  if (unofficial && !filtered) return <EmptyState icon="calendar-outline" title="No student events yet" body={campus ? "Events students post themselves show up here, under their own name. Tap + to post yours." : "Join a campus to see its students' events."} />;
   return <EmptyState icon="calendar-outline" title={filtered ? "No events match" : "Nothing on the calendar yet"} body={filtered ? "Try another day, event type or word." : campus ? "Events from your campus's calendars and its clubs show up here as they are added." : "Join a campus to see its events."} />;
 }
 

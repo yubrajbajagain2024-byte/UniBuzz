@@ -30,7 +30,7 @@ const AHEAD = ["20261119000000_admin_authority.sql", "20261120000000_story_self_
 // 79 (signed-in only) takes every function's call away from signed-out visitors, so the rollbacks here, which make
 // functions again, would leave them open where a database that never had these has them closed: this 2026-11 rollout
 // is checked without it, and without 80 and 81 (private uploads), which follow it.
-const LATER = ["20261213000000_signed_in_only.sql", "20261214000000_private_uploads.sql", "20261215000000_uploads_bucket_private.sql"];
+const LATER = ["20261213000000_signed_in_only.sql", "20261214000000_private_uploads.sql", "20261215000000_uploads_bucket_private.sql", "20261216000000_organization_accounts.sql"];
 const check = (cond, message) => { if (!cond) throw new Error(message); };
 
 const { db, mk, as, asAnon, asService } = await boot({ live: true, skip: [...DISCOVER, ...BUZZ, ...REST, ...AHEAD, ...LATER] });

@@ -1,9 +1,10 @@
 import Image from "@/components/ui/image";
 import Link from "next/link";
-import { BadgeCheck, Briefcase, CalendarDays, Church, Cpu, Globe2, GraduationCap, HandHeart, HeartPulse, MapPin, Music, Palette, PartyPopper, Trophy, type LucideIcon } from "lucide-react";
+import { Briefcase, CalendarDays, Church, Cpu, Globe2, GraduationCap, HandHeart, HeartPulse, MapPin, Music, Palette, PartyPopper, Trophy, type LucideIcon } from "lucide-react";
 import { categoryLabel, eventPath, eventWhen, type EventSummary } from "@apartment-book/shared";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
+import { EventHostLine } from "./event-host";
 import { EventSaveButton } from "./event-save-button";
 
 /**
@@ -50,8 +51,8 @@ export function EventThumb({ event, className, sizes = "96px" }: { event: Pick<E
 }
 
 /**
- * One event in a list: the picture (or the category's glyph), the title, when and where, who is behind it and its
- * category, with the bookmark at the right. `withDay: false` leaves the day out of the time, for a list already grouped
+ * One event in a list: the picture (or the category's glyph), the title, when and where, who posted it (the organization
+ * and the person who runs its account, or the student) and its category, with the bookmark at the right. `withDay: false` leaves the day out of the time, for a list already grouped
  * under day headings. Server-rendered; only the bookmark is a client component.
  */
 export function EventCard({ event, timeZone, nowMs, saved, signedIn, withDay = true }: { event: EventSummary; timeZone: string; nowMs: number; saved: boolean; signedIn: boolean; withDay?: boolean }) {
@@ -79,14 +80,8 @@ export function EventCard({ event, timeZone, nowMs, saved, signedIn, withDay = t
           </p>
         ) : null}
         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-600">
-          {event.organization ? (
-            <span className="inline-flex items-center gap-1 truncate">
-              <span className="truncate">{event.organization.name}</span>
-              {event.organization.verified ? <BadgeCheck className="h-3.5 w-3.5 shrink-0 text-brand-600" aria-label="Verified" /> : null}
-            </span>
-          ) : (
-            <span>Campus calendar</span>
-          )}
+          <EventHostLine event={event} />
+          {event.source === "student" ? <Badge tone="gray">Unofficial</Badge> : null}
           <Badge tone="blue">{categoryLabel(event.category)}</Badge>
           <EventStatusPill status={event.status} />
         </div>

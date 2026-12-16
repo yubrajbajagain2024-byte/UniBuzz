@@ -17,6 +17,8 @@ import { useCollapseOnScroll } from "@/lib/tab-bar-collapse";
 import { followOffset, handOverTarget, SectionPagerContext, type SectionPager } from "@/lib/section-pager";
 import { auroraGradient, space, textStyle } from "@/lib/theme";
 import { makeStyles, useAppTheme } from "@/lib/theme-provider";
+import { NoExploreNotice } from "@/components/organization/no-explore-notice";
+import { useIsOrganizationAccount } from "@/lib/organization-account";
 
 const ORDER = HOUSING_SECTIONS.map((s) => s.value);
 const START = Math.max(0, ORDER.indexOf(DEFAULT_HOUSING_SECTION));
@@ -45,7 +47,7 @@ const CAMPUS = "mine" as const;
  * up (useCollapsingHeader). The floating "+" follows the visible page. A link to the tab can name the page to open
  * (?section=marketplace).
  */
-export default function HousingScreen() {
+function HousingContent() {
   const { colors } = useAppTheme();
   const styles = useStyles();
   const insets = useSafeAreaInsets();
@@ -301,3 +303,10 @@ const useStyles = makeStyles((colors) => ({
   body: { flex: 1, overflow: "hidden" },
   float: { position: "absolute", top: 0, left: 0, right: 0, zIndex: 2, backgroundColor: colors.bar },
 }));
+
+/** Organization accounts have no Explore (migration 82; the database refuses them too): they get a notice here, students the screen above. */
+export default function HousingScreen() {
+  const organization = useIsOrganizationAccount();
+  if (organization) return <NoExploreNotice />;
+  return <HousingContent />;
+}

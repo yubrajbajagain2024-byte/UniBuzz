@@ -5,8 +5,12 @@ import { setOrganizationAction } from "@/lib/console/staff-actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
-/** Verify (publishes its pending events), decline by hiding, or restore an organization; an optional note for the audit row. */
-export function OrganizationReview({ id, verified, status }: { id: string; verified: boolean; status: "active" | "hidden" }) {
+/**
+ * Verify (publishes its pending events), decline by hiding, or restore an organization; an optional note for the audit
+ * row. `ownerPending`: an organization with its own account whose named owner has not accepted, which the database
+ * refuses to verify, so the button waits too.
+ */
+export function OrganizationReview({ id, verified, status, ownerPending = false }: { id: string; verified: boolean; status: "active" | "hidden"; ownerPending?: boolean }) {
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -27,7 +31,7 @@ export function OrganizationReview({ id, verified, status }: { id: string; verif
       <div className="flex flex-wrap items-center gap-2">
         <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note for the audit log (optional)" className="h-8 min-w-48 flex-1 text-xs" maxLength={2000} />
         {!verified && status === "active" ? (
-          <Button type="button" size="sm" disabled={pending} onClick={() => act({ verified: true }, "Verified · its pending events are published")}>
+          <Button type="button" size="sm" disabled={pending || ownerPending} title={ownerPending ? "Its owner has not accepted yet." : undefined} onClick={() => act({ verified: true }, "Verified · its pending events are published")}>
             Verify
           </Button>
         ) : null}

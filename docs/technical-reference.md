@@ -84,7 +84,7 @@ Housing is one main tab, labelled **Explore** in the bar with a compass icon, wi
 ## Events
 
 Events is the website's fourth tab and, in the app, the calendar beside the magnifier in Home's top bar (a screen with Back, above the tabs). It shows the campus's events in one place and lets people save them, share
-them, register and follow the organizations behind them. Two pages sit under the title, **For you | All events**, with the
+them, register and follow the organizations behind them. Three pages sit under the title, **For you | Official | Unofficial** (until migration 82, For you | All events), with the
 inbox's search box and one row of pills under them: the date pills (Upcoming, Today, This week, Weekend) and the category
 pills (Academic, Career, Social, Sports, Music, Arts, Tech, Wellness, Cultural, Service, Faith, Other). Every time is shown on
 the campus's own clock (`universities.timezone`).
@@ -124,6 +124,40 @@ two-factor sign-in like the rest of the console.
 
 **Multi-campus.** Every event, feed and organization belongs to a university; every university has a time zone; the
 Events shows the signed-in student's campus. A new campus is a seed row with its zone.
+
+### Organization accounts and students' events (migration 82; as of 2026-12-15 not applied anywhere)
+
+**Two ways to sign up.** Sign-up has a Student | Organization choice (`/signup?as=organization`; the app's sign-up
+screen). An organization (a club, a student organization, a department or the university) gives its name, type,
+campus, an official email (any address, Gmail and Outlook included), a password, and optionally a website, phone,
+location, about text and services; and the UniBuzz username of its **account owner**, who must already have a verified
+student or staff account. The form's values travel as the account's metadata (`organizationSignUpMetadata`), from which
+the database's sign-up trigger makes a `profiles` row with `role = 'organization'` and an `organizations` row whose
+`account_id` is that profile. Hours (the business hours format) are added after signing in.
+
+**Opening the account.** The named owner is told only once the address is confirmed and the account signs in
+(`organization_account_open()`), and accepts or declines on the organization's page (`organization_owner_respond`).
+Staff verify the organization in the console after that; the database refuses to verify one whose owner has not
+accepted. Until both happened the account is closed: the website sends it to `/organization` and the app shows the
+same screen instead of the tabs (what is waiting, its details, naming another owner, Log out), its profile and its
+organization show to itself, its owner and staff only, and the database refuses it the student side. An owner who
+steps down unverifies the organization (its events wait) until another accepts and staff approve again.
+
+**What an open organization account is.** A student-side account with a student's profile layout, whose name, picture
+and about are its organization's (edited in Organization details, kept in step by the database). Its profile adds a
+panel: type, verified mark, "Run by" the owner, website, contact email, phone, location, hours and services. It has no
+Explore (no tab, no listing in Create; the listing pages send it home), no classes or course chats, and it does not
+start conversations or join groups: it answers students who wrote first. It keeps posts, Stories, Reels, Buzz,
+follows, saved posts and Events.
+
+**Events.** Three tabs: **For you** (ranked, official events only), **Official** (the campus calendars and verified
+organizations) and **Unofficial** (students' own). Any verified student may post an event of their own
+(`events.source = 'student'`, `author_id`): it shows at once on their campus, at most five a day; an organization
+account's event is its organization's. Every card and page says who posted it (`eventHost` in
+`packages/shared/src/events.ts`): the organization and the person who runs its account, or the student. Events are
+reported like posts (`'event'` in the report types) and a removed one is hidden; a student's event never stands in
+for a calendar's in the feed sync. Organizations students made before keep working, their first owner shown as the
+person who runs them.
 
 ## Business portal
 

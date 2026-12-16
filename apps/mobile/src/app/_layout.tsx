@@ -152,6 +152,8 @@ function ThemedStack() {
           <Stack.Screen name="organizations/new" options={{ title: "New organization" }} />
           <Stack.Screen name="organizations/edit/[id]" options={{ title: "Edit organization" }} />
           <Stack.Screen name="organizations/members/[id]" options={{ title: "Members" }} />
+          {/* An organization account's own details, owner and status (migration 82); closed, it sees them in place of the tabs. */}
+          <Stack.Screen name="organization" options={{ title: "Organization details" }} />
           <Stack.Screen name="topics/[tag]" options={{ title: "Topic" }} />
           <Stack.Screen name="notifications" options={{ title: "Notifications" }} />
           {/* A profile draws its own floating bar (Back over the cover, the menu or More), so the cover can run under the status bar. */}

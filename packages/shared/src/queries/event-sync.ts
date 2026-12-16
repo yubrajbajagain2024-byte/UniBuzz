@@ -46,7 +46,9 @@ export async function applyFeedSyncPlan(admin: Client, feed: FeedForSync, plan: 
   if (plan.inserts.length > 0) {
     const keys = [...new Set(plan.inserts.map((i) => titleKeyOf(i.title)))];
     const starts = [...new Set(plan.inserts.map((i) => i.starts_at))];
-    const { data: others, error } = await admin.from("events").select("title_key, starts_at, feed_id").eq("university_id", feed.university_id).in("title_key", keys).in("starts_at", starts);
+    // A student's own event (migration 82) never stands in for the calendar's: anyone could otherwise keep an official
+    // event off the calendar by posting its title and time first.
+    const { data: others, error } = await admin.from("events").select("title_key, starts_at, feed_id").eq("university_id", feed.university_id).neq("source", "student").in("title_key", keys).in("starts_at", starts);
     if (error) throw error;
     const taken = new Set((others ?? []).filter((o) => o.feed_id !== feed.id).map((o) => `${o.title_key}|${Date.parse(o.starts_at)}`));
     const fresh = plan.inserts.filter((i) => !taken.has(`${titleKeyOf(i.title)}|${Date.parse(i.starts_at)}`));

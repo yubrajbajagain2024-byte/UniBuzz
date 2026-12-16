@@ -5,7 +5,7 @@ import { EmptyState, Loading } from "@/components/ui";
 import { useQuery } from "@/lib/hooks";
 import { supabase } from "@/lib/supabase";
 
-/** "Edit event": the same form, filled from the event (the database lets only its organization's members save it). */
+/** "Edit event": the same form, filled from the event (the database lets only its organization's people, or the student who posted it, save it). */
 export default function EditEventScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { data, loading } = useQuery(() => getEvent(supabase, id), [id]);

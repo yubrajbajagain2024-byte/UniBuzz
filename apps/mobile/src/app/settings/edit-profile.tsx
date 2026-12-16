@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { Stack } from "expo-router";
-import { normalizeUsername, USERNAME_RULES, usernameProblem, type ProfileWithUniversity } from "@apartment-book/shared";
+import { isOrganizationRole, normalizeUsername, USERNAME_RULES, usernameProblem, type ProfileWithUniversity } from "@apartment-book/shared";
 import { Avatar } from "@/components/avatar";
 import { HeaderSaveButton, SettingsError, SettingsPage, SettingsSection, SettingsTextRow, useDiscardGuard } from "@/components/settings/settings-ui";
 import { useSaveProfileSettings } from "@/lib/profile-settings";
@@ -18,6 +18,8 @@ function storedUsername(profile: ProfileWithUniversity | null): string {
 /**
  * Account & Profile → Edit profile: your photo (saved as soon as it uploads, as everywhere), then your name, @username
  * and bio, saved together by Save in the header. Only what changed is sent; leaving with unsaved changes asks first.
+ * An organization account (migration 82) changes only its @username here: its name, picture and words are its
+ * organization's (the database keeps them in step), edited in Organization details.
  */
 export default function EditProfileScreen() {
   const { profile } = useSession();
@@ -44,6 +46,7 @@ export default function EditProfileScreen() {
   const handleChanged = profile !== null && handle !== storedUsername(profile);
   const dirty = profile !== null && (fullName.trim() !== profile.full_name || handleChanged || (bio.trim() || null) !== (profile.bio ?? null));
   const leaveSaved = useDiscardGuard(dirty && !busy);
+  const organization = isOrganizationRole(profile?.role);
 
   async function onSave() {
     if (!profile || busy) return;
@@ -67,10 +70,13 @@ export default function EditProfileScreen() {
       <Stack.Screen options={{ headerRight: () => <HeaderSaveButton enabled={dirty} busy={busy} onPress={() => void onSave()} /> }} />
       <View style={{ alignItems: "center", gap: 10, marginBottom: 24 }}>
         <Avatar name={fullName || profile?.full_name} url={profile?.avatar_url} size="lg" />
-        <Pressable onPress={() => void avatar.change()} disabled={avatar.busy} hitSlop={8} accessibilityRole="button" accessibilityLabel="Change photo" accessibilityState={{ busy: avatar.busy }}>
-          <Text style={[textStyle.headline, { color: avatar.busy ? colors.faint : colors.brand }]}>{avatar.busy ? "Uploading…" : "Change photo"}</Text>
-        </Pressable>
+        {organization ? null : (
+          <Pressable onPress={() => void avatar.change()} disabled={avatar.busy} hitSlop={8} accessibilityRole="button" accessibilityLabel="Change photo" accessibilityState={{ busy: avatar.busy }}>
+            <Text style={[textStyle.headline, { color: avatar.busy ? colors.faint : colors.brand }]}>{avatar.busy ? "Uploading…" : "Change photo"}</Text>
+          </Pressable>
+        )}
       </View>
+      {organization ? null : (
       <SettingsSection footer={nameError ? <SettingsError message={nameError} /> : undefined}>
         <SettingsTextRow
           label="Name"
@@ -85,7 +91,8 @@ export default function EditProfileScreen() {
           returnKeyType="done"
         />
       </SettingsSection>
-      <SettingsSection footer={usernameError ? <SettingsError message={usernameError} /> : USERNAME_RULES}>
+      )}
+      <SettingsSection footer={usernameError ? <SettingsError message={usernameError} /> : organization && nameError ? <SettingsError message={nameError} /> : USERNAME_RULES}>
         <SettingsTextRow
           label="Username"
           prefix="@"
@@ -103,9 +110,11 @@ export default function EditProfileScreen() {
           returnKeyType="done"
         />
       </SettingsSection>
-      <SettingsSection footer="A line or two about you, under your name on your profile.">
-        <SettingsTextRow label="Bio" value={bio} onChangeText={setBio} placeholder="Add a bio" multiline />
-      </SettingsSection>
+      {organization ? null : (
+        <SettingsSection footer="A line or two about you, under your name on your profile.">
+          <SettingsTextRow label="Bio" value={bio} onChangeText={setBio} placeholder="Add a bio" multiline />
+        </SettingsSection>
+      )}
     </SettingsPage>
   );
 }

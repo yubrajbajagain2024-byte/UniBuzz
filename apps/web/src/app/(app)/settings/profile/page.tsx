@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { listMyUniversityRequests, listUniversities } from "@apartment-book/shared";
-import { getCurrentProfile, requireUser } from "@/lib/auth";
+import Link from "next/link";
+import { isOrganizationRole, listMyUniversityRequests, listUniversities } from "@apartment-book/shared";
+import { getCurrentProfile, ORGANIZATION_ACCOUNT_PATH, requireUser } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { firstParam } from "@/lib/utils";
 import { ProfileForm, RequestUniversityForm } from "@/components/profile/profile-form";
@@ -22,6 +23,25 @@ export default async function ProfileSettingsPage({
   // The student's own university requests (migration 70); null where the database does not have them yet.
   const [profile, universities, requests] = await Promise.all([getCurrentProfile(), listUniversities(supabase), listMyUniversityRequests(supabase).catch(() => null)]);
   if (!profile) notFound();
+
+  // An organization account's name, picture and about are its organization's (the database keeps them in step), and it
+  // has no campus, program or classes of its own to set: its details have their own page.
+  if (isOrganizationRole(profile.role)) {
+    return (
+      <div className="mx-auto flex max-w-3xl flex-col gap-4">
+        <h1 className="text-2xl font-bold">Settings</h1>
+        <div className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-gray-200">
+          <h2 className="text-lg font-semibold">Organization details</h2>
+          <p className="mt-1 text-sm text-gray-600">Your profile shows what your organization says about itself: its name, picture, about, contact details, hours and services.</p>
+          <Link href={ORGANIZATION_ACCOUNT_PATH} className="mt-3 inline-flex text-sm font-semibold text-brand-700 hover:underline">
+            Edit organization details
+          </Link>
+        </div>
+        <BuzzSettingsLinks />
+        <DeleteAccount />
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-4">

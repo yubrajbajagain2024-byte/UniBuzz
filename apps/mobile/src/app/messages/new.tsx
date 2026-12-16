@@ -7,6 +7,7 @@ import { InboxSearchField } from "@/components/messages/inbox-header";
 import { InboxNote, InboxPersonRow, InboxSectionHeader } from "@/components/messages/inbox-row";
 import { Button, EmptyState } from "@/components/ui";
 import { errorText } from "@/lib/hooks";
+import { useIsOrganizationAccount } from "@/lib/organization-account";
 import { useSession } from "@/lib/session";
 import { supabase } from "@/lib/supabase";
 import { space } from "@/lib/theme";
@@ -30,6 +31,8 @@ export default function NewMessageScreen() {
   const [results, setResults] = useState<{ q: string; people: ProfileSummary[] } | null>(null);
   const [friends, setFriends] = useState<ProfileSummary[] | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
+  // An organization account opens no conversation (migration 82; the database refuses it): a link here says so.
+  const repliesOnly = useIsOrganizationAccount();
 
   // Wait until typing stops before searching.
   useEffect(() => {
@@ -81,6 +84,13 @@ export default function NewMessageScreen() {
     return (
       <View style={styles.screen}>
         <EmptyState icon="chatbubbles-outline" title="Log in to send messages" action={<Button title="Log in" onPress={() => router.push("/(auth)/login")} />} />
+      </View>
+    );
+  }
+  if (repliesOnly) {
+    return (
+      <View style={styles.screen}>
+        <EmptyState icon="chatbubbles-outline" title="Organizations reply to people who message them first" body="When someone writes to your organization, their chat shows up in Messages." />
       </View>
     );
   }

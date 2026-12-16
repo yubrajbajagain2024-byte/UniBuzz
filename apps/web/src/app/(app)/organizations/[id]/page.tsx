@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, BadgeCheck, CalendarX2, ExternalLink, Users } from "lucide-react";
-import { ORGANIZATION_KINDS, getOrganization, getSavedEventIds, getUniversityTimeZone, listEvents, listFollowedOrganizationIds, listOrganizationMembers } from "@apartment-book/shared";
+import { ArrowLeft, BadgeCheck, CalendarX2, Users } from "lucide-react";
+import { getOrganization, getOrganizationWithOwner, getSavedEventIds, getUniversityTimeZone, listEvents, listFollowedOrganizationIds, listOrganizationMembers, organizationKindLabel } from "@apartment-book/shared";
 import { getCurrentUser } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { requestNow } from "@/lib/utils";
@@ -10,6 +10,8 @@ import { Avatar } from "@/components/ui/avatar";
 import { EmptyState } from "@/components/ui/empty-state";
 import { EventCard } from "@/components/events/event-card";
 import { OrganizationFollowButton } from "@/components/events/organization-follow-button";
+import { OrganizationInfo } from "@/components/organization/organization-info";
+import { OwnerResponse } from "@/components/organization/owner-response";
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -23,15 +25,16 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 /**
- * A club, department or student organization: who it is, Follow, its upcoming events and its members. Members
- * publish and manage events in the app; the website shows. A hidden organization answers "not found" to everyone but
- * its members and staff, as the database does.
+ * A club, department or student organization: who it is and who runs it, Follow, its upcoming events and its members.
+ * An organization with its own account (migration 82) shows its contact details, hours and services, and the person it
+ * named answers the invitation here. A hidden organization, or an account's organization that is not approved yet,
+ * answers "not found" to everyone but its own people and staff, as the database does.
  */
 export default async function OrganizationPage({ params }: Props) {
   const { id } = await params;
   if (!UUID.test(id)) notFound();
   const supabase = await createClient();
-  const [org, user] = await Promise.all([getOrganization(supabase, id), getCurrentUser()]);
+  const [org, user] = await Promise.all([getOrganizationWithOwner(supabase, { id }), getCurrentUser()]);
   if (!org) notFound();
   const signedIn = Boolean(user);
   const nowMs = requestNow();
@@ -43,8 +46,10 @@ export default async function OrganizationPage({ params }: Props) {
     getUniversityTimeZone(supabase, org.university_id),
   ]);
   const isMember = Boolean(user && members.some((m) => m.user_id === user.id));
-  const kindLabel = ORGANIZATION_KINDS.find((k) => k.value === org.kind)?.label ?? "Organization";
-  const website = org.website ? org.website.replace(/^https:\/\//, "").replace(/\/$/, "") : null;
+  const kindLabel = organizationKindLabel(org.kind);
+  // An organization with an account: the person it named answers here, and its profile is the account's.
+  const namedOwner = Boolean(user && org.account_id && org.owner_id === user.id);
+  const open = Boolean(org.account_id && org.verified && org.owner_status === "accepted");
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
@@ -63,17 +68,23 @@ export default async function OrganizationPage({ params }: Props) {
             <p className="text-sm text-gray-600">
               {kindLabel} · {org.follower_count} {org.follower_count === 1 ? "follower" : "followers"}
             </p>
-            {org.website && website ? (
-              <a href={org.website} target="_blank" rel="noopener noreferrer" className="mt-1 inline-flex items-center gap-1 text-sm text-brand-700 hover:underline">
-                <ExternalLink className="h-3.5 w-3.5" /> {website}
-              </a>
+            {open ? (
+              <Link href={`/profile/${org.account_id}`} className="mt-1 inline-flex text-sm font-semibold text-brand-700 hover:underline">
+                View profile
+              </Link>
             ) : null}
           </div>
           <OrganizationFollowButton organizationId={org.id} following={followedIds.has(org.id)} signedIn={signedIn} size="md" />
         </div>
+        {namedOwner && org.owner_status === "invited" ? <OwnerResponse organizationId={org.id} name={org.name} status="invited" /> : null}
         {!org.verified ? <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800">Awaiting verification by UniBuzz staff: its events show to its members only until then.</p> : null}
         {org.description ? <p className="whitespace-pre-line break-words text-[15px] leading-relaxed text-gray-800">{org.description}</p> : null}
-        {isMember ? <p className="text-xs text-gray-500">You are a member. Publish and manage events, and the team, in the UniBuzz app.</p> : null}
+        <OrganizationInfo organization={org} nowMs={nowMs} />
+        {namedOwner && org.owner_status === "accepted" ? (
+          <OwnerResponse organizationId={org.id} name={org.name} status="accepted" />
+        ) : isMember ? (
+          <p className="text-xs text-gray-500">You are a member. Publish and manage events, and the team, in the UniBuzz app.</p>
+        ) : null}
       </header>
 
       <section className="flex flex-col gap-2">

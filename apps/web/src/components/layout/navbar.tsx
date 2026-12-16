@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { Search } from "lucide-react";
 import { BrandMark } from "@/components/brand-mark";
-import { APP_NAME, getTotalUnread, getUnreadNotificationCount } from "@apartment-book/shared";
+import { APP_NAME, getTotalUnread, getUnreadNotificationCount, isOrganizationRole } from "@apartment-book/shared";
 import { getCurrentProfile, getCurrentUser } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { LinkButton } from "@/components/ui/button";
@@ -25,6 +25,8 @@ export async function Navbar() {
     ]);
   }
   const displayName = profile?.full_name || user?.email?.split("@")[0] || "You";
+  // An organization account uses everything but the listings (Explore): no tab, and no listing in Create.
+  const explore = !isOrganizationRole(profile?.role);
 
   return (
     <>
@@ -44,7 +46,7 @@ export async function Navbar() {
           </div>
 
           <div className="hidden flex-1 justify-center md:flex">
-            <NavTabs unread={unread} userId={user?.id ?? null} />
+            <NavTabs unread={unread} userId={user?.id ?? null} explore={explore} />
           </div>
 
           <div className="flex shrink-0 items-center justify-end gap-2 md:basis-72 2xl:basis-[30rem]">
@@ -53,7 +55,7 @@ export async function Navbar() {
             </Link>
             {user ? (
               <>
-                <CreateMenu />
+                <CreateMenu explore={explore} />
                 <NotificationBell userId={user.id} initialCount={unreadNotifications} />
                 <UserMenu userId={user.id} name={displayName} avatarUrl={profile?.avatar_url ?? null} />
               </>
@@ -70,7 +72,7 @@ export async function Navbar() {
           </div>
         </div>
       </header>
-      <BottomNav unread={unread} userId={user?.id ?? null} />
+      <BottomNav unread={unread} userId={user?.id ?? null} explore={explore} />
     </>
   );
 }

@@ -18,11 +18,13 @@ import { DayHeader, EventsEmpty, iso, RowGap, type EventsPageProps } from "./eve
 type Row = { type: "day"; key: string; label: string } | { type: "event"; key: string; event: EventSummary };
 
 /**
- * All events, the Events screen's second page: everything the campus has coming, in time order, under one heading per
- * day on the campus's clock, a page at a time from the database (the bar's date pill, the event types picked in the filter sheet and the search narrow it).
- * The rows on screen stay while a new filter loads, so the page never blinks white.
+ * Official and Unofficial, the Events screen's second and third pages: what the campus has coming, in time order, under
+ * one heading per day on the campus's clock, a page at a time from the database (the bar's date pill, the event types
+ * picked in the filter sheet and the search narrow it). `official` picks the page: the campus's calendars and its
+ * organizations, or the events students posted themselves (migration 82). The rows on screen stay while a new filter
+ * loads, so the page never blinks white.
  */
-export function AllEventsSection({ active, topInset, onScroll, universityId, timeZone, q, dateFilter, categories }: EventsPageProps) {
+export function AllEventsSection({ official, active, topInset, onScroll, universityId, timeZone, q, dateFilter, categories }: EventsPageProps & { official: boolean }) {
   const colors = useColors();
   const { user } = useSession();
   const saved = savedEvents.useIds(user?.id ?? null);
@@ -30,11 +32,11 @@ export function AllEventsSection({ active, topInset, onScroll, universityId, tim
   const feed = useFeed<EventSummary>(
     async (page) => {
       const range = eventDateRange(dateFilter, Date.now(), timeZone);
-      const data = await listEvents(supabase, { universityId, from: iso(range.from), to: iso(range.to), categories, q: q || undefined, limit: EVENTS_PAGE_SIZE, offset: (page - 1) * EVENTS_PAGE_SIZE });
+      const data = await listEvents(supabase, { universityId, official, from: iso(range.from), to: iso(range.to), categories, q: q || undefined, limit: EVENTS_PAGE_SIZE, offset: (page - 1) * EVENTS_PAGE_SIZE });
       // The database does not count: a short page is the last one.
       return { data, totalPages: data.length < EVENTS_PAGE_SIZE ? page : page + 1 };
     },
-    [universityId, timeZone, q, dateFilter, categories],
+    [official, universityId, timeZone, q, dateFilter, categories],
   );
   useKeepRows("event", feed.items);
   const inset = useMemo(() => listInset(topInset), [topInset]);
@@ -85,7 +87,7 @@ export function AllEventsSection({ active, topInset, onScroll, universityId, tim
         keyboardDismissMode="on-drag"
         // The spinner only before the first result: a new filter keeps the last result (or "nothing here") until the new one
         // arrives, so a tap on Today no longer swaps it for a spinner and back (the owner saw it blink, 2026-11-25).
-        ListEmptyComponent={feed.loading && feed.round === 0 ? <Loading /> : feed.error ? <View style={{ paddingHorizontal: 16 }}><ErrorBanner message={feed.error} onRetry={feed.refresh} /></View> : <EventsEmpty filtered={filtered} campus={Boolean(universityId)} />}
+        ListEmptyComponent={feed.loading && feed.round === 0 ? <Loading /> : feed.error ? <View style={{ paddingHorizontal: 16 }}><ErrorBanner message={feed.error} onRetry={feed.refresh} /></View> : <EventsEmpty filtered={filtered} campus={Boolean(universityId)} unofficial={!official} />}
         ListFooterComponent={feed.items.length > 0 && feed.hasMore ? <Text style={{ textAlign: "center", color: colors.faint, padding: 12 }}>Loading more…</Text> : undefined}
         onEndReached={feed.loadMore}
         onEndReachedThreshold={0.6}

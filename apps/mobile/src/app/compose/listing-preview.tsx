@@ -37,6 +37,8 @@ import { supabase } from "@/lib/supabase";
 import { listingPlace, useListingPrivacyAvailable, useListingUploads, useVerifiedCampus } from "@/lib/use-listing-compose";
 import { textStyle } from "@/lib/theme";
 import { makeStyles, useAppTheme } from "@/lib/theme-provider";
+import { NoExploreNotice } from "@/components/organization/no-explore-notice";
+import { useIsOrganizationAccount } from "@/lib/organization-account";
 
 /**
  * The last step: the listing as it will look on its own page (its pictures, title and price or budget, the facts,
@@ -44,7 +46,7 @@ import { makeStyles, useAppTheme } from "@/lib/theme-provider";
  * and Post. Each part has Edit, back to its step. Post waits for any upload still going (the bar counts it), checks the
  * whole listing once more and opens it once it is up.
  */
-export default function ListingPreviewScreen() {
+function ListingPreviewContent() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const styles = useStyles();
@@ -292,3 +294,10 @@ const useStyles = makeStyles((colors) => ({
   reachText: { flex: 1, fontSize: 14, color: colors.muted },
   bar: { flexDirection: "row", gap: 10, paddingHorizontal: 16, paddingTop: 10, backgroundColor: colors.bg },
 }));
+
+/** Organization accounts have no Explore (migration 82; the database refuses them too): they get a notice here, students the screen above. */
+export default function ListingPreviewScreen() {
+  const organization = useIsOrganizationAccount();
+  if (organization) return <NoExploreNotice />;
+  return <ListingPreviewContent />;
+}

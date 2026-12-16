@@ -11,6 +11,14 @@ migration's production status is in [docs/migrations.md](../docs/migrations.md).
   `anon`; a new function is executable by `PUBLIC` until you `revoke all on function … from public, anon` (Postgres's
   default, which a schema default cannot change without breaking extensions). `tests/signed-in-only.test.mjs` fails on
   anything `anon` can reach beyond that list. A replayed older migration in a test re-grants `anon`: run 79 after it.
+- **Organization accounts (migration 82)** are `profiles.role = 'organization'`. Until staff verified the organization
+  and the owner it named accepted, the account is as closed as a business on the student side: `student_side_ok()` is
+  false for it and `block_business_social_writes()` refuses it. Open, it is a student-side account without the
+  listings and classes: `explore_side_ok()` in a restrictive read policy and a `*_block_organization` trigger on each
+  of those tables. A new student-side table asks `student_side_ok()` in its policies (or takes the trigger); a new
+  Explore table also takes the `explore_side_ok()` policy and the trigger; a table that mixes kinds is split by kind,
+  as `saved_listings` is (saved posts stay). An organization's profile fields are its organization's
+  (`organizations_sync_profile()`), and an account's organization shows only once it is open (`organizations_account_scope`).
 - Closed to the API entirely, read only through `security definer` functions: `user_activity`, the
   `buzz_*` tables, `snaps`, `staff*`, `account_restrictions`, `media_jobs`, `event_feeds` (staff
   read and write them through `events_console_*`; the website's sync uses the service role),

@@ -3,11 +3,11 @@ import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "
 import DateTimePicker, { DateTimePickerAndroid } from "@react-native-community/datetimepicker";
 import { Image } from "@/components/image";
 import { useRouter } from "expo-router";
-import { createEvent, EVENT_CATEGORIES, eventFormSchema, listMyOrganizations, updateEvent, type EventCategory, type EventSummary, type PhotoMeta } from "@apartment-book/shared";
+import { createEvent, EVENT_CATEGORIES, eventFormSchema, isOrganizationRole, listMyOrganizations, STUDENT_EVENTS_PER_DAY, updateEvent, type EventCategory, type EventSummary, type PhotoMeta } from "@apartment-book/shared";
 import { CheckRow, FormSection, Segmented } from "@/components/form";
 import { Icon } from "@/components/icon";
 import { MediaPicker } from "@/components/photo-picker";
-import { Button, Chip, EmptyState, Field, Loading } from "@/components/ui";
+import { Button, Chip, Field, Loading } from "@/components/ui";
 import { alertWithHaptic, hapticSuccess } from "@/lib/haptics";
 import { errorText, useQuery } from "@/lib/hooks";
 import { useSession } from "@/lib/session";
@@ -80,20 +80,28 @@ function WhenRow({ label, value, onChange, allDay, minimumDate, onClear }: { lab
   );
 }
 
+/** "Myself" among the organizations in "Posted by": the person's own, unofficial event. */
+const MYSELF = "me";
+
 /**
- * The form behind "Create event" and "Edit event": which organization (the person's own, pending until staff verify
- * it), the title and words, when (start, an optional end, or all day), where, the category, one picture, the
- * registration link. The database stamps the campus, the author, the source and the status; this checks the input with
- * eventFormSchema and shows the first problem. An all-day event starts at the phone's midnight of its day and ends the
- * morning after its last day (iCalendar's way, which the sync shares).
+ * The form behind "Create event" and "Edit event": who it is posted by, the title and words, when (start, an optional
+ * end, or all day), where, the category, one picture, the registration link. Every student can post (migration 82):
+ * as themselves the event is their own, unofficial, shows at once in Unofficial under their name, and five a day is
+ * the limit; a member can post for their organization instead (official, pending until staff verify the
+ * organization); an organization account always posts as its organization, with nothing to choose. An event never
+ * changes hands, so editing shows who posted it without a choice. The database stamps the campus, the author, the
+ * source and the status; this checks the input with eventFormSchema and shows the first problem. An all-day event
+ * starts at the phone's midnight of its day and ends the morning after its last day (iCalendar's way, which the sync
+ * shares).
  */
 export function EventForm({ event, initialOrganizationId }: { event?: EventSummary; initialOrganizationId?: string }) {
   const styles = useStyles();
   const { colors } = useAppTheme();
   const router = useRouter();
-  const { user } = useSession();
+  const { user, profile } = useSession();
   const mine = useQuery(() => (user ? listMyOrganizations(supabase, user.id) : Promise.resolve([])), [user?.id]);
-  const [organizationId, setOrganizationId] = useState<string | null>(event?.organization_id ?? initialOrganizationId ?? null);
+  // Myself unless the form was opened from an organization's page; an event being edited stays whose it is.
+  const [poster, setPoster] = useState<string>(event ? (event.organization_id ?? MYSELF) : (initialOrganizationId ?? MYSELF));
   const [title, setTitle] = useState(event?.title ?? "");
   const [description, setDescription] = useState(event?.description ?? "");
   const [startsAt, setStartsAt] = useState<Date>(() => (event ? new Date(event.starts_at) : nextHour()));
@@ -109,21 +117,13 @@ export function EventForm({ event, initialOrganizationId }: { event?: EventSumma
   if (!user) return null;
   if (mine.loading && !mine.data) return <Loading />;
   const organizations = mine.data ?? [];
-  if (organizations.length === 0) {
-    return (
-      <EmptyState
-        icon="people-outline"
-        title="Events come from organizations"
-        body="Clubs, student organizations and university departments publish events once staff have verified them. Create yours, or ask an owner to add you."
-        action={<Button title="Create an organization" icon="add" onPress={() => router.replace("/organizations/new" as never)} />}
-      />
-    );
-  }
-  const chosen = organizations.find((o) => o.id === organizationId) ?? (organizations.length === 1 ? organizations[0] : undefined);
+  // An organization account's event is its organization's: the database attaches it, so the form sends none.
+  const asAccount = isOrganizationRole(profile?.role);
+  const chosen = asAccount ? undefined : organizations.find((o) => o.id === poster);
+  const options = [{ value: MYSELF, label: "Myself" }, ...organizations.map((o) => ({ value: o.id, label: o.name }))];
   const imageUrl = photos[0]?.url ?? existingImage ?? "";
 
   async function submit() {
-    if (!chosen) return Alert.alert("Almost there", "Pick the organization this event is for.");
     const start = new Date(startsAt);
     let end: Date | null = endsAt ? new Date(endsAt) : null;
     if (allDay) {
@@ -134,7 +134,7 @@ export function EventForm({ event, initialOrganizationId }: { event?: EventSumma
       }
     }
     const parsed = eventFormSchema.safeParse({
-      organizationId: chosen.id,
+      organizationId: chosen?.id ?? "",
       title,
       description,
       startsAt: start.toISOString(),
@@ -170,25 +170,41 @@ export function EventForm({ event, initialOrganizationId }: { event?: EventSumma
 
   return (
     <ScrollView contentContainerStyle={{ padding: 12, gap: 12, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
-      <FormSection title="Organization">
-        {organizations.length <= 3 ? (
-          <Segmented options={organizations.map((o) => ({ value: o.id, label: o.name }))} value={chosen?.id} onChange={setOrganizationId} />
+      <FormSection title="Posted by">
+        {asAccount ? (
+          <Text style={styles.posterNote}>Posted as {profile?.full_name ?? "your organization"}: an official event, shown with who runs your account.</Text>
+        ) : event ? (
+          // An event never changes hands: this only says whose it is.
+          <Text style={styles.posterNote}>{chosen ? `${chosen.name}: an official event.` : event.organization ? `${event.organization.name}: an official event.` : "You: your own event, in Unofficial under your name."}</Text>
+        ) : organizations.length === 0 ? (
+          <Text style={styles.posterNote}>You: your own event, under your name.</Text>
+        ) : options.length <= 3 ? (
+          <Segmented options={options} value={chosen?.id ?? MYSELF} onChange={setPoster} />
         ) : (
           <View style={{ gap: space.xs }}>
-            {organizations.map((o) => (
-              <Pressable key={o.id} onPress={() => setOrganizationId(o.id)} accessibilityRole="radio" accessibilityState={{ checked: chosen?.id === o.id }} style={({ pressed }) => [styles.orgRow, chosen?.id === o.id && styles.orgRowOn, pressed && { opacity: 0.7 }]}>
-                <Text style={[styles.orgRowText, chosen?.id === o.id && { color: colors.brand }]} numberOfLines={1}>
-                  {o.name}
-                </Text>
-                {chosen?.id === o.id ? <Icon name="checkmark-circle" size={20} color={colors.brand} /> : null}
-              </Pressable>
-            ))}
+            {options.map((o) => {
+              const on = (chosen?.id ?? MYSELF) === o.value;
+              return (
+                <Pressable key={o.value} onPress={() => setPoster(o.value)} accessibilityRole="radio" accessibilityState={{ checked: on }} style={({ pressed }) => [styles.orgRow, on && styles.orgRowOn, pressed && { opacity: 0.7 }]}>
+                  <Text style={[styles.orgRowText, on && { color: colors.brand }]} numberOfLines={1}>
+                    {o.label}
+                  </Text>
+                  {on ? <Icon name="checkmark-circle" size={20} color={colors.brand} /> : null}
+                </Pressable>
+              );
+            })}
           </View>
         )}
         {chosen && !chosen.verified ? (
           <View style={styles.notice}>
             <Icon name="time-outline" size={16} color={colors.warningText} />
             <Text style={styles.noticeText}>Visible to your members until staff verify {chosen.name}.</Text>
+          </View>
+        ) : null}
+        {!asAccount && !chosen && !event ? (
+          <View style={[styles.notice, styles.noticeInfo]}>
+            <Icon name="information-circle-outline" size={16} color={colors.muted} />
+            <Text style={[styles.noticeText, { color: colors.muted }]}>Your own event is unofficial: it shows in Unofficial at once, with your name on it. You can post {STUDENT_EVENTS_PER_DAY} a day. Official events come from the campus's calendars and its organizations.</Text>
           </View>
         ) : null}
       </FormSection>
@@ -241,6 +257,8 @@ const useStyles = makeStyles((colors) => ({
   orgRowText: { ...textStyle.subheadline, fontWeight: "600", color: colors.text, flex: 1 },
   notice: { flexDirection: "row", alignItems: "center", gap: 8, padding: 10, borderRadius: radius.md, borderCurve: "continuous", backgroundColor: colors.warningSoft },
   noticeText: { ...textStyle.footnote, color: colors.warningText, flex: 1 },
+  noticeInfo: { alignItems: "flex-start", backgroundColor: colors.panel },
+  posterNote: { ...textStyle.subheadline, color: colors.text },
   whenRow: { flexDirection: "row", alignItems: "center", gap: space.sm, minHeight: 36 },
   whenLabel: { ...textStyle.subheadline, fontWeight: "600", color: colors.text, width: 56 },
   whenPickers: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: space.sm, flexWrap: "wrap" },

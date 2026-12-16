@@ -51,6 +51,23 @@ export interface ConsoleOrganization {
   creator_username: string | null;
   members: number;
   events: number;
+  /**
+   * An organization with its own sign-in (migration 82; absent on a database before it): the account, the address it
+   * signs in with, its contact details, and the verified student or staff member it named, who must accept before
+   * the organization can be verified.
+   */
+  account_id?: string | null;
+  account_username?: string | null;
+  account_email?: string | null;
+  account_confirmed?: boolean | null;
+  contact_email?: string | null;
+  phone?: string | null;
+  address?: string | null;
+  services?: string[];
+  owner_id?: string | null;
+  owner_status?: "none" | "invited" | "accepted" | "declined";
+  owner_username?: string | null;
+  owner_name?: string | null;
 }
 
 export interface ConsoleEvent {
@@ -63,7 +80,11 @@ export interface ConsoleEvent {
   category: string;
   image_url: string | null;
   registration_url: string | null;
-  source: "feed" | "organization";
+  source: "feed" | "organization" | "student";
+  /** The student who posted it (source "student", migration 82). */
+  author_id?: string | null;
+  author_username?: string | null;
+  author_name?: string | null;
   status: "scheduled" | "cancelled" | "pending" | "hidden";
   save_count: number;
   click_count: number;

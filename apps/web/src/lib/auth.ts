@@ -1,7 +1,7 @@
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import type { User } from "@supabase/supabase-js";
-import { getProfile, type ProfileWithUniversity } from "@apartment-book/shared";
+import { getOrganizationAccount, getProfile, isOrganizationRole, type OrganizationAccountState, type ProfileWithUniversity } from "@apartment-book/shared";
 import { createClient } from "@/lib/supabase/server";
 
 /** The signed-in auth user, or null. Cached per request. */
@@ -31,6 +31,28 @@ export const getCurrentProfile = cache(async (): Promise<ProfileWithUniversity |
   const supabase = await createClient();
   return getProfile(supabase, user.id);
 });
+
+/** Where an organization account finishes its details, names its owner and waits for approval (migration 82). */
+export const ORGANIZATION_ACCOUNT_PATH = "/organization";
+
+/**
+ * An organization account's own state (its organization, its owner, whether it is open), or null for anyone else.
+ * Cached per request. Reading it is also what sends the named owner their invitation the first time the account signs in.
+ */
+export const getOrganizationAccountState = cache(async (): Promise<OrganizationAccountState | null> => {
+  const profile = await getCurrentProfile();
+  if (!profile || !isOrganizationRole(profile.role)) return null;
+  return getOrganizationAccount(await createClient());
+});
+
+/**
+ * The listings (apartments, roommates, the Marketplace) are not for organization accounts: the database shows them
+ * none and takes none from them, so their pages send such an account home instead of showing an empty Explore.
+ */
+export async function refuseOrganizationAccount(): Promise<void> {
+  const profile = await getCurrentProfile();
+  if (profile && isOrganizationRole(profile.role)) redirect("/");
+}
 
 /** Redirects to the login page (remembering where to come back to) when signed out. */
 export async function requireUser(nextPath = "/"): Promise<User> {

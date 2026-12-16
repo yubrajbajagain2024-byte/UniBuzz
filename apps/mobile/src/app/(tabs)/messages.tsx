@@ -13,6 +13,7 @@ import { hapticTap, refreshWithHaptic } from "@/lib/haptics";
 import { useQuery } from "@/lib/hooks";
 import { conversationKey, warmChat } from "@/lib/chat-warm";
 import { remember } from "@/lib/query-cache";
+import { useIsOrganizationAccount } from "@/lib/organization-account";
 import { useSession } from "@/lib/session";
 import { AnimatedFlatList, listInset, useCollapsingHeader } from "@/lib/collapsing-header";
 import { supabase } from "@/lib/supabase";
@@ -70,6 +71,8 @@ export default function MessagesScreen() {
   const focused = useIsFocused();
   const { width } = useWindowDimensions();
   const { user, loading: sessionLoading } = useSession();
+  // An organization account answers people who wrote to it first (migration 82): it has no new-message pencil.
+  const repliesOnly = useIsOrganizationAccount();
   const mutes = useMutes(user?.id ?? null);
   const userId = user?.id ?? null;
   const { data, error, loading, refresh, setData } = useQuery(() => (userId ? listConversations(supabase, userId) : Promise.resolve(NO_CHATS)), [userId]);
@@ -442,6 +445,7 @@ export default function MessagesScreen() {
       );
     if (f === "requests") return <EmptyState icon="mail-outline" title="No message requests" body="When someone you don't follow messages you, their chat shows up here. Reply to move it to All." />;
     if (f === "unread") return <EmptyState icon="mail-open-outline" title="You're all caught up" body={p === "groups" ? "Group chats with messages you haven't read show up here." : "Chats with messages you haven't read show up here."} action={<Button title="Show all" variant="secondary" onPress={() => setFilter("all")} />} />;
+    if (repliesOnly) return <EmptyState icon="chatbubbles-outline" title="No chats yet" body={p === "groups" ? "Organization accounts are not added to group chats." : "People who message your organization show up here. Organizations reply to people who message them first."} />;
     if (p === "groups") return <EmptyState icon="people-outline" title="No group chats" body="Group chats you're in show up here." action={<Button title="Start a chat" onPress={newChat} />} />;
     return <EmptyState icon="chatbubbles-outline" title="No chats yet" body="Message someone from a post, or start a new chat." action={<Button title="Start a chat" onPress={newChat} />} />;
   }
@@ -515,7 +519,7 @@ export default function MessagesScreen() {
             except during a search, when results pass under it. */}
         <Animated.View pointerEvents={searching ? "auto" : "box-none"} style={[styles.header, { transform: [{ translateY: headerShift }] }]}>
           <InboxHeader signedIn={Boolean(user)} page={page} onPage={selectPage} scrollX={scrollX} pageWidth={width} requestCount={requestCount} filter={filter} unreadChats={unreadChats} pageUnread={pageUnread} onFilter={setFilter}>
-            {user ? <InboxSearchField value={text} onChangeText={setText} placeholder={placeholder} inputRef={inputRef} onFocusChange={setSearchFocused} showCancel={searchFocused || text.length > 0} onCancel={cancelSearch} accessibilityLabel="Search chats and messages" accessory={<NewChatButton onPress={newChat} />} /> : null}
+            {user ? <InboxSearchField value={text} onChangeText={setText} placeholder={placeholder} inputRef={inputRef} onFocusChange={setSearchFocused} showCancel={searchFocused || text.length > 0} onCancel={cancelSearch} accessibilityLabel="Search chats and messages" accessory={repliesOnly ? undefined : <NewChatButton onPress={newChat} />} /> : null}
           </InboxHeader>
         </Animated.View>
       </View>

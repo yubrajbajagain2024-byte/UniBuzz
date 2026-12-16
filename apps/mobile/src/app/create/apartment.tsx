@@ -9,8 +9,10 @@ import { useSession } from "@/lib/session";
 import { supabase } from "@/lib/supabase";
 import { useColors } from "@/lib/theme-provider";
 import { hapticSuccess, alertWithHaptic } from "@/lib/haptics";
+import { NoExploreNotice } from "@/components/organization/no-explore-notice";
+import { useIsOrganizationAccount } from "@/lib/organization-account";
 
-export default function CreateApartmentScreen() {
+function CreateApartmentContent() {
   const colors = useColors();
   const { user, profile } = useSession();
   const router = useRouter();
@@ -92,4 +94,11 @@ export default function CreateApartmentScreen() {
       <Button title="Post listing" size="large" onPress={() => void submit()} loading={busy} />
     </ScrollView>
   );
+}
+
+/** Organization accounts have no Explore (migration 82; the database refuses them too): they get a notice here, students the screen above. */
+export default function CreateApartmentScreen() {
+  const organization = useIsOrganizationAccount();
+  if (organization) return <NoExploreNotice />;
+  return <CreateApartmentContent />;
 }

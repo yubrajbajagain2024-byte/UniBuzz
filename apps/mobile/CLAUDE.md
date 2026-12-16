@@ -16,8 +16,9 @@ src/app/compose/  the create flow behind Create and every "+": camera → edit �
 src/app/create/   per-kind entry points: post, reel, buzz, apartment, roommate, item
 src/app/…         buzz, messages, posts, reels, apartments, roommates, marketplace, profile, follows,
                   call, snap, stories, topics, settings, notifications, saved, find-people, events
-                  (an event, saved, interests, new, edit; the For you | All events screen is the tab),
-                  organizations (page, new, edit, members), (auth)/forgot-password,
+                  (an event, saved, interests, new, edit; the For you | Official | Unofficial screen is the tab),
+                  organizations (page, new, edit, members), organization (an organization account's own
+                  screen: its details, its owner, what it waits for), (auth)/forgot-password,
                   reset-password (a recovery link that opens the app; Change password)
 src/lib/          app-only helpers: calls.ts, home-scope.ts, stories-store.ts, event-saves-store.ts,
                   organization-follows-store.ts, campus-time-zone.ts, supabase.ts, dev-overrides.ts, …

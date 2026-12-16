@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useRouter } from "expo-router";
-import { PROFILE_SECTIONS, PROFILE_VISIBILITY_OPTIONS, sectionVisibilityOf, visibilityLabel, type ProfileSection, type ProfileSettingsPatch, type ProfileVisibility } from "@apartment-book/shared";
+import { PROFILE_SECTIONS, PROFILE_VISIBILITY_OPTIONS, sectionVisibilityOf, visibilityLabel, type ProfileSection, type ProfileSettingsPatch, type ProfileVisibility, isOrganizationRole } from "@apartment-book/shared";
 import { useActionSheet } from "@/components/action-sheet";
 import { visibilityQuestion } from "@/components/profile/visibility-row";
 import { SettingsPage, SettingsRow, SettingsSection } from "@/components/settings/settings-ui";
@@ -18,6 +18,9 @@ const PATCH_KEY: Record<ProfileSection, keyof ProfileSettingsPatch> = { classes:
 export default function PrivacySettingsScreen() {
   const router = useRouter();
   const { profile } = useSession();
+  // An organization's profile has no Classes, Saved or Listings tab (migration 82): only Liked is left to choose.
+  const organization = isOrganizationRole(profile?.role);
+  const sections = organization ? PROFILE_SECTIONS.filter((s) => s === "liked") : PROFILE_SECTIONS;
   const show = useActionSheet();
   const save = useSaveProfileSettings();
   /** A choice being saved, shown at once and put back if the save fails. */
@@ -48,8 +51,8 @@ export default function PrivacySettingsScreen() {
 
   return (
     <SettingsPage>
-      <SettingsSection title="Who can see your profile's tabs" footer="Friends are people you follow who follow you back. Saved, Liked and Listings start as Only me. A tab others may not see doesn't show on your profile for them at all; you always see every tab.">
-        {PROFILE_SECTIONS.map((section) => {
+      <SettingsSection title="Who can see your profile's tabs" footer={organization ? "Friends are people you follow who follow you back. Liked starts as Only me. A tab others may not see doesn't show on your profile for them at all." : "Friends are people you follow who follow you back. Saved, Liked and Listings start as Only me. A tab others may not see doesn't show on your profile for them at all; you always see every tab."}>
+        {sections.map((section) => {
           const value = valueOf(section);
           return <SettingsRow key={section} title={TITLES[section]} value={value ? visibilityLabel(value) : null} busy={pending[section] !== undefined} onPress={() => change(section)} accessibilityHint={visibilityQuestion(section)} />;
         })}

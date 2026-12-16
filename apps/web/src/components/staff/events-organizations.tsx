@@ -14,7 +14,8 @@ import { EmptyBox, Pill } from "@/components/staff/parts";
 
 /**
  * Clubs, departments and organizations: the unverified ones first, each with Verify / Unverify and Hide / Restore and
- * an optional note for the audit row. Verifying publishes the organization's pending events; unverifying or hiding
+ * an optional note for the audit row. One with its own sign-in (migration 82) shows its account's address, its contact
+ * details and the owner it named; Verify opens its account, and waits for that owner to accept. Verifying publishes the organization's pending events; unverifying or hiding
  * takes them off the campus again (the database does both).
  */
 export function EventOrganizationsPanel({ organizations }: { organizations: ConsoleOrganization[] }) {
@@ -41,6 +42,8 @@ export function EventOrganizationsPanel({ organizations }: { organizations: Cons
       {organizations.map((o) => {
         const kind = ORGANIZATION_KINDS.find((k) => k.value === o.kind)?.label ?? o.kind;
         const rowBusy = pending && busy === o.id;
+        // An organization with its own account is verified only after the person it named accepted (the database refuses otherwise).
+        const ownerAccepted = !o.account_id || o.owner_status === "accepted";
         return (
           <li key={o.id} className="flex flex-col gap-2 px-4 py-3">
             <div className="flex items-center gap-3">
@@ -71,6 +74,29 @@ export function EventOrganizationsPanel({ organizations }: { organizations: Cons
               </div>
             </div>
             {o.description ? <p className="line-clamp-2 text-xs text-gray-600">{o.description}</p> : null}
+            {o.account_id ? (
+              <div className="flex flex-wrap gap-x-3 gap-y-0.5 rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-700" data-testid="organization-account-row">
+                <span>
+                  <span className="font-semibold">Account</span> {o.account_email ?? "unknown address"}
+                  {o.account_confirmed ? "" : " (not confirmed)"}
+                </span>
+                <span>
+                  <span className="font-semibold">Owner</span>{" "}
+                  {o.owner_username ? (
+                    <Link href={`/profile/${o.owner_id}`} className="text-brand-700 hover:underline">
+                      {o.owner_name || "unnamed"} @{o.owner_username}
+                    </Link>
+                  ) : (
+                    "none named"
+                  )}{" "}
+                  <Pill tone={ownerAccepted ? "green" : o.owner_status === "declined" ? "red" : "amber"}>{o.owner_status ?? "none"}</Pill>
+                </span>
+                {o.contact_email ? <span>{o.contact_email}</span> : null}
+                {o.phone ? <span>{o.phone}</span> : null}
+                {o.address ? <span>{o.address}</span> : null}
+                {o.services?.length ? <span>Services: {o.services.join(", ")}</span> : null}
+              </div>
+            ) : null}
             <div className="flex flex-wrap items-center gap-2">
               <Input value={notes[o.id] ?? ""} onChange={(e) => setNotes((n) => ({ ...n, [o.id]: e.target.value }))} placeholder="Note for the audit log (optional)" className="h-8 min-w-48 flex-1 text-xs" maxLength={2000} />
               {o.verified ? (
@@ -78,7 +104,7 @@ export function EventOrganizationsPanel({ organizations }: { organizations: Cons
                   Unverify
                 </Button>
               ) : (
-                <Button type="button" size="sm" disabled={rowBusy} onClick={() => act(o.id, { verified: true })}>
+                <Button type="button" size="sm" disabled={rowBusy || !ownerAccepted} title={ownerAccepted ? undefined : "Its owner has not accepted yet."} onClick={() => act(o.id, { verified: true })}>
                   <BadgeCheck className="h-4 w-4" /> Verify
                 </Button>
               )}

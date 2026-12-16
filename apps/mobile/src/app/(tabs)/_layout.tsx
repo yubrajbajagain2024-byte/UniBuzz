@@ -10,6 +10,8 @@ import { useHomeRestingOnBuzz } from "@/components/home/buzz-top-bar";
 import { useCreateMenu } from "@/components/home/create-menu";
 import { isBusinessRole } from "@apartment-book/shared";
 import { BusinessAccountNotice } from "@/components/business-account-notice";
+import { OrganizationAccountPanel } from "@/components/organization/organization-account-panel";
+import { useOrganizationAccountGate } from "@/lib/organization-account";
 import { useSession } from "@/lib/session";
 import { auroraGradient } from "@/lib/theme";
 import { useAppTheme } from "@/lib/theme-provider";
@@ -124,6 +126,7 @@ export default function TabsLayout() {
    * stay mounted, as tabs do.
    */
   const [warmTabs, setWarmTabs] = useState(false);
+  const organization = useOrganizationAccountGate();
   const signedIn = Boolean(user);
   useEffect(() => {
     if (!signedIn) return;
@@ -132,6 +135,10 @@ export default function TabsLayout() {
   }, [signedIn]);
   // A business account stays out of the student side: it is pointed to the business portal instead (after every hook).
   if (profile && isBusinessRole(profile.role)) return <BusinessAccountNotice />;
+  // An organization account (migration 82) gets the tabs only once it is open: its owner accepted and staff approved it.
+  // Until then, and while that is still being read, it sees its own screen (what is waiting, its details, Log out), so
+  // no student screen shows first; the database refuses a closed account the student side whatever is on screen.
+  if (organization.isOrganization && !organization.state?.open) return <OrganizationAccountPanel closed />;
   // The header's own shadow barely shows on black, so in dark a hairline marks its edge. Light keeps its shadow.
   const headerStyle = isDark ? { backgroundColor: colors.bar, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border } : { backgroundColor: colors.bar };
   return (

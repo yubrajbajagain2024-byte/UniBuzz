@@ -1,8 +1,8 @@
 import type { Json } from "./types/database";
 import type { Ad, AdPlacement, BusinessCapability, BusinessMediaItem, BusinessSummary, BusinessTeamRole, ConversationSummary, Deal, FeedAd, ProfileSummary } from "./types/models";
 
-/** profiles.role (migration 39). Everyone before it is a student. */
-export const USER_ROLES = ["student", "business_owner", "business_staff", "admin"] as const;
+/** profiles.role (migration 39; 'organization' since migration 82). Everyone before it is a student. */
+export const USER_ROLES = ["student", "business_owner", "business_staff", "admin", "organization"] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 
 /** The role of a profile row, 'student' for a row from before migration 39 or an unknown value. */
@@ -14,6 +14,14 @@ export function roleOf(profile: { role?: string | null } | null | undefined): Us
 /** A business account: the owner or staff of a business. Kept out of the student social side. */
 export function isBusinessRole(role: string | null | undefined): boolean {
   return role === "business_owner" || role === "business_staff";
+}
+
+/**
+ * An organization account (migration 82): a club, a department or the university, with its own sign-in. It uses the
+ * student side like a student once staff approved it, without the listings (Explore) and classes.
+ */
+export function isOrganizationRole(role: string | null | undefined): boolean {
+  return role === "organization";
 }
 
 /** Who may sign in to the business portal: business accounts and admins (who review businesses there). */

@@ -54,7 +54,7 @@ export function EventsConsoleList({ events }: { events: ConsoleEvent[] }) {
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-sm font-semibold text-gray-900">{e.title}</span>
               <Pill tone={STATUS_TONE[e.status]}>{e.status}</Pill>
-              <Pill tone="gray">{e.source === "feed" ? "feed" : "organization"}</Pill>
+              <Pill tone="gray">{e.source === "feed" ? "feed" : e.source === "student" ? "student · unofficial" : "organization"}</Pill>
               <Pill tone="blue">{categoryLabel(e.category)}</Pill>
             </div>
             <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-gray-600">
@@ -65,6 +65,10 @@ export function EventsConsoleList({ events }: { events: ConsoleEvent[] }) {
                 <span className="inline-flex items-center gap-1">
                   {e.organization_name}
                   {e.organization_verified ? <BadgeCheck className="h-3 w-3 text-brand-600" aria-label="verified" /> : null}
+                </span>
+              ) : e.author_username ? (
+                <span>
+                  by {e.author_name || "a student"} @{e.author_username}
                 </span>
               ) : e.feed_name ? (
                 <span>feed: {e.feed_name}</span>

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { Bookmark, Building2, ChevronDown, Clapperboard, LogOut, MessagesSquare, PenSquare, Plus, Settings, ShoppingBag, User, Users } from "lucide-react";
+import { Bookmark, Building2, CalendarPlus, ChevronDown, Clapperboard, LogOut, MessagesSquare, PenSquare, Plus, Settings, ShoppingBag, User, Users } from "lucide-react";
 import { signOutAction } from "@/lib/actions/auth";
 import { cn } from "@/lib/utils";
 import { Avatar } from "@/components/ui/avatar";
@@ -77,7 +77,7 @@ function MenuLink({ href, icon: Icon, children, onClick }: { href: string; icon:
   );
 }
 
-export function CreateMenu() {
+export function CreateMenu({ explore = true }: { explore?: boolean }) {
   return (
     <Dropdown
       label="Create"
@@ -101,16 +101,23 @@ export function CreateMenu() {
           <MenuLink href="/buzz/new" icon={MessagesSquare} onClick={close}>
             Buzz, anonymous
           </MenuLink>
-          <div className="my-1 h-px bg-gray-100" />
-          <MenuLink href="/apartments/new" icon={Building2} onClick={close}>
-            Apartment listing
+          <MenuLink href="/events/new" icon={CalendarPlus} onClick={close}>
+            Event
           </MenuLink>
-          <MenuLink href="/roommates/new" icon={Users} onClick={close}>
-            Roommate post
-          </MenuLink>
-          <MenuLink href="/marketplace/new" icon={ShoppingBag} onClick={close}>
-            Marketplace item
-          </MenuLink>
+          {explore ? (
+            <>
+              <div className="my-1 h-px bg-gray-100" />
+              <MenuLink href="/apartments/new" icon={Building2} onClick={close}>
+                Apartment listing
+              </MenuLink>
+              <MenuLink href="/roommates/new" icon={Users} onClick={close}>
+                Roommate post
+              </MenuLink>
+              <MenuLink href="/marketplace/new" icon={ShoppingBag} onClick={close}>
+                Marketplace item
+              </MenuLink>
+            </>
+          ) : null}
         </>
       )}
     </Dropdown>

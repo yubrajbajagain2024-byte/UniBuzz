@@ -106,6 +106,7 @@ export const SURFACE_LABEL: Record<string, string> = {
   profile: "Profile",
   message: "Message",
   story: "Story",
+  event: "Event",
 };
 export function surfaceLabel(s: string): string {
   return SURFACE_LABEL[s] ?? s;

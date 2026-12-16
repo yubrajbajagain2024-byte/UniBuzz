@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
-import { isBusinessRole } from "@apartment-book/shared";
-import { getCurrentProfile, getSignedInUserId } from "@/lib/auth";
+import { isBusinessRole, isOrganizationRole } from "@apartment-book/shared";
+import { getCurrentProfile, getOrganizationAccountState, getSignedInUserId, ORGANIZATION_ACCOUNT_PATH } from "@/lib/auth";
 import { getBusinessSiteUrl } from "@/lib/env";
 import { Navbar } from "@/components/layout/navbar";
 import { ChatDock, ChatDockProvider } from "@/components/messages/chat-dock";
@@ -14,6 +14,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const profile = await getCurrentProfile();
   // A business account has no place on the student side: its home is the portal.
   if (profile && isBusinessRole(profile.role)) redirect(getBusinessSiteUrl());
+  // An organization account opens once its owner accepted and staff approved it (migration 82). Until then the
+  // database answers it nothing here, so it waits on its own page, outside this layout.
+  if (profile && isOrganizationRole(profile.role)) {
+    const account = await getOrganizationAccountState();
+    if (!account?.open) redirect(ORGANIZATION_ACCOUNT_PATH);
+  }
   const userId = profile?.id ?? null;
   const me = profile ? { id: profile.id, full_name: profile.full_name, avatar_url: profile.avatar_url, show_active_status: profile.show_active_status } : null;
   return (
