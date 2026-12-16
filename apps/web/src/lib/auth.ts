@@ -1,7 +1,7 @@
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import type { User } from "@supabase/supabase-js";
-import { getOrganizationAccount, getProfile, isOrganizationRole, type OrganizationAccountState, type ProfileWithUniversity } from "@apartment-book/shared";
+import { getOrganizationAccount, getProfile, isOrganizationRole, type AccessNoticeKey, type OrganizationAccountState, type ProfileWithUniversity } from "@apartment-book/shared";
 import { createClient } from "@/lib/supabase/server";
 
 /** The signed-in auth user, or null. Cached per request. */
@@ -46,12 +46,13 @@ export const getOrganizationAccountState = cache(async (): Promise<OrganizationA
 });
 
 /**
- * The listings (apartments, roommates, the Marketplace) are not for organization accounts: the database shows them
- * none and takes none from them, so their pages send such an account home instead of showing an empty Explore.
+ * The listings (apartments, roommates, the Marketplace) are not for organization accounts, and neither is Buzz: the
+ * database shows them none and takes none from them, so their pages send such an account home instead of showing an
+ * empty Explore or a Buzz that "didn't load". Home says why (`?notice=`): it is a choice, not a fault.
  */
-export async function refuseOrganizationAccount(): Promise<void> {
+export async function refuseOrganizationAccount(notice: Extract<AccessNoticeKey, "explore" | "buzz"> = "explore"): Promise<void> {
   const profile = await getCurrentProfile();
-  if (profile && isOrganizationRole(profile.role)) redirect("/");
+  if (profile && isOrganizationRole(profile.role)) redirect(`/?notice=${notice}`);
 }
 
 /**

@@ -9,7 +9,7 @@
 import { forwardRef, useEffect, useLayoutEffect, useRef, type ButtonHTMLAttributes, type ComponentProps, type KeyboardEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { CircleAlert, CloudOff, Globe, Orbit, RotateCw, School, Search, TriangleAlert, X, type LucideIcon } from "lucide-react";
-import type { BuzzScope } from "@apartment-book/shared";
+import { ACCESS_NOTICES, isBuzzStudentsOnly, type BuzzScope } from "@apartment-book/shared";
 import { cn } from "@/lib/utils";
 
 /* ───────────────────────────── type scale (UniVerse theme.css) ───────────────────────────── */
@@ -480,6 +480,19 @@ function userSafeMessage(error: unknown): string {
 }
 
 export function ErrorState({ title = "Couldn't load this", error, onRetry, inline, className }: { title?: string; error?: unknown; onRetry?(): void; inline?: boolean; className?: string }) {
+  // "Buzz is for students." is said on purpose (migration 83), and the same every time: a notice, with nothing to
+  // retry and nothing "on us". The Buzz pages send such an account home before this; it is here for any that do not.
+  if (isBuzzStudentsOnly(error)) {
+    return (
+      <div role="status" data-testid="buzz-students-only" className={cn(inline ? "flex min-h-14 w-full items-center gap-3 px-4 py-2" : "flex w-full flex-1 flex-col items-center justify-center gap-4 px-8 py-12 text-center", className)}>
+        {inline ? null : <StateDisc icon={School} />}
+        <div className={cn("flex flex-col gap-1.5", inline ? "min-w-0 flex-1" : "items-center")}>
+          <h2 className={cn("text-incog-ink", inline ? T.footnote : T.title2)}>{ACCESS_NOTICES.buzz.title}</h2>
+          {inline ? null : <p className={cn("max-w-[320px] text-incog-ink-2", T.body)}>{ACCESS_NOTICES.buzz.body}</p>}
+        </div>
+      </div>
+    );
+  }
   if (inline) {
     return (
       <div role="alert" className={cn("flex min-h-14 w-full items-center gap-3 px-4 py-2", className)}>
