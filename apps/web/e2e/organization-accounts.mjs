@@ -19,9 +19,9 @@
 // emails an hour and refuses made-up addresses) and an hour passing between two requests to hand over. Run it once
 // per `create`: it walks the account from closed to open and back. Screenshots go to e2e/screenshots/organization-accounts/.
 //
-// It ends with the owner stepping down, which closes the account again. As of 2026-12-16 the organization's post and
-// comment made on the way then break Home and the post's page for students (docs/branches/organization-accounts.md,
-// "Known gaps"): run `delete` straight after it, before anything else looks at staging's Home.
+// It ends with the owner stepping down, which closes the account again, and with what the organization posted on the
+// way closing with it: a student's Home and the post it commented on open without it (they broke, on a post with no
+// author to read, until migration 82 hid a closed organization's posts and comments with its profile).
 // STOP_AFTER="<words of a check's name>" ends the walk after that check and leaves the accounts as they then are.
 import fs from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -557,6 +557,24 @@ await check("the owner steps down: the account is closed again, its event and it
   expect(await gone(people.cara) && !(await text(people.cara)).includes(titles.org), "its event still shows to a student");
   await open(people.cara, `/profile/${A.org.id}`);
   expect(await gone(people.cara), "its profile still shows to a student");
+});
+await check("…and what it posted closes with it: a student's Home and the post it commented on open as before, without it, and its own post is gone", async () => {
+  const cara = people.cara;
+  await open(cara, "/");
+  let body = await text(cara);
+  expect(path(cara) === "/" && !(await errorScreen(cara)), `Home did not open for a student: ${body.slice(0, 160)}`);
+  expect(!body.includes(POST_WORDS), "its post is still on a student's Home");
+  await shot(cara, "20-home-after-close");
+  await open(cara, `/posts/${S.ids.post}`);
+  body = await text(cara);
+  expect(!(await errorScreen(cara)) && !(await gone(cara)), `the student's post did not open: ${body.slice(0, 160)}`);
+  expect(!body.includes(COMMENT_WORDS) && !body.includes(ORG_NAME), "its comment or its name is still under the student's post");
+  await shot(cara, "20-post-after-close");
+  await open(cara, orgPost);
+  expect(await gone(cara) && !(await text(cara)).includes(POST_WORDS), "its own post still opens for a student");
+  // The person it named still reads it, as they still read its profile.
+  await open(people.ann, orgPost);
+  expect((await text(people.ann)).includes(POST_WORDS) && !(await errorScreen(people.ann)), "the person it named no longer reads its post");
 });
 
 await browser.close();
