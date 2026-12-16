@@ -123,6 +123,16 @@ export const SIGN_IN_COPY = {
 } as const;
 
 /**
+ * The line under that field where the universities' domains are known (the website). A student is reminded of
+ * theirs; an organization is not told to use an address it never had.
+ */
+export function signInEmailHint(domains: readonly string[]): string {
+  if (domains.length === 0) return "The email you signed up with.";
+  const students = domains.length === 1 ? `their @${domains[0]} email` : "their university email";
+  return `Students use ${students}; organizations, the email they signed up with.`;
+}
+
+/**
  * What the "owner's username" field starts with: the person named, while they are asked or have accepted. Once they
  * declined or stepped down, or when nobody is named, it is empty, so the form never offers again the person who said no.
  */

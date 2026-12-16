@@ -268,6 +268,11 @@ test("an empty list of conversations never tells an organization to write first"
 test("Log in and Forgot password do not call the address a university email", () => {
   assert.equal(access.SIGN_IN_COPY.emailLabel, "Email");
   for (const words of Object.values(access.SIGN_IN_COPY)) assert.doesNotMatch(words, /university/i);
+  // The line under the field on the website: a student's domain is named, and an organization is not told to use it.
+  assert.equal(access.signInEmailHint([]), "The email you signed up with.");
+  assert.equal(access.signInEmailHint(["txstate.edu"]), "Students use their @txstate.edu email; organizations, the email they signed up with.");
+  assert.match(access.signInEmailHint(["txstate.edu", "utexas.edu"]), /^Students use their university email; organizations, /);
+  for (const domains of [[], ["txstate.edu"], ["a.edu", "b.edu"]]) assert.doesNotMatch(access.signInEmailHint(domains), /^Use your/);
 });
 
 test("the owner field never offers again the person who said no", () => {
