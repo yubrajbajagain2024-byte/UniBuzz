@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Alert, Linking, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { APP_NAME, organizationDetailsSchema, parseBusinessHours, saveOrganizationAccount, setOrganizationAccountOwner, type OrganizationAccountState, type OrganizationKind, type PhotoMeta } from "@apartment-book/shared";
+import { APP_NAME, organizationDetailsSchema, ownerFieldValue, parseBusinessHours, saveOrganizationAccount, setOrganizationAccountOwner, type OrganizationAccountState, type OrganizationKind, type PhotoMeta } from "@apartment-book/shared";
 import { BusinessHoursBlock } from "@/components/business-hours";
 import { FormSection } from "@/components/form";
 import { Icon, type IconName } from "@/components/icon";
@@ -113,8 +113,17 @@ export function OrganizationAccountPanel({ closed }: { closed: boolean }) {
     setAddress(o?.address ?? draft?.address ?? "");
     setServices((o?.services ?? draft?.services ?? []).join("\n"));
     setExistingImage(o?.avatar_url ?? null);
-    setOwner(state.owner?.username ?? draft?.owner ?? "");
+    setOwner(o ? ownerFieldValue(state.owner?.username, o.owner_status) : (draft?.owner ?? ""));
   }, [state, o, draft]);
+
+  // The person named declined, or stepped down later: the field stops offering them (the website's form does the
+  // same). Anything else being typed is left alone.
+  const namedOwner = state?.owner?.username ?? null;
+  const ownerStatus = o?.owner_status ?? null;
+  useEffect(() => {
+    if (!filled.current || !namedOwner || ownerFieldValue(namedOwner, ownerStatus) !== "") return;
+    setOwner((typed) => (typed.trim().toLowerCase() === namedOwner.toLowerCase() ? "" : typed));
+  }, [namedOwner, ownerStatus]);
 
   if (!state) {
     const body = loaded && error ? <ErrorBanner message={error} onRetry={() => void refresh()} /> : <Loading />;
@@ -171,7 +180,10 @@ export function OrganizationAccountPanel({ closed }: { closed: boolean }) {
   }
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={{ padding: 12, gap: 12, paddingTop: closed ? insets.top + space.lg : 12, paddingBottom: insets.bottom + 40 }} keyboardShouldPersistTaps="handled">
+    // Closed, this screen stands in place of the tabs and has no bar of its own: the status bar's height is kept
+    // clear outside the scroll view, so what scrolls never shows under the clock.
+    <View style={[styles.screen, closed && { paddingTop: insets.top }]}>
+    <ScrollView style={styles.screen} contentContainerStyle={{ padding: 12, gap: 12, paddingTop: closed ? space.lg : 12, paddingBottom: insets.bottom + 40 }} keyboardShouldPersistTaps="handled">
       {closed ? (
         <View style={styles.head}>
           <View style={styles.mark}>
@@ -234,6 +246,7 @@ export function OrganizationAccountPanel({ closed }: { closed: boolean }) {
       <Button title={o ? "Save details" : "Save and continue"} size="large" loading={saving} onPress={() => void save()} />
       {closed ? <Button title="Log out" variant="secondary" onPress={() => void signOut()} /> : null}
     </ScrollView>
+    </View>
   );
 }
 

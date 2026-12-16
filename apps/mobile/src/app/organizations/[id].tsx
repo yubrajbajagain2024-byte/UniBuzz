@@ -126,9 +126,9 @@ export default function OrganizationScreen() {
           <View style={styles.invite}>
             <Text style={styles.inviteTitle}>{o.name} named you as its owner</Text>
             <Text style={styles.inviteBody}>Accept only if you run this organization on UniBuzz: you answer for its account, and your name is shown on its profile and events. UniBuzz staff review it once you accept.</Text>
-            <View style={styles.buttons}>
-              <Button title="Accept" icon="checkmark" loading={answering} onPress={() => void answer(true)} style={{ flex: 1 }} />
-              <Button title="Decline" variant="secondary" disabled={answering} onPress={() => void answer(false)} style={{ flex: 1 }} />
+            <View style={styles.answers}>
+              <Button title="Accept" icon="checkmark" loading={answering} onPress={() => void answer(true)} />
+              <Button title="Decline" variant="secondary" disabled={answering} onPress={() => void answer(false)} />
             </View>
           </View>
         ) : null}
@@ -140,9 +140,9 @@ export default function OrganizationScreen() {
                 ? "It becomes yours once its owner agrees too, or UniBuzz staff do for an owner who cannot be reached."
                 : "Accept only if you now run this organization on UniBuzz: once its owner agrees too, your name replaces theirs on its profile and events, and you answer for its account."}
             </Text>
-            <View style={styles.buttons}>
-              {handover.accepted ? null : <Button title="Accept" icon="checkmark" loading={answering} onPress={() => void answer(true, "handover")} style={{ flex: 1 }} />}
-              <Button title={handover.accepted ? "Decline after all" : "Decline"} variant="secondary" disabled={answering} onPress={() => void answer(false, "handover")} style={{ flex: 1 }} />
+            <View style={styles.answers}>
+              {handover.accepted ? null : <Button title="Accept" icon="checkmark" loading={answering} onPress={() => void answer(true, "handover")} />}
+              <Button title={handover.accepted ? "Decline after all" : "Decline"} variant="secondary" disabled={answering} onPress={() => void answer(false, "handover")} />
             </View>
           </View>
         ) : null}
@@ -156,9 +156,9 @@ export default function OrganizationScreen() {
                 ? "You agreed. It changes hands once they accept too; until then you are still its owner."
                 : "Nothing changes unless you agree. Hand it over only if they now run this organization: their name replaces yours on its profile and on every event it posts."}
             </Text>
-            <View style={styles.buttons}>
-              {handover.released ? null : <Button title="Hand it over" icon="checkmark" loading={answering} onPress={() => void answer(true, "handover")} style={{ flex: 1 }} />}
-              <Button title={handover.released ? "Keep it after all" : "Keep the account"} variant="secondary" disabled={answering} onPress={() => void answer(false, "handover")} style={{ flex: 1 }} />
+            <View style={styles.answers}>
+              {handover.released ? null : <Button title="Hand it over" icon="checkmark" loading={answering} onPress={() => void answer(true, "handover")} />}
+              <Button title={handover.released ? "Keep it after all" : "Keep the account"} variant="secondary" disabled={answering} onPress={() => void answer(false, "handover")} />
             </View>
           </View>
         ) : null}
@@ -236,6 +236,9 @@ const useStyles = makeStyles((colors) => ({
   notice: { flexDirection: "row", alignItems: "center", gap: 8, padding: 10, borderRadius: radius.md, borderCurve: "continuous", backgroundColor: colors.warningSoft },
   noticeText: { ...textStyle.footnote, color: colors.warningText, flex: 1 },
   buttons: { flexDirection: "row", gap: space.sm, alignItems: "center" },
+  // The answers to an invitation or a hand-over, one under the other at full width: side by side, half a small
+  // iPhone's width cut "Keep the account" to "Keep the acco…" (and a larger text size would cut the rest).
+  answers: { gap: space.sm, alignSelf: "stretch" },
   description: { ...textStyle.body, color: colors.text },
   invite: { gap: space.sm, padding: space.md, borderRadius: radius.lg, borderCurve: "continuous", backgroundColor: colors.brandSoft },
   inviteTitle: { ...textStyle.headline, color: colors.text },
