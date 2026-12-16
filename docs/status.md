@@ -61,14 +61,18 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
   83, as production will take it (2026-12-16; staging left as found). **Not merged and not on production.** Before the merge, each with the owner's approval: a backup and
   migration 82, applied alone (migration 83, Buzz for students only, went live ahead of it on 2026-12-16 and is on
   `main`; this branch has `main` merged in); the "Change email address" email printing its code on production. Then the merge, then the app's update (which needs PR #142's packages). The screens
-  were looked at against staging on 2026-12-16 (the website in a browser 23/23, the portal's hand-over card and the
-  app on an iPhone simulator by hand; staging left as found): every rule held, and ten things in the wording and the
-  app's screens were found. All ten were fixed in the code the same day, each held by a test or a source guard
-  (offline suites and `npm run check` pass). **The fixes have not been seen on a screen, and migration 82, changed in
-  place for one of them (the hand-over's hour on a clock of its own), has not been rehearsed on staging since:** both
-  are owed before 82 goes to production, on staging, on the owner's word. Still not seen at all: a sign-up through the
-  forms going through (staging's mailer limit), "Refuse" for a hand-over, an organization's own post, like or comment
-  through a screen, a real mailbox, Android, a device. State, open choices and gaps: [branches/organization-accounts.md](branches/organization-accounts.md).
+  were looked at against staging twice on 2026-12-16. The first look (the website in a browser 23/23, the portal's
+  hand-over card and the app on an iPhone simulator by hand) found every rule holding and ten things in the wording
+  and the app's screens; all ten were fixed in the code the same day, each held by a test or a source guard (offline
+  suites and `npm run check` pass). The second, after the fixes: migration 82 as changed in place for one of them
+  (the hand-over's hour on a clock of its own) rehearsed 32/32, the website 31/31, the ten fixes seen in the app, the
+  portal's "Refuse", an organization's own post, like and comment through the screens, students' and business
+  accounts' checks passing with 82 applied; staging left as found. **Blocker, found on that second look and not
+  fixed:** once an organization that posted or commented on Orbit is closed again (its owner steps down), students'
+  Home breaks on the website and in the app, because its post stays readable while its profile is hidden. The fix
+  changes migration 82's read rules (how is the owner's choice) and needs a rehearsal of its own before 82 goes to
+  production. Still not seen at all: a sign-up through the forms going through (staging's mailer limit), a real
+  mailbox, Android, a device. State, open choices and gaps: [branches/organization-accounts.md](branches/organization-accounts.md).
 - **Signed in only and private uploads: follow-ups** (live since 2026-12-14, [history.md](history.md)): a recheck that
   old photo addresses stay refused signed out (the owner has the details); videos keep public Mux playback (signed
   playback is the owner's call); the Help & Support page needs a real contact address.
@@ -425,6 +429,7 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
 
 | Item | Where it is written up |
 | --- | --- |
+| Organization accounts (`organization-accounts`, PR #150, not merged): a closed organization's post or comment breaks students' Home on the website and in the app (found on staging, 2026-12-16; not fixed). It blocks migration 82 and the merge | [branches/organization-accounts.md](branches/organization-accounts.md), "Known gaps" |
 | `db:setup` token mode resets the production auth Site URL to localhost by default | [supabase/CLAUDE.md](../supabase/CLAUDE.md) |
 | Supabase CLI history empty on production; `supabase db push` would re-run everything | `supabase/applied-outside-repo/README.md` |
 | Calls are paused and hidden for the launch (operating costs, 2026-11-02); switching them on also needs an Apple Developer Program membership (USD 99/yr), and the native ring (CallKit/PushKit, Android full-screen intent) is not built. Since migration 66 went live (2026-11-05) the database refuses new calls too; switching calls on takes its rollback as well as a build with `EXPO_PUBLIC_CALLS_ENABLED=1` | README §"Calls"; "Calls hidden for the launch" above |
