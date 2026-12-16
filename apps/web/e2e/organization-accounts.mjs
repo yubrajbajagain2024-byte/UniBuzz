@@ -1,7 +1,8 @@
 // Organization accounts (migration 82) in a browser, against a site that points at the staging project (never
 // production): the sign-up form, the closed account and what it is kept out of, the owner accepting, staff verifying,
 // the open account without listings, Buzz or new conversations, its event under Official, the change of its
-// registration address by code, and the hand-over by its two people, taken back, and by staff for the owner.
+// registration address by code, its own post, like and comment on Orbit, and the hand-over: by its two people, taken
+// back, declined by the person asked, kept by the owner in place, refused by staff, and agreed by staff for the owner.
 //
 //   eval "$(node supabase/tests/staging/organization-e2e-accounts.mjs env)"       # after its `create`
 //   NEXT_PUBLIC_SITE_URL=http://localhost:3062 npm run build -w web                # staging's public keys are built in
@@ -18,9 +19,10 @@
 // emails an hour and refuses made-up addresses) and an hour passing between two requests to hand over. Run it once
 // per `create`: it walks the account from closed to open and back. Screenshots go to e2e/screenshots/organization-accounts/.
 //
-// The checks of 2026-12-16's fixes (the notices on Home, a like that says why, the empty Messages list, the sign-in
-// and public contact emails, a first hand-over with no hour moved) were written after its last run on staging and
-// have not run: expect a selector or two of theirs to need correcting.
+// It ends with the owner stepping down, which closes the account again. As of 2026-12-16 the organization's post and
+// comment made on the way then break Home and the post's page for students (docs/branches/organization-accounts.md,
+// "Known gaps"): run `delete` straight after it, before anything else looks at staging's Home.
+// STOP_AFTER="<words of a check's name>" ends the walk after that check and leaves the accounts as they then are.
 import fs from "node:fs";
 import { execFileSync } from "node:child_process";
 import { chromium } from "playwright";
@@ -43,7 +45,17 @@ let failures = 0, passes = 0, production = 0;
 const notes = [];
 const ok = (n) => { passes++; console.log(`  ✓ ${n}`); };
 const fail = (n, e) => { failures++; console.log(`  ✗ ${n}: ${String(e?.message ?? e).split("\n")[0].slice(0, 400)}`); };
-async function check(name, fn) { try { await fn(); ok(name); } catch (e) { fail(name, e); } }
+// STOP_AFTER="<words of a check's name>" ends the walk after that check and leaves the accounts as they then are, for a
+// look at the app or the portal in that state (say "its account is open": verified, its owner in place, reading Orbit).
+const STOP_AFTER = process.env.STOP_AFTER ?? "";
+async function check(name, fn) {
+  try { await fn(); ok(name); } catch (e) { fail(name, e); }
+  if (STOP_AFTER && name.includes(STOP_AFTER)) {
+    await browser.close();
+    console.log(`${failures || production ? "✗" : "✓"} stopped after "${STOP_AFTER}": ${passes} passed, ${failures} failed, requests to production: ${production}`);
+    process.exit(failures || production ? 1 : 0);
+  }
+}
 const expect = (cond, message) => { if (!cond) throw new Error(message); };
 const note = (text) => { notes.push(text); console.log(`    ${text}`); };
 
@@ -120,6 +132,18 @@ await check("a full form is taken and says a confirmation link was sent, or the 
   const said = (await text(page)).split("\n").find((l) => answer.test(l)) ?? "";
   note(`the form answered: ${said.trim().replace(S.run, "<run>").slice(0, 200)}`);
   await shot(page, "02-signup-sent");
+});
+await check("Log in and Forgot password ask for an email, and the line under the field does not tell an organization to use a university address", async () => {
+  const page = await as("nobody");
+  for (const p of ["/login", "/forgot-password"]) {
+    await open(page, p);
+    const label = (await page.locator('label[for="email"]').first().innerText()).trim();
+    expect(/^Email\b/.test(label) && !/university/i.test(label), `${p}: the field is labelled "${label}"`);
+    const body = await text(page);
+    expect(body.includes("organizations, the email they signed up with."), `${p}: nothing is said to an organization`);
+    expect(!/Use your @|Use your university email/i.test(body), `${p}: still tells everyone to use a university address`);
+    await shot(page, `01-${p.slice(1)}-email-field`);
+  }
 });
 
 // --- Closed --------------------------------------------------------------------------------------------------------------------
@@ -239,6 +263,20 @@ await check("while it reads, a like says why and sends nothing; its empty Messag
   expect(await page.locator('a[aria-label="New message"]').count() === 0, "its list offers a new message");
   await shot(page, "09-messages-empty");
 });
+await check("while it reads, a comment says why and is not kept", async () => {
+  const page = await open(people.org, `/posts/${S.ids.post}`);
+  const words = `A comment that must not be kept ${S.run}`;
+  const box = page.locator('textarea[aria-label="Write a comment"]').first();
+  if (!(await box.count())) await page.locator('button[aria-label="Comment"]').first().click();
+  await box.waitFor();
+  await box.fill(words);
+  await page.locator('button[aria-label="Post comment"]').first().click();
+  await tid(page, "access-notice-bar").waitFor();
+  expect((await tid(page, "access-notice-bar").innerText()).includes("reads Orbit"), "the notice does not say it reads Orbit");
+  await shot(page, "09-comment-notice");
+  const cara = await open(await as("cara"), `/posts/${S.ids.post}`);
+  expect(!(await text(cara)).includes(words), "a student sees the comment");
+});
 await check("the website's Buzz API refuses it: no buzz, no reply", async () => {
   const page = people.org;
   const answers = [];
@@ -354,6 +392,48 @@ await check("with the codes entered (both addresses, where the project asks both
   expect(await page.locator('a[href*="/organization#email"]').count() === 0, "Home still says it reads Orbit");
   await shot(page, "14-home-posting");
 });
+// --- Orbit, once its address is its university's: its own post, like and comment, made through the pages ---------------------
+const POST_WORDS = `Robotics meets on Thursdays ${S.run}`, COMMENT_WORDS = `See you there ${S.run}`;
+let orgPost = null;
+await check("on its university address it posts on Orbit through the form, and a student reads the post under its name", async () => {
+  const page = await open(people.org, "/posts/new");
+  expect(path(page) === "/posts/new", `the post form sent it to ${path(page)}`);
+  await page.locator("#body").fill(POST_WORDS);
+  await page.locator("form").filter({ has: page.locator("#body") }).locator("button[type=submit]").click();
+  await page.waitForURL(/\/posts\/[0-9a-f-]{36}$/, { timeout: 60000 });
+  orgPost = path(page);
+  expect((await text(page)).includes(POST_WORDS), "its post does not show its words");
+  expect(await tid(page, "access-notice-bar").count() === 0, "a notice shows though it may post");
+  await shot(page, "14-org-post");
+  const cara = await open(people.cara, orgPost);
+  const body = await text(cara);
+  expect(body.includes(POST_WORDS) && body.includes(ORG_NAME), "a student does not read the post under the organization's name");
+  await shot(cara, "14-org-post-as-student");
+});
+await check("it likes a student's post and comments on it: both are kept, a student sees them, and no notice shows", async () => {
+  const page = await open(people.org, `/posts/${S.ids.post}`);
+  const like = page.locator('button[aria-label="Like"], button[aria-label="Unlike"]').first();
+  await like.waitFor();
+  expect((await like.getAttribute("aria-pressed")) === "false", "the post was liked before the tap");
+  await like.click();
+  await page.waitForTimeout(2500);
+  expect((await like.getAttribute("aria-pressed")) === "true", "the heart did not stay on");
+  const box = page.locator('textarea[aria-label="Write a comment"]').first();
+  if (!(await box.count())) await page.locator('button[aria-label="Comment"]').first().click();
+  await box.waitFor();
+  await box.fill(COMMENT_WORDS);
+  await page.locator('button[aria-label="Post comment"]').first().click();
+  await page.getByText(COMMENT_WORDS).first().waitFor();
+  expect(await tid(page, "access-notice-bar").count() === 0, "a notice shows though it may like and comment");
+  await shot(page, "14-org-like-comment");
+  // Reloaded, and as a student: what the database kept, not what the page drew.
+  await open(page, `/posts/${S.ids.post}`);
+  expect((await page.locator('button[aria-label="Like"], button[aria-label="Unlike"]').first().getAttribute("aria-pressed")) === "true", "the like was not kept");
+  const cara = await open(people.cara, `/posts/${S.ids.post}`);
+  const body = await text(cara);
+  expect(body.includes(COMMENT_WORDS) && body.includes(ORG_NAME), "a student does not see the organization's comment");
+  await shot(cara, "14-org-comment-as-student");
+});
 await check("from a university address the form still refuses an outside one", async () => {
   const page = await open(people.org, "/organization");
   const form = tid(page, "organization-email");
@@ -404,6 +484,47 @@ await check("a request can be taken back before anyone hands over", async () => 
   await tid(page, "organization-handover-pending").waitFor({ state: "detached" });
   const ann = await open(people.ann, `/organizations/${ORG}`);
   expect(await tid(ann, "owner-handover").count() === 0, "Ann is still asked");
+});
+const noLongerAsked = async (who) => {
+  const org = await open(people.org, "/organization");
+  expect(await tid(org, "organization-handover-pending").count() === 0, `${who}: the organization's page still shows a request waiting`);
+  const ann = await open(people.ann, `/organizations/${ORG}`);
+  expect(await tid(ann, "owner-handover").count() === 0, `${who}: Ann is still asked`);
+  const bob = await open(people.bob, `/organizations/${ORG}`);
+  expect(await tid(bob, "owner-release").count() === 0, `${who}: Bob is still asked to hand it over`);
+  expect((await ownerShown()).includes(A.bob.username), `${who}: the owner changed`);
+};
+await check("the person asked declines: the request ends and the owner stays", async () => {
+  await ask(A.ann.username);
+  const ann = await open(people.ann, `/organizations/${ORG}`);
+  await tid(ann, "owner-handover").waitFor();
+  await shot(ann, "17-handover-decline-before");
+  await tid(ann, "owner-handover").locator('[data-testid="owner-decline"]').click();
+  await ann.waitForTimeout(3000);
+  await noLongerAsked("declined by the person asked");
+  await shot(people.org, "17-handover-declined");
+});
+await check("the owner in place keeps the account: the request ends and the owner stays", async () => {
+  await ask(A.ann.username);
+  const bob = await open(people.bob, `/organizations/${ORG}`);
+  await tid(bob, "owner-release").waitFor();
+  await tid(bob, "owner-release-decline").click();
+  await bob.waitForTimeout(3000);
+  await noLongerAsked("kept by the owner");
+  await shot(bob, "17-handover-kept");
+});
+await check("staff refuse a hand-over in the console: it ends, the owner stays, and the row no longer shows it", async () => {
+  await ask(A.ann.username);
+  const staff = await open(people.staff, "/admin/events");
+  const row = staffRow(staff);
+  await row.locator('[data-testid="organization-handover-row"]').waitFor();
+  await shot(staff, "18-console-handover-before-refuse");
+  await row.getByRole("button", { name: "Refuse" }).click();
+  await staff.waitForTimeout(3000);
+  await open(staff, "/admin/events");
+  expect(await staffRow(staff).locator('[data-testid="organization-handover-row"]').count() === 0, "the console still lists the hand-over");
+  await shot(staff, "18-console-handover-refused");
+  await noLongerAsked("refused by staff");
 });
 await check("staff agree in place of the owner; the account goes back to Ann once she accepts", async () => {
   await ask(A.ann.username);
