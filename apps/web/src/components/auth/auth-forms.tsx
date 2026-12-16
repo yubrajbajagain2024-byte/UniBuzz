@@ -2,6 +2,7 @@
 
 import { useActionState } from "react";
 import Link from "next/link";
+import { SIGN_IN_COPY } from "@apartment-book/shared";
 import { requestPasswordResetAction, signInAction, signInWithGoogleAction, signUpAction } from "@/lib/actions/auth";
 import { Button } from "@/components/ui/button";
 import { Field, FormMessage } from "@/components/ui/field";
@@ -42,7 +43,7 @@ export function LoginForm({ next, initialError, domains = [] }: { next: string; 
       <form action={action} className="flex flex-col gap-4">
         <input type="hidden" name="next" value={next} />
         <FormMessage error={state?.error ?? initialError} />
-        <Field label="Email" htmlFor="email" error={state?.fieldErrors?.email} hint={domainHint(domains)}>
+        <Field label={SIGN_IN_COPY.emailLabel} htmlFor="email" error={state?.fieldErrors?.email} hint={domainHint(domains)}>
           <Input
             id="email"
             name="email"
@@ -147,7 +148,7 @@ export function ForgotPasswordForm({ domains = [] }: { domains?: string[] }) {
     <div className="flex flex-col gap-4">
       <form action={action} className="flex flex-col gap-4">
         <FormMessage error={state?.error} />
-        <Field label="Email" htmlFor="email" error={state?.fieldErrors?.email} hint={domainHint(domains)}>
+        <Field label={SIGN_IN_COPY.emailLabel} htmlFor="email" error={state?.fieldErrors?.email} hint={domainHint(domains)}>
           <Input id="email" name="email" type="email" autoComplete="email" required defaultValue={state?.values?.email} placeholder={domains[0] ? `you@${domains[0]}` : "you@university.edu"} autoFocus />
         </Field>
         <Button type="submit" size="lg" loading={pending}>

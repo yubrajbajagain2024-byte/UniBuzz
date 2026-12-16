@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, Text, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { requestPasswordReset, RESET_REQUESTED, resetPasswordUrl, resetRequestSchema } from "@apartment-book/shared";
+import { requestPasswordReset, RESET_REQUESTED, resetPasswordUrl, resetRequestSchema, SIGN_IN_COPY } from "@apartment-book/shared";
 import { Button, Field, Screen } from "@/components/ui";
 import { hapticSuccess } from "@/lib/haptics";
 import { errorText } from "@/lib/hooks";
@@ -58,7 +58,7 @@ export default function ForgotPasswordScreen() {
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ gap: 16, paddingTop: 12 }}>
         <Text style={{ ...textStyle.title1, color: colors.text }}>Reset your password</Text>
         <Text style={{ color: colors.muted }}>Enter the email you signed up with and we&apos;ll send a link to choose a new password.</Text>
-        <Field label="University email" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" textContentType="emailAddress" placeholder="you@txstate.edu" autoFocus={!email} returnKeyType="send" onSubmitEditing={submit} />
+        <Field label={SIGN_IN_COPY.emailLabel} value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" textContentType="emailAddress" placeholder="you@txstate.edu" autoFocus={!email} returnKeyType="send" onSubmitEditing={submit} />
         {error ? <Text style={{ color: colors.red }}>{error}</Text> : null}
         <Button title="Send reset link" size="large" onPress={submit} loading={busy} />
         <Pressable onPress={() => router.back()} accessibilityRole="button">

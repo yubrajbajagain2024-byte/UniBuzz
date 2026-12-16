@@ -1,10 +1,12 @@
 "use client";
 
 import { createContext, useContext, type ReactNode } from "react";
+import { messagesEmptyText } from "@apartment-book/shared";
 
 /**
  * Where the chat components link: the student site's Messages by default; the business portal's Inbox, which has no
- * "new chat" (businesses only reply) and no student profiles to open, when it reuses them.
+ * "new chat" (businesses only reply) and no student profiles to open, when it reuses them. An organization account's
+ * Messages are the student site's without "new chat" (app/(app)/messages/layout.tsx): it replies too.
  */
 export type MessagesPaths = {
   /** The list and each chat live under this path. */
@@ -26,7 +28,7 @@ const STUDENT: MessagesPaths = {
   base: "/messages",
   newChat: "/messages/new",
   profile: "/profile",
-  emptyText: "No conversations yet. Message a listing owner, or start a new chat.",
+  emptyText: messagesEmptyText("student"),
   audience: "student",
 };
 
