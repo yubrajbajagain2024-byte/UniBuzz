@@ -3,10 +3,14 @@ import { Alert, Text, View } from "react-native";
 import {
   APP_NAME,
   confirmEmailChange,
+  contactEmailIsStale,
+  contactEmailLine,
   getAllowedEmailDomains,
   handoverWaitsFor,
+  ORGANIZATION_EMAIL_COPY,
   ORGANIZATION_ORBIT_READ_ONLY,
   requestEmailChange,
+  saveOrganizationAccount,
   setOrganizationAccountOwner,
   universityIdForEmail,
   withdrawOrganizationHandover,
@@ -95,11 +99,16 @@ export function OrganizationHandoverSection({ state, refresh }: { state: Organiz
 }
 
 /**
- * The address the account is registered with, and changing it to the university's. With a university address the
+ * The address the account signs in with, and changing it to the university's. With a university address the
  * organization posts and interacts on Orbit; with any other it reads Orbit and posts events. The change takes the
  * code from the email sent to the new address (and, where the project asks both, the one sent to the current address).
+ *
+ * It is not the address on the profile: that is the public contact email, in Details below, and the two never follow
+ * each other. The section says which one the profile shows; after a change that left the profile showing the old
+ * sign-in address it offers the new one in its place (`onContactEmail` puts it in the Details form too, so a later
+ * save does not write the old one back).
  */
-export function OrganizationEmailSection({ state, refresh }: { state: OrganizationAccountState; refresh: () => Promise<void> }) {
+export function OrganizationEmailSection({ state, refresh, onContactEmail }: { state: OrganizationAccountState; refresh: () => Promise<void>; onContactEmail: (email: string) => void }) {
   const styles = useStyles();
   const { user } = useSession();
   const domains = useQuery(() => getAllowedEmailDomains(supabase), []);
@@ -149,6 +158,14 @@ export function OrganizationEmailSection({ state, refresh }: { state: Organizati
         setEmail("");
         await refresh();
         hapticSuccess();
+        const contact = state.organization?.contact_email ?? null;
+        const now = s.email ?? "";
+        if (now && contactEmailIsStale(contact, current, now)) {
+          Alert.alert("Your profile still shows the old address", `${contact} is your public contact email, and you no longer sign in with it. Show ${now} on your profile instead?`, [
+            { text: "Keep it", style: "cancel" },
+            { text: `Show ${now}`, onPress: () => void showOnProfile(now) },
+          ]);
+        }
       }
     } catch (e) {
       alertWithHaptic("error", "Could not confirm", errorText(e));
@@ -157,11 +174,24 @@ export function OrganizationEmailSection({ state, refresh }: { state: Organizati
     }
   }
 
+  async function showOnProfile(address: string) {
+    try {
+      await saveOrganizationAccount(supabase, { contactEmail: address });
+      onContactEmail(address);
+      await refresh();
+      hapticSuccess();
+    } catch (e) {
+      alertWithHaptic("error", "Could not change the contact email", errorText(e));
+    }
+  }
+
   const domain = domains.data?.[0];
   return (
-    <FormSection title="Registration email">
+    <FormSection title={ORGANIZATION_EMAIL_COPY.signInTitle}>
       <Text style={styles.body}>{current}</Text>
+      <Text style={styles.note}>{ORGANIZATION_EMAIL_COPY.signInNote}</Text>
       <Text style={styles.note}>{state.orbit ? "A university address: your organization posts and interacts on Orbit like a student." : ORGANIZATION_ORBIT_READ_ONLY}</Text>
+      <Text style={styles.note}>{contactEmailLine(state.organization?.contact_email, current)} It is changed in Details below.</Text>
       <Field
         label="New university email"
         value={email}

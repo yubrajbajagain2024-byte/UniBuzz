@@ -4,12 +4,14 @@ import { useActionState, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  contactEmailLine,
   handoverWaitsFor,
   ORGANIZATION_ADDRESS_MAX,
   ORGANIZATION_DESCRIPTION_MAX,
   ORGANIZATION_KINDS,
   ORGANIZATION_NAME_MAX,
   ORGANIZATION_PHONE_MAX,
+  ORGANIZATION_EMAIL_COPY,
   ORGANIZATION_ORBIT_READ_ONLY,
   type BusinessHours,
   type EventPersonSummary,
@@ -23,6 +25,7 @@ import {
   requestOrganizationEmailAction,
   saveOrganizationDetailsAction,
   setOrganizationOwnerAction,
+  showSignInEmailOnProfileAction,
   withdrawOrganizationHandoverAction,
 } from "@/lib/actions/organization";
 import { AvatarUploader } from "@/components/common/avatar-uploader";
@@ -105,8 +108,9 @@ export function OrganizationDetailsForm({
           <Field label="Website" htmlFor="website" error={err?.website} hint="Starting with https://">
             <Input id="website" name="website" type="url" inputMode="url" placeholder="https://" defaultValue={first("website", organization?.website, draft?.website)} />
           </Field>
-          <Field label="Contact email" htmlFor="contactEmail" error={err?.contactEmail} hint="Shown on your profile. Leave empty to show none.">
-            <Input id="contactEmail" name="contactEmail" type="email" defaultValue={first("contactEmail", organization?.contact_email)} />
+          {/* Keyed by the saved value: when it changes elsewhere on the page (the sign-in email's section), the field shows it, so a later save does not put the old one back. */}
+          <Field label={ORGANIZATION_EMAIL_COPY.contactLabel} htmlFor="contactEmail" error={err?.contactEmail} hint={ORGANIZATION_EMAIL_COPY.contactHint} className="sm:col-span-2">
+            <Input id="contactEmail" name="contactEmail" type="email" key={organization?.contact_email ?? ""} defaultValue={first("contactEmail", organization?.contact_email)} />
           </Field>
           <Field label="Phone" htmlFor="phone" error={err?.phone}>
             <Input id="phone" name="phone" type="tel" maxLength={ORGANIZATION_PHONE_MAX} defaultValue={first("phone", organization?.phone, draft?.phone)} />
@@ -228,23 +232,55 @@ export function OrganizationHandoverForm({ owner, next }: { owner: EventPersonSu
 }
 
 /**
- * The address the account is registered with, and changing it to the university's. With a university address the
+ * The address the account signs in with, and changing it to the university's. With a university address the
  * organization posts and interacts on Orbit; with any other it reads Orbit and posts events. The change takes a code
  * from the email sent to the new address (and, where the project asks both, one from the current address too).
+ *
+ * It is not the address on the profile: that is the public contact email, in the details below, and the two never
+ * follow each other. The section says which one the profile shows, and after a change that left the profile showing
+ * the old sign-in address it offers the new one in its place.
  */
-export function OrganizationEmailForm({ email, orbit, pendingEmail, domain }: { email: string; orbit: boolean; pendingEmail: string | null; domain: string | null }) {
+export function OrganizationEmailForm({ email, contactEmail, orbit, pendingEmail, domain }: { email: string; contactEmail: string | null; orbit: boolean; pendingEmail: string | null; domain: string | null }) {
+  const router = useRouter();
   const [asked, ask, asking] = useActionState(requestOrganizationEmailAction, null);
   const [confirmed, confirm, confirming] = useActionState(confirmOrganizationEmailAction, null);
+  const [showing, startShowing] = useTransition();
+  const [shown, setShown] = useState<{ success?: string; error?: string } | null>(null);
+  // Offered only right after the sign-in email changed, and only while the profile still shows the old one.
+  const stale = Boolean(confirmed?.values?.staleContact) && !shown?.success;
+  const showOnProfile = () =>
+    startShowing(async () => {
+      const result = await showSignInEmailOnProfileAction();
+      setShown(result);
+      if (result.success) router.refresh();
+    });
   const pending = pendingEmail && !(confirmed?.success && !confirmed.values?.address) ? pendingEmail : null;
   // The code asked for first is the new address's; after it, the action names the other address when one is owed.
   const codeFor = confirmed?.values?.address || pending || "";
   return (
     <section id="email" className="flex scroll-mt-20 flex-col gap-3 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-gray-200" data-testid="organization-email">
-      <h2 className="text-lg font-semibold">Registration email</h2>
+      <h2 className="text-lg font-semibold">{ORGANIZATION_EMAIL_COPY.signInTitle}</h2>
       <p className="text-sm text-gray-700">
-        Registered with <span className="font-semibold">{email}</span>.{" "}
+        <span className="font-semibold">{email}</span>. {ORGANIZATION_EMAIL_COPY.signInNote}{" "}
         {orbit ? "A university address: your organization posts and interacts on Orbit like a student." : ORGANIZATION_ORBIT_READ_ONLY}
       </p>
+      <p className="text-sm text-gray-600" data-testid="organization-contact-line">
+        {contactEmailLine(contactEmail, email)}{" "}
+        <a href="#contactEmail" className="font-medium text-brand-600 hover:underline">
+          Change the public contact email
+        </a>
+      </p>
+      {stale ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900 ring-1 ring-amber-200" data-testid="organization-contact-stale">
+          <p className="min-w-0 flex-1">
+            Your profile still shows <span className="font-semibold">{confirmed?.values?.staleContact}</span>, the address you no longer sign in with.
+          </p>
+          <Button variant="secondary" size="sm" onClick={showOnProfile} loading={showing}>
+            Show {email} instead
+          </Button>
+        </div>
+      ) : null}
+      {shown?.success ? <FormMessage success={shown.success} /> : shown?.error ? <FormMessage error={shown.error} /> : null}
       <form action={ask} className="flex flex-col gap-3">
         <FormMessage error={asked?.error} success={asked?.success} />
         <div className="flex flex-wrap items-end gap-3">

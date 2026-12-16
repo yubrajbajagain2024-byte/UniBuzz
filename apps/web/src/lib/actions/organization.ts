@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import {
   confirmEmailChange,
+  contactEmailIsStale,
   flattenZodError,
   getOrganizationAccount,
   organizationDetailsSchema,
@@ -150,19 +151,42 @@ export async function confirmOrganizationEmailAction(_prev: OrganizationEmailSta
   const code = String(formData.get("code") ?? "").trim();
   const values = { address };
   if (!address || !code) return { error: "Enter the code from the email.", values };
-  if (!(await getCurrentUser())) return { error: "Log in again to confirm the email.", values };
+  const before = await getCurrentUser();
+  if (!before) return { error: "Log in again to confirm the email.", values };
   try {
-    const state = await confirmEmailChange(await createClient(), address, code);
+    const supabase = await createClient();
+    const state = await confirmEmailChange(supabase, address, code);
     revalidatePath("/organization");
     revalidatePath("/");
     if (state.pending) {
       const other = address === state.pending.toLowerCase() ? state.email : state.pending;
       return { success: `One more step: enter the code we sent to ${other}.`, values: { address: other ?? "" } };
     }
-    return { success: `Your organization is now registered with ${state.email}.` };
+    // The profile's contact email is a field of its own and does not follow: when it still shows the address the
+    // account has just stopped signing in with, the form offers the new one in its place.
+    const contact = (await getOrganizationAccount(supabase).catch(() => null))?.organization?.contact_email ?? null;
+    const success = `Your organization now signs in with ${state.email}.`;
+    return contactEmailIsStale(contact, before.email, state.email) ? { success, values: { staleContact: contact ?? "" } } : { success };
   } catch (error) {
     return { error: errorMessage(error), values };
   }
+}
+
+/**
+ * Shows the sign-in email on the profile as its contact email: offered after the sign-in email changed and the
+ * profile was left showing the old one. Only that one field changes.
+ */
+export async function showSignInEmailOnProfileAction(): Promise<{ success?: string; error?: string }> {
+  const user = await getCurrentUser();
+  if (!user?.email) return { error: "Log in again to change the contact email." };
+  try {
+    await saveOrganizationAccount(await createClient(), { contactEmail: user.email });
+  } catch (error) {
+    return { error: errorMessage(error) };
+  }
+  revalidatePath("/organization");
+  revalidatePath("/profile/me");
+  return { success: `Your profile now shows ${user.email}.` };
 }
 
 /** One of a hand-over's two people (the person asked, or the owner in place) accepts or declines. */

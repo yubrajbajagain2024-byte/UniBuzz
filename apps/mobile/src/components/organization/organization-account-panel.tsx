@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Alert, Linking, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { APP_NAME, organizationDetailsSchema, ownerFieldValue, parseBusinessHours, saveOrganizationAccount, setOrganizationAccountOwner, type OrganizationAccountState, type OrganizationKind, type PhotoMeta } from "@apartment-book/shared";
+import { APP_NAME, ORGANIZATION_EMAIL_COPY, organizationDetailsSchema, ownerFieldValue, parseBusinessHours, saveOrganizationAccount, setOrganizationAccountOwner, type OrganizationAccountState, type OrganizationKind, type PhotoMeta } from "@apartment-book/shared";
 import { BusinessHoursBlock } from "@/components/business-hours";
 import { FormSection } from "@/components/form";
 import { Icon, type IconName } from "@/components/icon";
@@ -216,7 +216,7 @@ export function OrganizationAccountPanel({ closed }: { closed: boolean }) {
         )}
       </FormSection>
       )}
-      {o ? <OrganizationEmailSection state={state} refresh={refresh} /> : null}
+      {o ? <OrganizationEmailSection state={state} refresh={refresh} onContactEmail={setContactEmail} /> : null}
 
       <FormSection title="Details">
         <Field label="Name" value={name} onChangeText={setName} placeholder="Robotics Club" maxLength={80} editable={!verified} hint={verified ? `A verified organization's name and kind are changed by ${APP_NAME} staff.` : undefined} />
@@ -224,7 +224,7 @@ export function OrganizationAccountPanel({ closed }: { closed: boolean }) {
         {!o ? <CampusChips campuses={campuses.data} value={universityId} onChange={setUniversityId} /> : null}
         <Field label="About" value={description} onChangeText={setDescription} placeholder="Who you are, what you do, when you meet." multiline maxLength={1000} />
         <Field label="Website" value={website} onChangeText={setWebsite} placeholder="https://" autoCapitalize="none" autoCorrect={false} keyboardType="url" />
-        <Field label="Contact email" value={contactEmail} onChangeText={setContactEmail} autoCapitalize="none" keyboardType="email-address" placeholder="hello@yourclub.org" hint="Shown on your profile. Optional." />
+        <Field label={ORGANIZATION_EMAIL_COPY.contactLabel} value={contactEmail} onChangeText={setContactEmail} autoCapitalize="none" keyboardType="email-address" placeholder="hello@yourclub.org" hint={ORGANIZATION_EMAIL_COPY.contactHint} />
         <Field label="Phone" value={phone} onChangeText={setPhone} keyboardType="phone-pad" placeholder="512 555 0100" maxLength={40} />
         <Field label="Location" value={address} onChangeText={setAddress} placeholder="LBJ Student Center, Room 4-1.9" maxLength={240} />
         <Field label="Services" value={services} onChangeText={setServices} placeholder={"Tutoring\nEquipment loans"} multiline hint="Optional. One on each line." />
