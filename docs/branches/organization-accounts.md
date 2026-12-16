@@ -114,12 +114,12 @@ restated, and the owner's two rules of 2026-12-16 (the commit this note is in).
 
 | Part | State |
 | --- | --- |
-| Migration 82, `20261216000000_organization_accounts.sql`, with its rollback | Written. Rehearsed on staging six times and rolled back each time, the last three (2026-12-16) with the kept university address and the two-person hand-over, on top of migration 83 as production will take it: **applied nowhere** |
+| Migration 82, `20261216000000_organization_accounts.sql`, with its rollback | Written. Rehearsed on staging six times and rolled back each time, the last three (2026-12-16) with the kept university address and the two-person hand-over, on top of migration 83 as production will take it; applied there once more that day for the look at the screens (about forty minutes) and rolled back: **applied nowhere** |
 | `supabase/tests/organization-accounts.test.mjs` (in `db:test`) | See "Checks" |
 | `packages/shared` (types, schemas, queries, `eventHost`, the email change, `usesBuzz`) | Written; unit tests in `packages/shared/tests/organization-accounts.test.mjs` |
-| Website | Written; typechecks and lints. Not opened in a browser |
-| App | Written; typechecks, the route and image guards pass. Not run on a simulator or a device |
-| Staff: the website's console and the Master Admin Portal | Show the account's address and whether it posts on Orbit, contact details, owner, a pending hand-over with who agreed and "Approve for the owner" / "Refuse" (the console's Organizations list; the portal's Support page, in a card of its own); Verify waits for the owner. Typechecks |
+| Website | Written; typechecks and lints. Seen in a browser against staging on 2026-12-16: 23 of 23 checks ("Checks"; what it found is in "Known gaps") |
+| App | Written; typechecks, the route and image guards pass. Seen by hand in Expo Go on an iPhone simulator against staging on 2026-12-16 ("Checks"; "Known gaps"). No device, no Android |
+| Staff: the website's console and the Master Admin Portal | Show the account's address and whether it posts on Orbit, contact details, owner, a pending hand-over with who agreed and "Approve for the owner" / "Refuse" (the console's Organizations list; the portal's Support page, in a card of its own); Verify waits for the owner. Typechecks. Against staging on 2026-12-16 the console's Verify and "Approve for the owner" and the portal's card with its "Approve for the owner" were used; "Refuse" in neither |
 
 ### What the website has
 
@@ -169,13 +169,15 @@ hand-over, each on their side.
   pass the database's sentence on, so `authErrorMessage`'s mapping of it has nothing to match). This is a guess from
   the order seen on staging, not something watched. The apps refuse an outside address before they ask Auth, so only
   someone calling Auth directly gets there; a test with a real mailbox would show it (on hold with the template change).
-- **Twelve rows of the 2026-12-16 rehearsal stay in staging's audit logs.** `audit_log` went from 14 to 20 rows and
-  `staff_audit_log` from 81 to 87 (four rows a run, three runs; counted, not read back: the token was revoked before
-  anyone looked at them). By the migration's code they are the two things the run's staff admin does, verifying the
-  organization and agreeing to a hand-over (`organization.verify`, `organization.handover_approve`), each kept in
-  both logs, and they name throwaway accounts the runs deleted afterwards. Both logs are append-only by design, so
-  they were not removed and nothing should remove them; the earlier rehearsals left three rows a run the same way. A
-  count of either log on staging includes them.
+- **Twenty-nine rows of 2026-12-16 stay in staging's audit logs.** `audit_log` went from 14 to 27 rows and
+  `staff_audit_log` from 81 to 97: twelve from the rehearsal's three runs (four a run: 14 to 20, 81 to 87) and
+  seventeen from the look at the screens (20 to 27, 87 to 97). Counted, not read back. By the migration's code the
+  rehearsal's are the two things its staff admin does, verifying the organization and agreeing to a hand-over
+  (`organization.verify`, `organization.handover_approve`), each kept in both logs; the look at the screens did the
+  same things more often, and why its two logs grew by different numbers (7 and 10) was not looked into. They name
+  throwaway accounts that were deleted afterwards. Both logs are append-only by design, so they were not removed and
+  nothing should remove them; the earlier rehearsals left three rows a run the same way. A count of either log on
+  staging includes them.
 - **Nobody is told when an owner's account is deleted**: the organization stays open with no owner shown until its
   account asks for a hand-over. Staff are not notified of a waiting hand-over either: they see it in the console's
   list and the portal's Support card, or hear of it through support.
@@ -192,16 +194,49 @@ hand-over, each on their side.
   a real person changing the address there gets no code to type; production's template was not read. Changing a
   project's template is a change to that project's Auth settings: production's needs the owner's approval. The
   rehearsal takes the codes from the admin API instead.
-- **Screens were not looked at.** No browser, simulator or device has seen this. The database rules are tested offline
-  and on staging through the apps' shared code; the screens are typechecked and linted only. In particular the app's
-  Home with one tab (an organization's) is new code in the tab row (`sliding-tabs.tsx`) that nobody has seen run.
+- **The screens were looked at once, against staging (2026-12-16, "Checks"), and not all of them.** Not seen:
+  - a sign-up that goes through, on the website's form or the app's: staging's mailer limit answered every attempt
+    ("Too many tries in a row. Wait a few minutes, then try again."), so the forms were seen and filled, and the
+    accounts were made by the admin API;
+  - "Refuse" for a hand-over, in the console and in the portal;
+  - an organization's own post, like or comment made through a screen (the database's rule for them is tested);
+  - Android, a real device, VoiceOver;
+  - the website's script after its test addresses lost their "+" (the app's sign-in link breaks on one): only those
+    strings changed after its last run.
+- **What that look found.** None is a way around a rule: the database held every one. Each is wording, or a screen
+  that lets an account walk into the database's refusal. None is fixed (2026-12-16); which to fix before the merge is
+  the owner's choice.
+  1. *App, a Buzz link opened by an organization*: the thread screen draws the database's "Buzz is for students."
+     inside "Buzz didn't load. That's on us." with "Try again": a refusal on purpose shown as a failure. The website
+     sends the same addresses Home.
+  2. *App, an organization that only reads Orbit* (its address is outside the university): `/compose` opens the camera
+     with SNAP, POST and REEL, and the story tray shows its "+"; the database refuses only at publish. The website
+     sends `/posts/new` and `/reels/new` to `/organization#email` and says on Home that the account reads; the app's
+     Home says nothing.
+  3. *App, the owner's block on an organization's page* (`apps/mobile/src/app/organizations/[id].tsx`): on the
+     iPhone 16e the second button is cut to "Keep the acco…".
+  4. *App, the closed organization's own screen* (`apps/mobile/src/app/organization.tsx`): scrolled, its content shows
+     under the status bar's clock.
+  5. *App, after an owner declines or steps down*: the owner field stays filled with that person's username; the
+     website clears it.
+  6. *App, Log in and Forgot password*: "Log in with your university email." and the field's label "University email",
+     where an organization signs in with any address.
+  7. *Website, an organization's empty Messages page*: "No conversations yet. Message a listing owner, or start a new
+     chat." It can do neither.
+  8. *App, "Explore is for students"* (`components/organization/no-explore-notice.tsx`): it tells every organization
+     to "Post, share Stories and publish events", one that only reads included.
+  9. *The profile's contact email* still shows the outside address after the registration address becomes the
+     university's: two fields, by design, and nothing tells the organization to change the other.
+  10. *The hand-over's one request an hour* shares its clock (`organizations.owner_invited_at`) with the first
+      invitation of the owner: a new organization cannot ask for a hand-over in its first hour, and is told "You asked
+      someone to take the account over less than an hour ago." when it asked nobody.
 - **Merging is deploying, and the code needs the migration:** the events queries read `author_id` and the owner join,
   which a database without 82 refuses, so Events would fail on the website and in the app. 82 must be live before
   this branch merges and before any EAS update from it. Builds already installed keep working after 82: they list
   students' events too, without the Unofficial label.
-- **In the app, a reading organization still sees** like and comment buttons, and the story tray's own "+"; the
-  database answers with its sentence in the alert. A Buzz thread opened from a link has no screen of its own
-  saying why it does not open. The website likewise still draws like and comment buttons for it.
+- **In the app, a reading organization still sees** like and comment buttons; the database answers with its sentence
+  in the alert. The website likewise still draws like and comment buttons for it. (The story tray's "+", the camera
+  and a Buzz link: findings 1 and 2 above.)
 - **The website's event form has no picture and no edit**; both are in the app. Organization hours are edited on the
   website only (the app shows them and says so).
 - **In the app** the "message the author" actions on posts, reels and story replies still show for an organization
@@ -267,7 +302,54 @@ All on 2026-12-16, on the tree this note is committed with (`main` at `5b18ff1`,
   too, except what cannot be undone or grows alone: 12 rows in the append-only audit logs (4 a run) and `media_jobs`.
   Earlier runs, before the two rules: the first brief ✅ 22/22; the revised brief 25 of 26 (the script's own row-count
   comparison catching `platform_activity_daily`, which pg_cron grows; now left out), then ✅ 26/26.
-- Not run: any browser, simulator or device; anything on production.
+- Vercel previews of `8076164` (the commit with the rehearsal's record, 2026-12-16): both built and deployed, the
+  website's and the Master Admin Portal's. Their pages sit behind Vercel's own login and were not opened.
+- **The screens, against staging**, 2026-12-16, 11:47 to 12:30 UTC. Staging was found as the rehearsal left it and
+  with nobody else at work on it; migration 83 and then 82 were applied alone at 11:48. The accounts came from
+  `supabase/tests/staging/organization-e2e-accounts.mjs` (three students, a staff admin with an authenticator, an
+  organization as its sign-up leaves it; `create`, `env`, `codes`, `hour`, `delete`), made by the admin API with no
+  email sent. Both sites ran as production builds with staging's public keys (`next build`, then `next start`):
+  `next dev` ran the 8 GB Mac deep into swap and then out of disk during the first try.
+  - *The website*, `node apps/web/e2e/organization-accounts.mjs` (Playwright, Chrome): ✅ **23/23, no request to
+    production**, on its third run (12:07 to 12:12 UTC). The first run, on the development server, 16 of 23 (the disk
+    filling up, and the script reading a page before a layout's redirect had landed); the second 21 of 23 (the
+    script's own selector for the console's row). All three were faults of the script or the machine. Seen:
+    the sign-up page with Student | Organization and the organization's form; the closed account landing on
+    `/organization` and sent back there from every student page; its page and profile not found for a student; the
+    owner told, accepting; staff with their second factor verifying in `/admin/events`; the open account's page; Home
+    without a Buzz tab and with the note that it reads; `/apartments`, `/roommates`, `/marketplace`, `/buzz/mine` and a
+    buzz's address sent Home; `/posts/new` and `/reels/new` sent to `/organization#email` while it reads;
+    `/messages/new` with the organization's notice; the Buzz API answering 403 "Buzz is for students." for a buzz and
+    for a reply; its event under Official with its owner, a student's under Unofficial; its profile and page as a
+    student sees them; an outside address refused by the form ("Use an address at your own university's domain."),
+    the change to a university address with both codes typed into the form, Orbit open to it afterwards, the way
+    back refused by the form; a hand-over asked, one answer changing nothing, the owner in place agreeing, a request
+    taken back, staff pressing "Approve for the owner" and the person asked accepting; the owner stepping down and
+    the account closed again, its event and profile gone.
+  - *The Master Admin Portal*, by hand in the same browser: the Support page's hand-over card for a staff admin with
+    their second factor, "has not answered / has not agreed", then "Approve for the owner", then the person asked
+    accepting: handed over. No request to production.
+  - *The app*, by hand: Expo Go on an iPhone 16e simulator (iOS 26.3), Metro started with staging's keys (the bundle
+    named staging's project and never production's). Seen: the sign-up screen with Student | Organization and the
+    organization's form; the closed account on its own screen with its three steps, and kept there when Home is
+    opened; the owner's "named you as its owner" and **Accept** tapped; open: Home with one tab (Orbit, no Buzz), the
+    bar with Events where Explore is, the profile (verified, "Run by", contact, services), Events with For you |
+    Official | Unofficial; `/housing` answering "Explore is for students", `/create/buzz` sent Home, `/messages/new`
+    answering "Organizations reply to people who message them first"; **a hand-over through the screens** (the
+    username typed, "Ask them", both answers shown with "Take it back", the person asked tapping Accept, the owner
+    tapping "Hand it over"); **the change of address through the screens** (the new address's code, "One more
+    step", the current address's code, then Orbit open; an outside address answered "Use your university's
+    address"); the new owner tapping "Step down as owner" and the organization's app showing the closed screen again.
+  - *Staging left as found* (checked 12:29 UTC): the accounts and everything they made deleted, every table's row
+    count as at their start; 82 rolled back, then 83; the schema equal in all twelve compared parts to the snapshot
+    from before, the same 85 migrations recorded; row counts differing only in the two audit logs (known gaps) and
+    `media_jobs`, which grows alone.
+  - The screenshots are on the owner's Mac only, git-ignored: `apps/web/e2e/screenshots/organization-accounts/` (34),
+    `apps/mobile/e2e/screenshots/organization-accounts/` (80) and `apps/admin/e2e/screenshots/organization-accounts/` (3).
+  - What it did not see and what it found: known gaps.
+- Not run: a real device, Android, the test with a real mailbox, anything on production. `npm run check` was not run
+  again after the look at the screens, which added two scripts and documentation and changed no product code; the
+  two scripts parse, and the website's passes its lint.
 
 ## Next steps
 
@@ -275,8 +357,10 @@ All on 2026-12-16, on the tree this note is committed with (`main` at `5b18ff1`,
    prints the code, whether both addresses confirm, which sender. Changing the template waits on what that shows.
 2. **The test with a real mailbox stays pending until the email template and the mailer are ready** (the owner,
    2026-12-16). It is the one way left to see what Supabase Auth answers an account that asks it directly for the
-   refused change of address (known gaps), and whether a code email goes out before that answer.
+   refused change of address (known gaps), and whether a code email goes out before that answer. It is also where a
+   sign-up through the website's and the app's forms can be watched going through, which staging's mailer limit
+   prevented on 2026-12-16.
 3. Each with the owner's approval, one at a time: a backup and 82 on production, applied alone (83 is recorded after
    it, so `db:setup` would refuse it without `ALLOW_OUT_OF_ORDER=1`), the merge (which deploys both sites), the app's
    update (after PR #142's packages, which the owner is holding as of 2026-12-16).
-4. A look at the screens in a browser and on a simulator against staging.
+4. The owner's choice of which findings from the look at the screens (known gaps) to fix before the merge.

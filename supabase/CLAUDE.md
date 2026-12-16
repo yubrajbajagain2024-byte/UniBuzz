@@ -129,7 +129,9 @@ Supabase's `auth` and `storage` schemas.
   (`--restore`); `organization-accounts.mjs`, migration 82 the same way, on top of 83 when staging has it
   (apply 83 alone first to rehearse production's order, and roll it back afterwards): an organization from sign-up
   to an open account, Orbit by its address and the address kept, a hand-over by its two people and by staff, Buzz
-  refused (`--restore`); `admin-authority.mjs`, migration 67 applied, checked through Auth and the REST API, rolled back and applied again
+  refused (`--restore`); `organization-e2e-accounts.mjs`, the staging accounts for the website's
+  `apps/web/e2e/organization-accounts.mjs` and a look at the app (`create`, `env`, `codes`, `hour`, `delete`; it needs
+  82 on staging and applies nothing); `admin-authority.mjs`, migration 67 applied, checked through Auth and the REST API, rolled back and applied again
   (`--restore` leaves it rolled back); `event-engagement.mjs`, events' likes, comments and who is going (migration 69,
   applied when missing) through the app's own code (`--restore` rolls it back); and
   `release-rehearsal.mjs`, which rehearses a release step by step (see its header) and expects every

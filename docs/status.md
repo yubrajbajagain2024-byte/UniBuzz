@@ -60,8 +60,10 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
   to agree as well, or staff for them; a university address never goes back to another kind) and with 82 on top of
   83, as production will take it (2026-12-16; staging left as found). **Not merged and not on production.** Before the merge, each with the owner's approval: a backup and
   migration 82, applied alone (migration 83, Buzz for students only, went live ahead of it on 2026-12-16 and is on
-  `main`; this branch has `main` merged in); the "Change email address" email printing its code on production. Then the merge, then the app's update (which needs PR #142's packages). Nobody has looked at the
-  screens yet. State, open choices and gaps: [branches/organization-accounts.md](branches/organization-accounts.md).
+  `main`; this branch has `main` merged in); the "Change email address" email printing its code on production. Then the merge, then the app's update (which needs PR #142's packages). The screens
+  were looked at against staging on 2026-12-16 (the website in a browser 23/23, the portal's hand-over card and the
+  app on an iPhone simulator by hand; staging left as found): every rule held, ten things in the wording and the
+  app's screens are open, and a sign-up through the forms was not seen going through (staging's mailer limit). State, open choices and gaps: [branches/organization-accounts.md](branches/organization-accounts.md).
 - **Signed in only and private uploads: follow-ups** (live since 2026-12-14, [history.md](history.md)): a recheck that
   old photo addresses stay refused signed out (the owner has the details); videos keep public Mux playback (signed
   playback is the owner's call); the Help & Support page needs a real contact address.
