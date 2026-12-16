@@ -6,7 +6,7 @@
   The owner's brief of 2026-12-15. It re-opens the decision of 2026-10-31 ("events come from two sources only"), at
   the owner's request.
 
-## The owner's decisions (2026-12-15, and the brief as revised late that day)
+## The owner's decisions (2026-12-15, the brief as revised late that day, and as restated on 2026-12-16)
 
 | Question | Decision |
 | --- | --- |
@@ -14,10 +14,39 @@
 | The Events tabs | For you (official events only), Official, Unofficial |
 | When a student's event shows | Immediately; students report it and staff hide it |
 | May an organization start a private conversation | No: it replies to students who wrote first, and joins no group |
-| Buzz (revised brief) | None for an organization account |
+| Buzz (revised brief) | None for an organization account, whatever address it is registered with (restated 2026-12-16). The database refuses it since migration 83 |
 | Orbit (revised brief) | By the address the account is registered with: a university address posts and interacts like a student; any other reads Orbit and posts events only |
 | Changing the address (revised brief) | To a university one, confirmed by a code before it takes effect; Orbit opens once confirmed |
 | Another handler (revised brief) | The organization can hand its account to another verified UniBuzz account, shown in place of the one before |
+
+**The rules as the owner restated them on 2026-12-16** (the screens and the database follow them):
+
+- An organization account has no access to Explore, class groups or Buzz. No organization interacts on Buzz,
+  regardless of its email.
+- Orbit depends on the registration email. An organization registered with a recognized university email posts and
+  interacts on Orbit like a student. One registered with any other email cannot post or interact there and only reads
+  it; its posting is limited to the Events section.
+- An organization can later transfer the account to a different handler, who must also be a verified UniBuzz account
+  and is then shown on the profile in place of the previous one.
+- An organization can later change its registration email from a non-university address to a university one. The new
+  address must be confirmed by a code before it takes effect; once confirmed, the account gains Orbit posting and
+  interaction.
+- Order of release (the owner, 2026-12-16): migration 83 has its own branch and pull request, merged first; this
+  branch then goes on top of it. Migration 82 is applied on its own and must be live on production before this branch
+  merges or any app build ships from it. No merge into `main` and no deploy until the owner says so.
+
+**Asked by the owner on 2026-12-16, not decided yet. How it works as written:**
+
+- *The reverse change, a university address back to a non-university one.* Not offered and not refused. Both apps accept only
+  an address at the organization's own campus's domain as the new one, so no screen makes the reverse change. The
+  database has no rule about it: Supabase Auth changes any signed-in account's address when called directly (the
+  sign-up rule, `enforce_university_email()`, runs on sign-up only), and an organization that did so would read Orbit
+  again from its next write, its earlier posts staying. Refusing it would be a trigger on `auth.users` in migration 82
+  (applied nowhere yet).
+- *A verified organization registered with a non-university address, in the Official tab.* Yes. An event is official
+  by its source: a calendar feed's, or an organization's, which shows once staff (a campus admin for their campus, or
+  the platform's staff) verified the organization and its owner accepted. The address decides Orbit only; no rule
+  about events reads it.
 
 Choices the brief left open, made by the AI session and easy to change (say so):
 
@@ -105,8 +134,10 @@ a reading organization's create buttons offer the event form or the address chan
 
 ## Known gaps and decisions still open
 
-- **One more migration comes first.** A follow-up migration (83) with its suite is written and kept out of the
-  repository for now. The owner has the details. This branch must not merge before it is live.
+- **Buzz in the database is migration 83**, live on production since 2026-12-16 (applied alone, ahead of 82): it
+  refuses business and organization accounts at every Buzz function and server write. It is on its own branch,
+  `buzz-students`, with its own pull request; this branch takes it from `main` once that merges. 82 on top of 83 is
+  rehearsed offline in that work (the schema is the one the file order gives).
 - **The "Change email address" email must print a code.** Staging's template prints a link only (read 2026-12-16), so
   a real person changing the address there gets no code to type; production's template was not read. Changing a
   project's template is a change to that project's Auth settings: production's needs the owner's approval. The
@@ -156,7 +187,11 @@ All on 2026-12-16, on the tree this note is committed with:
 
 ## Next steps
 
-1. The owner's answers: the open choices above, the email template, the follow-up migration.
-2. Each with the owner's approval, one at a time: a backup, the follow-up migration and 82 on production, the merge
+1. The owner's answers: the open choices and the two questions above, the email template.
+2. `buzz-students`' pull request merges (the owner's word). Then this branch goes on top of `main`: the owner asked
+   for a rebase; the branch is pushed, so that rewrites pushed commits (root CLAUDE.md says not to), unless `main` is
+   merged into it instead. To settle with the owner then.
+3. Each with the owner's approval, one at a time: a backup and 82 on production, applied alone (83 is recorded after
+   it, so `db:setup` would refuse it without `ALLOW_OUT_OF_ORDER=1`), the "Change email address" email, the merge
    (which deploys both sites), the app's update (after PR #142's packages).
-3. A look at the screens in a browser and on a simulator against staging.
+4. A look at the screens in a browser and on a simulator against staging.
