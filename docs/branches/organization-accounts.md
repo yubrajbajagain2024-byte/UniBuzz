@@ -114,7 +114,7 @@ restated, and the owner's two rules of 2026-12-16 (the commit this note is in).
 
 | Part | State |
 | --- | --- |
-| Migration 82, `20261216000000_organization_accounts.sql`, with its rollback | Written. Rehearsed on staging three times and rolled back each time: **applied nowhere**. The kept university address and the two-person hand-over (2026-12-16) came after those rehearsals: offline only |
+| Migration 82, `20261216000000_organization_accounts.sql`, with its rollback | Written. Rehearsed on staging six times and rolled back each time, the last three (2026-12-16) with the kept university address and the two-person hand-over, on top of migration 83 as production will take it: **applied nowhere** |
 | `supabase/tests/organization-accounts.test.mjs` (in `db:test`) | See "Checks" |
 | `packages/shared` (types, schemas, queries, `eventHost`, the email change, `usesBuzz`) | Written; unit tests in `packages/shared/tests/organization-accounts.test.mjs` |
 | Website | Written; typechecks and lints. Not opened in a browser |
@@ -159,11 +159,23 @@ hand-over, each on their side.
   branch has it from `main`, and adds the organization accounts' own checks to its suite
   (`supabase/tests/buzz-students.test.mjs`): 82 applied on top of 83, as production will take it, a closed and an open
   organization account refused, and the schema the one the file order gives.
-- **The two rules of 2026-12-16 have not met a real project.** The address rule is a trigger on `auth.users`, which
-  Supabase Auth itself writes: offline it is tested against the harness's imitation of that table (with and without
-  the `email_change` column). What Auth answers the account when the database refuses is not known (the apps never ask
-  for the refused change; `authErrorMessage` maps the database's own sentence). The staging script is extended for
-  both rules and has not been run since (no token on 2026-12-16).
+- **What Auth answers an account that asks for the refused change is still not known.** The address rule met a real
+  project on 2026-12-16 (staging, "Checks"): the database refuses the direct change and the pending one, with its own
+  sentence, and lets a change inside the university through. But the account's own request never reached the database
+  there: Supabase Auth handles the emails before it writes the pending address, and staging's mailer refused the
+  made-up current address first (`400 email_address_invalid`). So on a project whose mailer accepts both addresses,
+  Auth probably sends its code emails and then answers with an error of its own (the admin API's answers were
+  `500 Error updating user` and `500 Unexpected failure, please check server logs for more information`: Auth does not
+  pass the database's sentence on, so `authErrorMessage`'s mapping of it has nothing to match). This is a guess from
+  the order seen on staging, not something watched. The apps refuse an outside address before they ask Auth, so only
+  someone calling Auth directly gets there; a test with a real mailbox would show it (on hold with the template change).
+- **Twelve rows of the 2026-12-16 rehearsal stay in staging's audit logs.** `audit_log` went from 14 to 20 rows and
+  `staff_audit_log` from 81 to 87 (four rows a run, three runs; counted, not read back: the token was revoked before
+  anyone looked at them). By the migration's code they are the two things the run's staff admin does, verifying the
+  organization and agreeing to a hand-over (`organization.verify`, `organization.handover_approve`), each kept in
+  both logs, and they name throwaway accounts the runs deleted afterwards. Both logs are append-only by design, so
+  they were not removed and nothing should remove them; the earlier rehearsals left three rows a run the same way. A
+  count of either log on staging includes them.
 - **Nobody is told when an owner's account is deleted**: the organization stays open with no owner shown until its
   account asks for a hand-over. Staff are not notified of a waiting hand-over either: they see it in the console's
   list and the portal's Support card, or hear of it through support.
@@ -229,22 +241,41 @@ All on 2026-12-16, on the tree this note is committed with (`main` at `5b18ff1`,
 - `npm run check -- --concurrency=1 --cache=local:r`: ✅ 9/9 tasks, none cached (typecheck of shared, moderation,
   web, admin and mobile; lint and build of web and admin; the app's route and image guards).
 - `npm run test:shared`: ✅ 348/348 (15 of them `packages/shared/tests/organization-accounts.test.mjs`).
-- Staging, `node supabase/tests/staging/organization-accounts.mjs --restore`: **not run since the two rules of
-  2026-12-16** (the script is extended for them and parses, nothing more). Before them, three runs: the first brief
-  ✅ 22/22; the revised brief 25 of 26 (the one failure was the script's own row-count comparison catching
-  `platform_activity_daily`, which pg_cron grows; now left out), then ✅ 26/26: sign-up through Auth, the closed
-  account, staff verifying, the owner accepting, Orbit refused for an outside address and allowed after a real address
-  change with both of Auth's codes, the hand-over as it then was, events from both kinds of account, the rollback. 82
-  is rolled back there; each run left three rows in staging's append-only audit log and nothing else.
+- Staging, `node supabase/tests/staging/organization-accounts.mjs --restore`, 2026-12-16 11:22 to 11:31 UTC, with
+  the two rules: ✅ **31/31** (twice; the run before them 30/30, see below). Staging was found with every migration
+  through 81 and neither 82 nor 83, and nobody else at work on it (no account made since 2026-11-27). 83 was applied
+  first, alone, so that 82 landed on top of it as it will on production (applied in about 1.2 s each time). What the
+  runs showed on a real project, through Auth, the REST API and the apps' shared code:
+  - *the address rule*: both triggers on `auth.users`; the change to the campus's address with both of Auth's codes
+    still works under them; the way back refused for a direct change (the admin API: `500 Error updating user`) and
+    for a pending one (the admin API's link: `500 Unexpected failure, please check server logs for more information`),
+    the database's own sentence for each column when asked directly, the hand-correction setting let through, and a
+    change to another address at the same university taken. The account's own request was answered by Auth's mailer
+    before the database (known gaps);
+  - *the hand-over*: one answer changes nothing, the organization's own login and other people are refused, it can
+    be taken back, the owner in place and the person asked hand it over, and staff agree for an owner who cannot be
+    reached;
+  - *Buzz*: the organization account, open and posting on Orbit and then closed again, refused all 11 of the apps'
+    Buzz calls with "Buzz is for students.", and the server's writes in its name storing nothing;
+  - *the rollback of 82 with 83 in place*, three times.
+  The first of the three runs passed 30/30 for a wrong reason in one check: Auth takes one request for a change a
+  minute, and that wait answered the account's request for the way back, not the rule. The script now moves that clock
+  back, asks the admin API for both kinds of change and the database directly, and has the control for a change
+  inside the university. **Staging was left as found**: 82 rolled back by each run, 83 rolled back at the end; the
+  functions with their grants, columns, constraints, policies, triggers (on `auth` and `storage` too), indexes,
+  table and column grants and the list of migrations all compare equal to a snapshot taken before; every row count
+  too, except what cannot be undone or grows alone: 12 rows in the append-only audit logs (4 a run) and `media_jobs`.
+  Earlier runs, before the two rules: the first brief ✅ 22/22; the revised brief 25 of 26 (the script's own row-count
+  comparison catching `platform_activity_daily`, which pg_cron grows; now left out), then ✅ 26/26.
 - Not run: any browser, simulator or device; anything on production.
 
 ## Next steps
 
-1. Run the staging rehearsal with the two rules of 2026-12-16 (needs a token and the staging ref from the owner): the
-   address rule's first meeting with Supabase Auth itself.
-2. The owner's read of production's Auth settings (their token, read-only): whether the "Change email address" email
-   prints the code, whether both addresses confirm, which sender. Changing the template and a test with a real mailbox
-   wait on what that shows.
+1. The owner's read of production's Auth settings (their token, read-only): whether the "Change email address" email
+   prints the code, whether both addresses confirm, which sender. Changing the template waits on what that shows.
+2. **The test with a real mailbox stays pending until the email template and the mailer are ready** (the owner,
+   2026-12-16). It is the one way left to see what Supabase Auth answers an account that asks it directly for the
+   refused change of address (known gaps), and whether a code email goes out before that answer.
 3. Each with the owner's approval, one at a time: a backup and 82 on production, applied alone (83 is recorded after
    it, so `db:setup` would refuse it without `ALLOW_OUT_OF_ORDER=1`), the merge (which deploys both sites), the app's
    update (after PR #142's packages, which the owner is holding as of 2026-12-16).

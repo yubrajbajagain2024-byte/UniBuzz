@@ -6,20 +6,23 @@
 //   SUPABASE_ACCESS_TOKEN=… STAGING_SUPABASE_REF=<ref> node supabase/tests/staging/organization-accounts.mjs [--restore]
 //
 // Applies 82 when staging does not have it yet (the file, then its public._migrations row, as db:setup records them),
-// on its own, as production will take it. Then three students of one campus, a staff admin with a second factor, and
-// an organization signed up with an address outside every university (all made by the admin API, confirmed, no email
-// sent). Everything made is deleted at the end and every table's row count compared with the start. With --restore,
-// 82 is rolled back afterwards (its rollback file and the removal of its _migrations row).
+// on its own, as production will take it. Production already has 83 (Buzz for students only), which is later in the
+// file order: apply 83 on staging first to rehearse that order, and this script then also checks that the organization
+// account is refused Buzz (roll 83 back afterwards if staging did not have it). Then three students of one campus, a
+// staff admin with a second factor, and an organization signed up with an address outside every university (all made
+// by the admin API, confirmed, no email sent). Everything made is deleted at the end and every table's row count
+// compared with the start. With --restore, 82 is rolled back afterwards (its rollback file and the removal of its
+// _migrations row).
 //
 // The change of address is confirmed with the codes Supabase Auth itself makes (the admin API hands them over instead
 // of emailing them: staging's mailer sends two emails an hour, and these addresses have no mailbox), entered through
 // the apps' own confirmEmailChange, on whatever "secure email change" setting the project has. Going back to an outside
-// address is then asked of Auth itself, as the account and as the admin API: the database refuses both, and what Auth
-// answers is printed (the apps never ask for it, so nobody has seen those words yet).
+// address is then asked four ways: of Auth as the account (its answer is printed: Auth handles the emails before it
+// writes the pending address, so on staging the mailer answers first), of the admin API as a pending change and as a
+// direct one (no email: the database refuses both, behind Auth's own 500s), and of the database itself, which answers
+// with the rule's sentence for each column. A change to another address at the same university is still taken.
 //
-// Since 2026-12-16 a hand-over takes two people, and staff for an owner who cannot be reached. Those steps and the
-// address rule were written without access to staging: this script has not been run since (docs/branches/
-// organization-accounts.md).
+// A hand-over takes two people: the person asked and the owner in place, or staff for an owner who cannot be reached.
 import fs from "node:fs";
 import { register } from "node:module";
 import { createClient } from "@supabase/supabase-js";
@@ -52,14 +55,18 @@ const ROOT = new URL("../../../", import.meta.url);
 const read = (rel) => fs.readFileSync(new URL(rel, ROOT), "utf8");
 const MIGRATION = "20261216000000_organization_accounts.sql";
 const ROLLBACK = "supabase/rollbacks/20261216000000_organization_accounts.down.sql";
+// Buzz is students' own (migration 83): later in the file order, live on production before 82.
+const BUZZ = "20261217000000_buzz_students.sql";
 const S = (rel) => import(new URL(`packages/shared/src/${rel}`, ROOT));
 const { createEvent, getEvent, getOrganizationAccount, getOrganizationWithOwner, listEvents, listOwnerInvitations, listHandoverInvitations, listSavedEvents, respondToOrganizationHandover, respondToOrganizationOwnership, saveOrganizationAccount, setOrganizationAccountOwner, toggleEventSave, withdrawOrganizationHandover } = await S("queries/events.ts");
 const { getProfile } = await S("queries/profiles.ts");
-const { confirmEmailChange, requestEmailChange } = await S("queries/auth.ts");
-const { CODE_REFUSED } = await S("auth.ts");
+const { confirmEmailChange } = await S("queries/auth.ts");
+const { CODE_REFUSED, authErrorMessage } = await S("auth.ts");
 const { reportContent } = await S("queries/moderation.ts");
 const { eventHost } = await S("events.ts");
 const { eventFormSchema, organizationSignUpMetadata, organizationSignUpSchema } = await S("schemas/events.ts");
+const { acceptBuzzGate, getBuzzFeed, getBuzzGate, getBuzzKarma, getBuzzMeta, getBuzzPostingStatus, getBuzzReplies, getBuzzThread, listMyBuzz, voteBuzzItem } = await S("buzz/queries.ts");
+const { buzzErrorMessage, isBuzzError, toBuzzError } = await S("buzz/helpers.ts");
 
 async function mgmt(method, path, body) {
   const r = await fetch(`https://api.supabase.com${path}`, { method, headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -99,6 +106,9 @@ console.log(`Staging project ${project.name} (${REF}): organization accounts and
 
 // --- 82 on staging, as production takes it ---------------------------------------------------------------------------------
 const before = new Set((await sql("select name from public._migrations")).map((r) => r.name));
+// Production took 83 first (2026-12-16), so 82 lands on top of it there: apply 83 on staging beforehand to rehearse that order.
+const withBuzzRule = before.has(BUZZ);
+console.log(`  ${BUZZ} is ${withBuzzRule ? "on staging already: 82 goes on top of it, as on production" : "not on staging: Buzz's rule for organization accounts is not checked in this run"}`);
 if (before.has(MIGRATION)) ok(`${MIGRATION} is already on staging`);
 else {
   await check(`${MIGRATION} applies on its own, as the next migration, and is recorded`, async () => {
@@ -328,18 +338,93 @@ await check("its address changes to its campus's only once the codes are entered
 });
 
 // --- A university address is kept ----------------------------------------------------------------------------------------------------
-await check("its university address does not go back to an outside one: Auth is refused as the account and as the admin API, and no change is left pending", async () => {
-  let said = "";
-  try { await requestEmailChange(org.c, ORG_EMAIL); } catch (e) { said = e.message; }
-  console.log(`    Auth's answer to the account: ${said || "(none: the change was taken)"}`);
-  expect(said !== "", "the account asked for an outside address and Auth took the request");
+const answer = (error) => (error ? `${error.status ?? "?"} ${error.code ?? "?"}: ${error.message}` : "(none: it was taken)");
+await check("its university address does not go back to an outside one: Auth is refused as the account, for a pending change and for a direct one, and nothing is left pending", async () => {
+  // Auth takes one request for a change a minute and the codes above were just made: move that clock back, so that what
+  // answers the account is not the wait (the first run on staging, 2026-12-16, was answered by it and proved nothing).
+  await sql(`update auth.users set email_change_sent_at = now() - interval '10 minutes' where id = ${lit(org.id)}`);
+  // The account's own request, as the apps send it (they refuse an outside address before asking, so only someone going
+  // around them gets here). Auth may send its email before it writes the pending address: on staging the mailer can be
+  // what answers, so this answer is printed and the database's refusal is proved by the two requests that send no email.
+  const asked = await org.c.auth.updateUser({ email: ORG_EMAIL });
+  console.log(`    Auth's answer to the account: ${answer(asked.error)}`);
+  if (asked.error) console.log(`    …which the apps would word as: ${authErrorMessage(asked.error.message)}`);
+  expect(asked.error, "the account asked for an outside address and Auth took the request");
+  // A pending change made by the admin API (no email): the rule on auth.users.email_change.
+  const pending = await admin.auth.admin.generateLink({ type: "email_change_new", email: NEW_EMAIL, newEmail: ORG_EMAIL });
+  console.log(`    Auth's answer to a pending change by the admin API: ${answer(pending.error)}`);
+  expect(pending.error, "the admin API left an outside address pending");
+  // A direct change by the admin API: the rule on auth.users.email.
   const byAdmin = await admin.auth.admin.updateUserById(org.id, { email: ORG_EMAIL, email_confirm: true });
-  console.log(`    Auth's answer to the admin API: ${byAdmin.error?.message ?? "(none: the change was taken)"}`);
+  console.log(`    Auth's answer to a direct change by the admin API: ${answer(byAdmin.error)}`);
   expect(byAdmin.error, "the admin API moved it to an outside address");
+  // Auth hides the database's words behind its 500s, so the database is asked directly too: the rule's own sentence for
+  // each column, and the hand-correction supabase/CLAUDE.md describes (the setting, for one transaction) let through.
+  for (const column of ["email", "email_change"]) {
+    await rejects(sql(`update auth.users set ${column} = ${lit(ORG_EMAIL)} where id = ${lit(org.id)}`), "university email can only change to another address at its own university");
+  }
+  await sql(`begin; select set_config('app.organization_email', 'on', true); update auth.users set email_change = ${lit(ORG_EMAIL)} where id = ${lit(org.id)}; update auth.users set email_change = '' where id = ${lit(org.id)}; commit;`);
   const u = (await sql(`select email::text, coalesce(email_change, '') as pending from auth.users where id = ${lit(org.id)}`))[0];
   expect(u.email === NEW_EMAIL && u.pending === "", JSON.stringify(u));
   expect((await getOrganizationAccount(org.c)).orbit === true, "it stopped posting");
 });
+await check("…while a change to another address at its own university is still taken", async () => {
+  const other = `st-org-${run}-team@txstate.edu`;
+  const { error } = await admin.auth.admin.generateLink({ type: "email_change_new", email: NEW_EMAIL, newEmail: other });
+  expect(!error, `refused: ${answer(error)}`);
+  expect((await val(`select coalesce(email_change, '') from auth.users where id = ${lit(org.id)}`)) === other, "the new university address is not pending");
+  // Put back as it was: nothing pending, and the address it confirmed.
+  await sql(`update auth.users set email_change = '', email_change_token_new = '', email_change_token_current = '', email_change_confirm_status = 0, email_change_sent_at = null where id = ${lit(org.id)}`);
+  await sql(`delete from auth.one_time_tokens where user_id = ${lit(org.id)} and token_type::text like 'email_change%'`).catch(() => undefined);
+  const u = (await sql(`select email::text, coalesce(email_change, '') as pending from auth.users where id = ${lit(org.id)}`))[0];
+  expect(u.email === NEW_EMAIL && u.pending === "", JSON.stringify(u));
+});
+
+// --- Buzz stays students' own (when 83 is there) -------------------------------------------------------------------------------------
+let thread = null;
+const BUZZ_CALLS = [
+  ["the guidelines", (c) => getBuzzGate(c)],
+  ["accepting them", async (c) => acceptBuzzGate(c, await val("select public.buzz_guidelines_version()"))],
+  ["the campus feed", (c) => getBuzzFeed(c, { scope: "campus", sort: "new" })],
+  ["the global feed", (c) => getBuzzFeed(c, { scope: "global", sort: "hot" })],
+  ["the board's counts", (c) => getBuzzMeta(c, "campus")],
+  ["a thread", (c) => getBuzzThread(c, thread)],
+  ["its replies", (c) => getBuzzReplies(c, thread, 0)],
+  ["its own buzzes", (c) => listMyBuzz(c, "threads")],
+  ["its karma", (c) => getBuzzKarma(c)],
+  ["its posting status", (c) => getBuzzPostingStatus(c)],
+  ["a vote", (c) => voteBuzzItem(c, thread, 1)],
+];
+const buzzRefusals = async (c) => {
+  const wrong = [];
+  for (const [what, call] of BUZZ_CALLS) {
+    try { await call(c); wrong.push(`${what}: allowed`); } catch (e) { if (!isBuzzError(e, "forbidden")) wrong.push(`${what}: ${e?.code} ${e?.message}`); }
+  }
+  return wrong;
+};
+// The website's moderated API stores a buzz or a reply with the service role, naming the author (apps/web buzz-server).
+const serverWrite = (fn, args) => admin.rpc(fn, { ...args, p_status: "active", p_support_link: false, p_moderation: null });
+if (withBuzzRule) {
+  await check(`open and at its campus's address, the organization account is still refused all ${BUZZ_CALLS.length} of the apps' Buzz calls, in the apps' words, and the server stores nothing in its name`, async () => {
+    expect((await acceptBuzzGate(bob.c, await val("select public.buzz_guidelines_version()"))).accepted === true, "a student could not accept the guidelines");
+    const stored = await serverWrite("buzz_v2_create", { p_author: bob.id, p_input: { text: `Where does robotics meet? (rehearsal ${run})` } });
+    expect(!stored.error && stored.data?.id, `a student's buzz: ${stored.error?.message ?? "no id"}`);
+    thread = stored.data.id;
+    // Past Buzz's publishing delay, which hides a new buzz from everyone but its author for a while.
+    await sql(`update public.buzz_posts set visible_at = now() - interval '1 minute' where id = ${lit(thread)}`);
+    const wrong = await buzzRefusals(org.c);
+    expect(wrong.length === 0, wrong.join("; "));
+    let said = null;
+    try { await getBuzzFeed(org.c, { scope: "campus", sort: "new" }); } catch (e) { said = e; }
+    expect(said && buzzErrorMessage(said) === "Buzz is for students.", `${said?.message}`);
+    for (const [what, fn, args] of [["a buzz", "buzz_v2_create", { p_author: org.id, p_input: { text: `Robot night on Thursday. (rehearsal ${run})` } }], ["a reply", "buzz_v2_reply", { p_author: org.id, p_thread: thread, p_input: { text: `We meet on Thursdays. (rehearsal ${run})` } }]]) {
+      const w = await serverWrite(fn, args);
+      expect(w.error && isBuzzError(toBuzzError(w.error), "forbidden"), `${what}: ${w.error ? w.error.message : "stored"}`);
+    }
+    const rows = (await sql(`select (select count(*)::int from public.buzz_posts where author_id = ${lit(org.id)}) as buzzes, (select count(*)::int from public.buzz_comments where author_id = ${lit(org.id)}) as replies, (select count(*)::int from public.buzz_votes where user_id = ${lit(org.id)}) as votes`))[0];
+    expect(rows.buzzes === 0 && rows.replies === 0 && rows.votes === 0, JSON.stringify(rows));
+  });
+}
 
 // --- Handing the account over: two people agree --------------------------------------------------------------------------------------
 const hourPassed = () => sql(`update public.organizations set owner_invited_at = now() - interval '2 hours' where id = ${lit(orgId)}`);
@@ -402,6 +487,13 @@ await check("the owner steps down: the organization is unverified, its event wai
   expect((await getEvent(cara.c, ev.org)) === null, "its event still shows");
 });
 
+if (withBuzzRule) {
+  await check("closed again, it is refused Buzz just the same", async () => {
+    const wrong = await buzzRefusals(org.c);
+    expect(wrong.length === 0, wrong.join("; "));
+  });
+}
+
 // --- Cleanup -----------------------------------------------------------------------------------------------------------------
 await check("everything made is deleted; every table's row count is as at the start", async () => {
   const ours = accounts.map(lit).join(", ");
@@ -410,6 +502,14 @@ await check("everything made is deleted; every table's row count is as at the st
   if (await val("select to_regclass('public.report_auto_hides') is not null")) await sql(`delete from public.report_auto_hides where entity_id in (${events})`).catch(() => undefined);
   if (await val("select to_regclass('public.mod_queue') is not null")) await sql(`delete from public.mod_queue where entity_id in (${events})`);
   if (await val("select to_regclass('public.moderation_events') is not null")) await sql(`delete from public.moderation_events where entity_id in (${events})`);
+  if (thread) {
+    for (const t of ["mod_queue", "moderation_events", "report_auto_hides"]) {
+      if (await val(`select to_regclass('public.${t}') is not null`)) await sql(`delete from public.${t} where entity_id = ${lit(thread)}`).catch(() => undefined);
+    }
+    await sql(`delete from public.buzz_posts where author_id in (${ours})`);
+    await sql(`delete from public.buzz_comments where author_id in (${ours})`);
+    await sql(`delete from public.buzz_rate_log where user_id in (${ours})`).catch(() => undefined);
+  }
   if (chat) await sql(`delete from public.conversations where id = ${lit(chat)}`);
   await sql(`delete from public.events where id in (${events}) or author_id in (${ours})`);
   await sql(`delete from public.post_likes where user_id in (${ours})`);

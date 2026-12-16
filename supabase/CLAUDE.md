@@ -126,7 +126,10 @@ Supabase's `auth` and `storage` schemas.
   photo through the apps' own upload code, nothing signed out (`--restore`); `admin-e2e-accounts.mjs`, the staging staff
   admin, staff moderator and student for CampConnect Admin's browser check (`create`, `env`, `qr`, `delete`);
   `buzz-students.mjs`, migration 83 the same way: what a business account reaches in Buzz before it and after
-  (`--restore`); `admin-authority.mjs`, migration 67 applied, checked through Auth and the REST API, rolled back and applied again
+  (`--restore`); `organization-accounts.mjs`, migration 82 the same way, on top of 83 when staging has it
+  (apply 83 alone first to rehearse production's order, and roll it back afterwards): an organization from sign-up
+  to an open account, Orbit by its address and the address kept, a hand-over by its two people and by staff, Buzz
+  refused (`--restore`); `admin-authority.mjs`, migration 67 applied, checked through Auth and the REST API, rolled back and applied again
   (`--restore` leaves it rolled back); `event-engagement.mjs`, events' likes, comments and who is going (migration 69,
   applied when missing) through the app's own code (`--restore` rolls it back); and
   `release-rehearsal.mjs`, which rehearses a release step by step (see its header) and expects every
