@@ -458,6 +458,48 @@ password ask for "Email".
 
 ## Checks
 
+### The app's password-recovery flow on the simulator (2026-12-17, about 02:20 to 03:00 UTC; the evening of 2026-12-16 in Texas)
+
+On the tree after `dd3ad7c`, with what was committed afterwards. The owner's word (2026-12-16): stay on the sandbox's
+free plan, install Maestro on the Mac, run the app's flow. Production was not touched. Staging got one throwaway
+student (made with the admin API, deleted afterwards) and no setting or migration.
+
+- **Installed on the Mac:** Maestro 2.14.0 in `~/.maestro` (the release's zip; no shell profile changed), Java 17
+  (`brew install openjdk@17`, which Maestro needs; `JAVA_HOME` is set per command), and Maestro's driver on the booted
+  simulator (iPhone 16e, iOS 26.3).
+- **The flow is two files now:** `05-password-recovery.yaml`, the app's own request, which sends the one email, and
+  `06-password-reset-link.yaml`, the link, which exists only once that email is caught.
+  `apps/mobile/e2e/recovery-account.mjs` (staging only) makes the student, hands Metro staging's public keys and
+  makes both links from the caught email; `e2e/run.sh` takes `METRO_PORT`.
+- ✅ **05, 10 steps** (the last run about 02:55): Log in, "Forgot password?", the address, "Send reset link", "Check
+  your email". **The email was caught** in each of its four passing runs: the link for 06 is made from it.
+- ✅ **06, 23 steps:** the link's session opens "Choose a new password" in the running app; two passwords that differ
+  are refused ("The passwords don't match"); the new one is saved ("Your password is changed.", "You're logged in.");
+  Home, signed in; the email's link followed a second time, which Auth refuses (`otp_expired`), shows "This link has
+  expired" and "Request a new link".
+- **What the runs showed; each is now said in the flows or in the screen's comment, and none is fixed:**
+  - **The running app reads a link's session only as its query.** With the tokens after the `#`, where Supabase's
+    redirect writes them, the screen said "Open the link from your email". The cause, read in the installed router
+    (expo-router 58.0.33, `fromDeepLink` in `build/fork/extractPathFromURL.js`): a native link becomes a route from
+    its host, path and query, and what follows its `#` is dropped. A cold start of Expo Go by the link landed on Log
+    in with either shape, so whether a cold start reads the fragment, as `reset-password.tsx` means to through
+    `Linking.useURL()`, is **not verified**: it needs a development build. **No email leads to this screen today:**
+    the app asks for a link to the website's `/reset-password`, which the website's script covers, and the app has no
+    associated domains. If a recovery link is ever to open the app, it has to be rewritten on arrival
+    (`src/app/+native-intent.tsx` sees it whole) or carry the tokens as its query.
+  - **The address with the session is not the email's link.** Opened again while the session it made is still signed
+    in, it shows the form again: the flow as first written expected "expired" there and failed on it. Once the person
+    logs out it is refused as expired. Both seen. The flow's last step now opens what the email's own link brings the
+    second time.
+  - **Maestro's tap on the words "Forgot password?" changed nothing in two runs of five;** the flow falls back to a
+    tap at the link's place. A filled password field is found by its placeholder, never by what was typed.
+  - Maestro 2.14 keeps a flow's screenshots and its debug files, the links a flow was given among them, under
+    `~/.maestro/tests/<run>/`, not in `e2e/screenshots/`: that day's folders were removed.
+- **Afterwards:** the student logged out in the app and deleted, no `app-auth-…` account left on staging, Metro
+  stopped, and the sandbox at **10 of its month's 50** emails (4 from this flow).
+- **Not run:** flows 00 to 04; the app's stale screens, Reels, Saved and Liked tab for a hidden organization; Android;
+  a device.
+
 ### Staging's mail in the sandbox, and the rehearsal of the write rule (2026-12-17, 01:30 to 02:05 UTC; the evening of 2026-12-16 in Texas)
 
 On the tree after `f2ac55e`, with what was committed afterwards. Production was not touched. The staging token and
@@ -506,7 +548,7 @@ ref, and the sandbox's login and API token, came from the owner's files and are 
   no test account, none of the write rule's functions or triggers left. Row counts as before but for the append-only
   logs (`audit_log` 44 to 55, `staff_audit_log` 113 to 119) and `media_jobs`, which grows on its own. **Staging's
   Auth mail stays on the sandbox**, which had taken 6 of its month's 50 emails.
-- **Not run:** the app's password-recovery flow (Maestro is not installed on this Mac); the console's and the
+- **Not run:** the app's password-recovery flow (Maestro was not on this Mac yet: run since, the section above); the console's and the
   portal's screens for hiding an organization; `signed-in-only.mjs`, the portal's and the business scripts; a real
   mailbox; Android and a device. `npm run db:test` was not run again: no SQL changed since the run above.
 
@@ -852,9 +894,10 @@ All on 2026-12-16, on the tree as it was then (`main` at `5b18ff1`, with migrati
 4. Done on 2026-12-17 as far as "Checks" says: 83 then 82 as it now reads, the rehearsal script with the write rule,
    the website with kept tabs and the emails caught, four screens of the app, staging restored. **Left from it:**
    (a) a change of address by the account's own request, and Auth's answer to the refused one, which need a sandbox
-   plan that takes two emails at once, or the owner's word on another way; (b) the app's password-recovery flow
-   (Maestro is not on this Mac) and the app's stale screens, Reels, Saved and Liked tab for hidden content, which
-   need taps on the simulator; (c) the console's and the portal's own buttons for hiding an organization.
+   plan that takes two emails at once (the owner stays on the free plan, 2026-12-16), or the owner's word on another
+   way; (b) the app's stale screens, Reels, Saved and Liked tab for hidden content, which need taps on the simulator
+   (Maestro is on this Mac since 2026-12-17, and the app's password-recovery flow ran: "Checks"); (c) the console's
+   and the portal's own buttons for hiding an organization.
 5. **The test with a real mailbox stays pending until the email template and the mailer are ready** (the owner,
    2026-12-16). It is the one way left to see what Supabase Auth answers an account that asks it directly for the
    refused change of address (known gaps), and whether a code email goes out before that answer. It is also where a

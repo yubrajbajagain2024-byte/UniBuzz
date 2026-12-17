@@ -84,8 +84,9 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
   time (the emails caught, their links opened). **Not verified: a change of address by the account's own request**, which
   sends two emails at once; the free plan takes one every ten seconds and Auth answers 500 (tried once). Production's Auth
   settings were read once on 2026-12-16 (read-only): its mail goes out through Gmail's SMTP from a personal mailbox;
-  the owner will use Resend for production's mail (said 2026-12-16; not set up as far as this repository knows). Still not seen at all: a real
-  mailbox, the app's password-recovery flow with a caught email (Maestro is not on the Mac), Android, a device. State, open choices and gaps: [branches/organization-accounts.md](branches/organization-accounts.md).
+  the owner will use Resend for production's mail (said 2026-12-16; not set up as far as this repository knows). The app's password-recovery flow ran on the simulator on 2026-12-17 with its
+  email caught (Maestro, now on the Mac: [testing.md](testing.md)); its reset screen reads a link that opens the running
+  app by its query only, which no email relies on today. Still not seen at all: a real mailbox, Android, a device. State, open choices and gaps: [branches/organization-accounts.md](branches/organization-accounts.md).
 - **Signed in only and private uploads: follow-ups** (live since 2026-12-14, [history.md](history.md)): a recheck that
   old photo addresses stay refused signed out (the owner has the details); videos keep public Mux playback (signed
   playback is the owner's call); the Help & Support page needs a real contact address.

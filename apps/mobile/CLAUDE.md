@@ -129,6 +129,10 @@ Why each exists: [docs/decisions.md](../../docs/decisions.md).
 - The iOS Simulator has no VoiceOver: check VoiceOver on a real iPhone.
 - Simulator: `e2e/run.sh e2e/flows/00-signed-out.yaml` (Maestro), with data from
   `node e2e/sim-seed.mjs`; remove it afterwards with `node e2e/sim-cleanup.mjs`.
+- Password recovery in the app: flows 05 (it sends one email: staging's mail must be caught) then 06, with the account
+  and both links from `node e2e/recovery-account.mjs`; the commands are in README.md, "The Maestro flows". Maestro needs
+  Java 17 (`JAVA_HOME`); `METRO_PORT` names a dev server that is not on 8081. Log out in the app before deleting the
+  account, and remove the run's folder under `~/.maestro/tests/`: it keeps the link.
 - `e2e/snap-lifecycle.mjs` and `e2e/call-lifecycle.mjs` run between two real accounts.
 - **Without a staging ref these scripts create throwaway accounts and data on the live project**
   (they need `SUPABASE_ACCESS_TOKEN`), so they are production writes. Always clean up afterwards.
