@@ -34,7 +34,7 @@ import fs from "node:fs";
 import { execFileSync } from "node:child_process";
 import { chromium } from "playwright";
 import { totp } from "../../../supabase/tests/staging/mfa.mjs";
-import { mailSandbox } from "../../../scripts/mail-sandbox.mjs";
+import { caughtMail, mailSandbox, mailTurn } from "../../../scripts/mail-sandbox.mjs";
 
 const BASE = (process.env.BASE ?? "http://localhost:3062").replace(/\/$/, "");
 const PRODUCTION = "dskbzoqreandwwpxiplh";
@@ -130,9 +130,11 @@ await check("the sign-up page offers Student or Organization, and the organizati
   for (const id of ["name", "kind", "universityId", "email", "password", "owner", "website", "phone", "address", "description", "services"]) expect(await page.locator(`#${id}`).count() === 1, `no field #${id}`);
   await shot(page, "01-signup-organization");
 });
-if (!mail.ok) skip("a full form is taken and says a confirmation link was sent, or the mailer's limit is said in words", mail.why);
+const formTurn = mail.ok ? await mailTurn() : mail;
+if (!formTurn.ok) skip("a full form is taken and says a confirmation link was sent, or the mailer's limit is said in words", formTurn.why);
 else await check("a full form is taken and says a confirmation link was sent, or the mailer's limit is said in words", async () => {
   const page = people.nobody;
+  const sentAt = Date.now();
   await page.fill("#name", `Form Club ${S.run}`);
   await page.selectOption("#kind", "club");
   if (await page.locator("#universityId option").count() > 1) await page.selectOption("#universityId", S.ids.university);
@@ -145,6 +147,13 @@ else await check("a full form is taken and says a confirmation link was sent, or
   const said = (await text(page)).split("\n").find((l) => answer.test(l)) ?? "";
   note(`the form answered: ${said.trim().replace(S.run, "<run>").slice(0, 200)}`);
   await shot(page, "02-signup-sent");
+  // The form said a link was sent: the email is in the sandbox, to the organization's own address, with Auth's link.
+  if (/confirmation link/i.test(said)) {
+    const caught = await caughtMail({ to: `unibuzz-e2e-org-${S.run}-form@example.com`, since: sentAt, subject: "Confirm your email address" });
+    expect(caught, "the form said a confirmation link was sent, and no email was caught for the address in 45 seconds");
+    expect(caught.links.some((l) => /\/auth\/v1\/verify\?.*type=signup/.test(l)), "the caught email has no sign-up link through Auth");
+    note("the confirmation email was caught by the sandbox, with Auth's sign-up link in it");
+  }
 });
 await check("Log in and Forgot password ask for an email, and the line under the field does not tell an organization to use a university address", async () => {
   const page = await as("nobody");
@@ -365,9 +374,11 @@ await check("an outside address is refused by the form itself; a university one 
   await form.locator("button[type=submit]").first().click();
   await form.getByText("Use an address at your own university's domain.").waitFor();
   await shot(page, "13-email-outside-refused");
-  // A university address makes Auth send its codes by email: asked through the form only where the mail is caught.
-  if (!mail.ok) {
-    skip("a university address asked through the form: what Supabase Auth answers", mail.why);
+  // A university address makes Auth send its codes by email, two at once where both addresses confirm: asked through
+  // the form only where the mail is caught, on a sandbox plan that takes two emails together.
+  const turn = mail.ok ? await mailTurn(2) : mail;
+  if (!turn.ok) {
+    skip("a university address asked through the form: what Supabase Auth answers", turn.why);
     return;
   }
   await form.locator("#new-email").fill(NEW_EMAIL);
@@ -646,5 +657,5 @@ await check("…and the two tabs opened before the closing take nothing to it: a
 await browser.close();
 console.log(`  ${production === 0 ? "✓" : "✗"} requests to production: ${production}`);
 if (notes.some((n) => n.startsWith("page error"))) for (const n of notes.filter((x) => x.startsWith("page error"))) console.log(`  ! ${n}`);
-console.log(`${failures || production ? "✗" : "✓"} organization accounts in a browser: ${passes} passed, ${failures} failed${skips ? `, ${skips} SKIPPED and not verified (they send email: ${mail.why})` : ""} (screenshots in apps/web/e2e/screenshots/organization-accounts/)`);
+console.log(`${failures || production ? "✗" : "✓"} organization accounts in a browser: ${passes} passed, ${failures} failed${skips ? `, ${skips} SKIPPED and not verified (they send email: see each)` : ""} (screenshots in apps/web/e2e/screenshots/organization-accounts/)`);
 process.exit(failures || production ? 1 : 0);

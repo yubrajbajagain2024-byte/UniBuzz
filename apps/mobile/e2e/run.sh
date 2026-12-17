@@ -4,11 +4,12 @@
 set -e
 # A flow that makes Supabase Auth send an email carries the line "# sends-email": it runs only while the staging
 # project's mail is caught by a sandbox (scripts/mail-sandbox.mjs, with SUPABASE_ACCESS_TOKEN and STAGING_SUPABASE_REF
-# in the environment), so that no test email reaches an address nobody owns.
+# in the environment), so that no test email reaches an address nobody owns, and after the sandbox's turn (its plan
+# takes one email every ten seconds; with MAILTRAP_API_TOKEN and MAILTRAP_SANDBOX_ID the month's count is checked too).
 for arg in "$@"; do
   if [ -f "$arg" ] && grep -q '^# sends-email' "$arg"; then
-    node "$(dirname "$0")/../../../scripts/mail-sandbox.mjs" >/dev/null 2>&1 || {
-      echo "Not run: $arg makes Auth send an email, and the staging project's mail is not caught by a sandbox (node scripts/mail-sandbox.mjs says why)." >&2
+    node "$(dirname "$0")/../../../scripts/mail-sandbox.mjs" --turn >/dev/null 2>&1 || {
+      echo "Not run: $arg makes Auth send an email, and the staging project's mail is not caught by a sandbox with room for it (node scripts/mail-sandbox.mjs --turn says why)." >&2
       exit 1
     }
   fi

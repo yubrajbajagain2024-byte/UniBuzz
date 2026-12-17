@@ -34,7 +34,7 @@ import fs from "node:fs";
 import { register } from "node:module";
 import { createClient } from "@supabase/supabase-js";
 import { enrolAuthenticator } from "./mfa.mjs";
-import { mailSandbox } from "../../../scripts/mail-sandbox.mjs";
+import { mailSandbox, mailTurn } from "../../../scripts/mail-sandbox.mjs";
 
 // The shared sources import their siblings without an extension, as the bundlers resolve them; this hook adds it (as the
 // unit tests in packages/shared/tests do), so the apps' own queries run here against staging.
@@ -392,7 +392,8 @@ const orbitAs = async (c) => {
   };
 };
 // Its Reel stands beside its post: two rows by the author, one of them the post asked for by its id.
-const ALL = { listed: 2, counted: 2, byId: 1, rows: 1, comment: 1, face: 1, story: 1, reel: 1, tray: 1, authorless: 0 };
+// Its Reel is not among the posts listed by author (that list is of posts); it is read in the Reels feed.
+const ALL = { listed: 1, counted: 1, byId: 1, rows: 1, comment: 1, face: 1, story: 1, reel: 1, tray: 1, authorless: 0 };
 const NONE = { listed: 0, counted: 0, byId: 0, rows: 0, comment: 0, face: 0, story: 0, reel: 0, tray: 0, authorless: 0 };
 const same = (got, want) => Object.keys(want).every((k) => got[k] === want[k]);
 await check("what it posted is read by students through the apps' own queries: its post in the feed and by its id, its comment and its face under a student's post, its Story; the following feed still answers", async () => {
@@ -433,14 +434,18 @@ await check("its university address does not go back to an outside one: Auth is 
   // The account's own request, as the apps send it (they refuse an outside address before asking, so only someone going
   // around them gets here). Auth may send its email before it writes the pending address: on staging the mailer can be
   // what answers, so this answer is printed and the database's refusal is proved by the two requests that send no email.
-  // It makes Auth email the account's made-up address: sent only where the mail is caught (scripts/mail-sandbox.mjs).
-  if (mail.ok) {
+  // It makes Auth email both of the account's made-up addresses at once: sent only where the mail is caught, and only
+  // on a sandbox plan that takes two emails together (scripts/mail-sandbox.mjs). On a plan that takes one, the mailer's
+  // refusal of the second email is what would answer (seen on staging, 2026-12-16: a 500, "Error sending email change
+  // email"), which says nothing of the rule.
+  const turn = mail.ok ? await mailTurn(2) : mail;
+  if (turn.ok) {
     const asked = await org.c.auth.updateUser({ email: ORG_EMAIL });
     console.log(`    Auth's answer to the account: ${answer(asked.error)}`);
     if (asked.error) console.log(`    …which the apps would word as: ${authErrorMessage(asked.error.message)}`);
     expect(asked.error, "the account asked for an outside address and Auth took the request");
   } else {
-    skip("Auth's answer to the account's own request for an outside address", mail.why);
+    skip("Auth's answer to the account's own request for an outside address", turn.why);
   }
   // A pending change made by the admin API (no email): the rule on auth.users.email_change.
   const pending = await admin.auth.admin.generateLink({ type: "email_change_new", email: NEW_EMAIL, newEmail: ORG_EMAIL });
@@ -737,5 +742,5 @@ if (RESTORE) {
     expect((await val("select count(*)::int from information_schema.columns where table_schema = 'public' and table_name = 'events' and column_name = 'author_id'")) === 0, "events.author_id is still there");
   });
 }
-console.log(`${failures ? "✗" : "✓"} organization accounts and students' events on staging: ${passes} passed, ${failures} failed${skips ? `, ${skips} SKIPPED and not verified (it sends email: ${mail.why})` : ""}`);
+console.log(`${failures ? "✗" : "✓"} organization accounts and students' events on staging: ${passes} passed, ${failures} failed${skips ? `, ${skips} SKIPPED and not verified (it sends email: see it above)` : ""}`);
 process.exit(failures ? 1 : 0);
