@@ -87,8 +87,17 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
   the owner will use Resend for production's mail (said 2026-12-16; not set up as far as this repository knows). The app's password-recovery flow ran on the simulator on 2026-12-17 with its
   email caught (Maestro, now on the Mac: [testing.md](testing.md)); its reset screen reads a link that opens the running
   app by its query only, which no email relies on today. Also run on 2026-12-17, on staging: the console's and the
-  portal's buttons for hiding an organization (the portal has no Restore: that is the console's), and the app's screens
-  left open when one is hidden (writes spring back; Home keeps the card until refreshed). Still not seen at all: a real mailbox, Android, a device. State, open choices and gaps: [branches/organization-accounts.md](branches/organization-accounts.md).
+  portal's buttons for hiding an organization, and the app's screens left open when one is hidden. They showed three
+  things, **fixed the same day** on the owner's brief: a screen left open kept the hidden organization's card until
+  refreshed (the database now announces a closing once over Realtime and both apps drop its content from every open
+  screen, with no polling and no new query); a refused like or save sprang back without a word (every refused
+  interaction now says "… no longer available … Nothing was sent." and what was tapped leaves); the portal could not
+  restore an organization or hide a verified one (Content → Organizations lists every organization, with Verify or
+  Unverify, Hide and Restore, behind the same permission, second factor, campus scope and audit log). Migration 82
+  was changed in place a fourth time for it and **that text was rehearsed on staging on 2026-12-17**: 41 passed, 0
+  failed through the apps' own calls, the website 37 passed, the staff buttons 14 of 14, the app's flows 07 to 09 on
+  the simulator; one email step skipped each time (two emails at once); staging left as found. Still not seen at all:
+  a real mailbox, Android, a device, production's Realtime. State, open choices and gaps: [branches/organization-accounts.md](branches/organization-accounts.md).
 - **Signed in only and private uploads: follow-ups** (live since 2026-12-14, [history.md](history.md)): a recheck that
   old photo addresses stay refused signed out (the owner has the details); videos keep public Mux playback (signed
   playback is the owner's call); the Help & Support page needs a real contact address.

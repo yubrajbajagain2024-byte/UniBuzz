@@ -157,6 +157,40 @@ a condition of the row (`FEED_POST_SELECT` and `COMMENT_SELECT`, `!inner`), so a
 comment with nobody on it. Not hidden: a post's like count still includes the closed account's like, and a
 notification already delivered keeps the words it was written with.
 
+**Screens that were already open.** Both rules act on the next query or the next tap; a feed drawn before the closing
+would keep the card. So the database says when it happens: `organizations_announce_visibility()` (a trigger on
+`organizations`) sends `{ account_id, owner_id, open }` once, on Realtime's private topic `organizations:visibility`,
+whenever the answer to "verified, active, owner accepted" changes. Each app joins that topic once a session
+(`watchOrganizationVisibility()` in `packages/shared`; `ContentAvailabilityWatch` in the website's layout,
+`useOrganizationVisibilityWatch()` in the app's session) and keeps a record of what is gone (`contentAvailability`):
+the account's posts, Reels, Stories, comments, profile and search results leave every open screen, with no request to
+the database, and a post's own page, a Reel and a profile say "This post is no longer available" / "This account is
+no longer available" in their place. An opening is announced the same way: what a screen still holds shows again, and
+the next query brings the rest. Students and open organizations may listen (`organization_visibility_listener()`, a
+select policy on `realtime.messages`); staff, a business, a closed organization and a signed-out client may not, and
+nobody may send; the account itself and its owner ignore an announcement about their own account. Nothing polls. A
+screen that missed the announcement (the app was asleep, the socket was down: announcements are not replayed) learns
+from the refusal instead: the write rule's error carries `hint = 'content_unavailable'`, which `isContentUnavailable()`
+reads (with Trust & Safety's `not_found` for a report), and the like, comment, vote, save, follow, report, Story like
+or reply, or chat card answers "This post is no longer available. It was removed, or the account that posted it is
+closed. Nothing was sent." (`refusedNotice()`; an alert in the app, a bar at the foot of the page on the website) and
+the post leaves. The hint means the account is closed, so that screen drops all of the account's content; a report's
+`not_found` drops the one post. A first chat with a closed account is refused with the same hint
+(`conversation_members_skip_organization()`: the sentence a missing account gets, "User not found", kept), so the
+Message button on a profile, a post or a Reel says "This account is no longer available … Nothing was sent." and a
+first reply to its Story says the Story is no longer available (`sendStoryReply()` keeps the hint). Known and left: a card of its post already in a chat is drawn "Post no longer
+available" only on a screen that knows (a chat opened later draws the stored snapshot; its tap opens "no longer
+available"), and staff, who still read the content, keep it on their screens.
+
+**Staff, in the Master Admin Portal.** Content → Organizations (`apps/admin/src/app/(admin)/organizations/page.tsx`)
+lists every organization a member of staff may act on (all of them, or their campuses'), by standing (All, Awaiting
+verification, Verified, Hidden) and by name, with Verify or Unverify and Hide or Restore on each row
+(`OrganizationRow`, `OrganizationReview`); Support keeps its short list of the ones asking to be verified. The page
+asks for the `content.view` permission and the second factor like every page there, the buttons go through
+`events_console_set_organization()`, which checks both again in the database, keeps a campus admin to their campuses
+and writes the audit log with the note typed beside the button. Hide and Unverify ask first when the account is open
+to students, since its content leaves the app at once.
+
 **What an open organization account is.** A student-side account with a student's profile layout, whose name, picture
 and about are its organization's (edited in Organization details, kept in step by the database). Its profile adds a
 panel: type, verified mark, "Run by" the owner, website, contact email, phone, location, hours and services. It has no

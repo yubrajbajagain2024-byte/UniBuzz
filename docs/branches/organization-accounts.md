@@ -114,13 +114,26 @@ going back.
   refusal is not offered, or says why. How it works: docs/technical-reference.md, "Organization accounts and
   students' events".
 
-## State (as of 2026-12-16)
+## State (as of 2026-12-17)
 
 Committed and pushed, in draft PR #150: the first brief (`452a22d`), the revised brief (`e68cd2f`), the brief as
 restated, the owner's two rules of 2026-12-16, the look at the screens (`0429e60`), the fixes to what it found
 (`ed4401c` to `86f52b5`), the staging rehearsal of 82 as changed with the second look at the screens (five commits to
-`415130e`: test scripts and this record, no product code), and the fix of the blocker that look found (`0b80bfe` to
-`8f1bdf3`, and this record).
+`415130e`: test scripts and this record, no product code), the fix of the blocker that look found (`0b80bfe` to
+`8f1bdf3`, and this record), the write rule and the mail sandbox (to `dd3ad7c`), the staff buttons and the app's open
+screens as checks (to `4abf5fb`), and, after `4abf5fb`, the three things those checks left for the owner, fixed on
+the owner's brief of 2026-12-16 ("Fix the remaining identified issues before proceeding with the release"):
+
+- **Screens left open drop a closed organization's content by themselves.** The database announces a closing or an
+  opening once, over Realtime, and each app keeps a record of what is gone; nothing polls and no screen asks the
+  database again ("Checks", "Open screens, refused taps and the portal's Organizations page"; how it works: docs/technical-reference.md, "Screens that were already
+  open").
+- **A refused like, save, comment, vote, follow, report, share, Story reply or Message says why:** "This post is no
+  longer available. It was removed, or the account that posted it is closed. Nothing was sent." (a Story, a comment
+  and an account in their own words), and what was tapped leaves the screen.
+- **The Master Admin Portal has Content → Organizations:** every organization the member of staff may act on, by
+  standing and by name, with Verify or Unverify and Hide or Restore, behind the same permission, second factor,
+  campus scope and audit log as before (no new database function).
 
 **The blocker is fixed (2026-12-16):** once an organization that had posted or commented on Orbit was closed again,
 students' Home broke, on the website and in the app. What an organization account posted now shows only where its
@@ -131,12 +144,12 @@ and "Next steps".
 
 | Part | State |
 | --- | --- |
-| Migration 82, `20261216000000_organization_accounts.sql`, with its rollback | Written. Rehearsed on staging seven times and rolled back each time. The last four (2026-12-16) had the kept university address and the two-person hand-over, on top of migration 83 as production will take it; the seventh (19:00 to 19:02 UTC, 32 of 32) ran the text as changed in place that day (`ed4401c`: the hand-over's hour counted in `organization_handover_asks`). Applied on staging three more times that day for the two looks at the screens and rolled back with 83 each time. **Changed in place once more that day** (what students read of a closed organization: "Known gaps", the first entry) and rehearsed as that text an eighth time (22:45 to 22:47 UTC, 34 of 34), then applied once more for the screens and rolled back with 83 at 22:59 UTC. **Changed in place a third time that evening** (what a closed organization posted takes nothing new: "Known gaps"), rehearsed on staging on 2026-12-17 (38 passed, 0 failed, one email step skipped; "Checks"), so the text in the repository is the text rehearsed. **Applied nowhere** |
+| Migration 82, `20261216000000_organization_accounts.sql`, with its rollback | Written. Rehearsed on staging seven times and rolled back each time. The last four (2026-12-16) had the kept university address and the two-person hand-over, on top of migration 83 as production will take it; the seventh (19:00 to 19:02 UTC, 32 of 32) ran the text as changed in place that day (`ed4401c`: the hand-over's hour counted in `organization_handover_asks`). Applied on staging three more times that day for the two looks at the screens and rolled back with 83 each time. **Changed in place once more that day** (what students read of a closed organization: "Known gaps", the first entry) and rehearsed as that text an eighth time (22:45 to 22:47 UTC, 34 of 34), then applied once more for the screens and rolled back with 83 at 22:59 UTC. **Changed in place a third time that evening** (what a closed organization posted takes nothing new: "Known gaps"), rehearsed on staging on 2026-12-17 (38 passed, 0 failed, one email step skipped; "Checks"). **Changed in place a fourth time on 2026-12-17** (the closing announced on Realtime with who may listen, the hint on the write rule's refusals and on a first chat with a closed account), rehearsed on staging the same day as that text (07:30 to 07:33 UTC: 41 passed, 0 failed, one email step skipped; "Checks", "Open screens, refused taps and the portal's Organizations page"), so the text in the repository is the text rehearsed. **Applied nowhere** |
 | `supabase/tests/organization-accounts.test.mjs` (in `db:test`) | See "Checks" |
-| `packages/shared` (types, schemas, queries, `eventHost`, the email change, `usesBuzz`; `account-access.ts`: what an account opens and the notices' words) | Written; unit tests in `packages/shared/tests/organization-accounts.test.mjs` |
+| `packages/shared` (types, schemas, queries, `eventHost`, the email change, `usesBuzz`; `account-access.ts`: what an account opens and the notices' words; `content-availability.ts` and `queries/organization-visibility.ts`: what is gone, its words, the listener) | Written; unit tests in `packages/shared/tests/organization-accounts.test.mjs` and `content-availability.test.mjs` |
 | Website | Written; typechecks, lints and builds. Seen in a browser against staging on 2026-12-16, before the fixes (23 of 23 checks) and after them (31 of 31: the fixes, the organization's own post, like and comment, and a hand-over declined, kept and refused; "Checks"). A student's Home and a post's page broke once an organization that had posted or commented was closed again: fixed, and seen fixed in the browser the same day (32 of 32, the last check; "Known gaps", "Checks") |
 | App | Written; typechecks, the route, image and account-access guards pass. Seen by hand in Expo Go on an iPhone simulator against staging on 2026-12-16, before the fixes and after them: the fixes seen on the screens, and the organization's own like, comment and photo post ("Checks"). A student's Home broke there too: fixed, and seen fixed on the simulator the same day (Home, the post's page, Notifications; "Checks"). No device, no Android |
-| Staff: the website's console and the Master Admin Portal | Show the account's address and whether it posts on Orbit, contact details, owner, a pending hand-over with who agreed and "Approve for the owner" / "Refuse" (the console's Organizations list; the portal's Support page, in a card of its own); Verify waits for the owner. Typechecks. Against staging on 2026-12-16: the console's Verify, "Approve for the owner" and "Refuse"; the portal's card with "Approve for the owner" (the first look) and "Refuse" (the second: the owner stayed, the note reached the audit log). Both name the account's Orbit standing in the same words since the fixes (`organizationOrbitLabel`): seen in the console for an account that reads ("other email: reads Orbit") and in the portal for one that posts ("university email: posts on Orbit") |
+| Staff: the website's console and the Master Admin Portal | Show the account's address and whether it posts on Orbit, contact details, owner, a pending hand-over with who agreed and "Approve for the owner" / "Refuse" (the console's Organizations list; the portal's Support page, in a card of its own); Verify waits for the owner. Typechecks. Against staging on 2026-12-16: the console's Verify, "Approve for the owner" and "Refuse"; the portal's card with "Approve for the owner" (the first look) and "Refuse" (the second: the owner stayed, the note reached the audit log). Both name the account's Orbit standing in the same words since the fixes (`organizationOrbitLabel`): seen in the console for an account that reads ("other email: reads Orbit") and in the portal for one that posts ("university email: posts on Orbit"). Since 2026-12-17 the portal has Content → Organizations: every organization the member of staff may act on, by standing and by name, with Verify or Unverify, Hide (asked first for one open to students) and Restore; pressed against staging that day, 14 of 14 ("Checks") |
 
 ### What the website has
 
@@ -163,6 +176,11 @@ and "Next steps".
   owner" with the hand-over (ask, who has agreed so far, take it back, and where to write when the owner cannot be
   reached). The details form calls the profile's address "Public contact email".
 - Log in and Forgot password take the field's label from the words the app uses ("Email"), for every kind of account.
+- Since 2026-12-17, for a student: a page left open (Home, Reels, a post's page, a profile and its grid, a chat with a
+  card) loses a closed organization's content when the database announces the closing, with no request; a post's
+  page and a profile say "… no longer available" in its place; and a like, comment, vote, save, follow, report, share
+  or Message the database refuses for it shows a bar at the foot of the page with the reason and "Nothing was sent."
+  (`components/layout/content-availability.tsx`, `viewer-access.tsx`).
 
 ### What the app has
 
@@ -177,7 +195,11 @@ hand-over, each on their side. Since the fixes of 2026-12-16: a Buzz or Explore 
 the create flow for one that only reads Orbit, draw a notice screen in their place (`AccessNotice`); a reading
 organization gets no "+" on the story tray and no "Create post" on its empty profile, a note on Home with the way to
 change its address, and an alert that says why when it taps a like or sends a comment on a post; Log in and Forgot
-password ask for "Email".
+password ask for "Email". Since 2026-12-17, for a student: every screen left open (Home's feed and tray, a post's
+page, the Reel and Story viewers, Saved, search, a profile and its tabs, a chat's card) loses a closed organization's
+content when the closing is announced, and a tap the database refuses for it (a like, comment, vote, save, follow,
+report, share, Story like or reply, Message) is answered by an alert with the reason and "Nothing was sent.", after
+which what was tapped leaves (`src/lib/content-availability.ts`).
 
 ## Known gaps and decisions still open
 
@@ -206,7 +228,7 @@ password ask for "Email".
     steps down; run against the migration as it was, the new checks fail with a student reading all five); the
     shared test (the two selects and the three tables); the staging rehearsal (the apps' own feed and comment queries,
     open and closed); the browser scenario's last check (a student's Home, the post it commented on, its own post).
-  - *Seen:* "Checks", the first section. The screenshots of the fault are `bug-closed-org-*.png`, those of the fix
+  - *Seen:* "Checks", "The fix for what a closed organization posted". The screenshots of the fault are `bug-closed-org-*.png`, those of the fix
     `20-*-after-close.png` (website) and `fix-closed-org-*.png` (app).
 - **What still answers about a closed organization, none of it a name on a screen, none fixed** (seen or read while
   fixing the above, 2026-12-16): a post's like count still includes a closed organization's like (the number, never
@@ -302,6 +324,34 @@ password ask for "Email".
   and links good for one hour, eight-digit codes; the Site URL and the redirect list name `localhost:3010` only (the
   browser scenarios run on 3062); every template is a link, and "Change email address" prints no code although the
   apps confirm that change by code.
+- **What the sandbox's free plan leaves untested, and the recommendation (reviewed 2026-12-17; the owner's question).**
+  Mailtrap's own pages, read that day: the free Email Sandbox takes 50 emails a month, one every ten seconds, and
+  keeps the last ten; Basic is $17 a month billed monthly ($14 a month billed yearly): 500 emails a month, and by the
+  pricing page read on 2026-12-16 ten every ten seconds.
+  - *Covered on the free plan, with real caught emails:* the sign-up confirmation and its link, Forgot password and
+    the reset link, through the API, the website and the app ("Checks"); the "Change email address" email and the
+    code it prints (one caught email). Every other step of the organization rehearsal needs no email: the accounts
+    are made by the admin API and the change of address is confirmed with the codes the admin API hands over, on the
+    same "both addresses confirm" setting production has.
+  - *Not covered, and reported as skipped each run, never as passed:* (1) a change of address **asked by the account
+    itself** through the form or the API, because Auth then sends two emails together and the plan refuses the
+    second, so Auth answers 500; (2) with it, what Auth answers the account for the refused change (a university
+    address back to an outside one); the database's refusal of that change is proved three other ways (the admin
+    API's pending and direct change, and the database asked directly). (3) Volume: one full round of every sending
+    step is about seven emails (the API's recovery script three, the website's two, the app's flow one, the
+    organization walk's sign-up one), so the month allows about seven rounds; 13 of December's 50 were used by
+    2026-12-17. (4) Delivery itself: a sandbox delivers nothing, on any plan. Whether mail reaches a university inbox
+    is the real-mailbox test, which stays pending until the template and the production mailer are ready.
+  - *Options.* **(a) Stay on the free plan (no cost):** nothing changes; the two steps above stay skipped.
+    **(b) One month of Basic ($17, once):** set `MAILTRAP_EMAILS_PER_10S=10` and `MAILTRAP_EMAILS_PER_MONTH=500` for
+    the runs and the skipped steps run as written, with room for the whole matrix many times; cancel after the month.
+    **(c) A Send Email hook on staging** (an Edge Function that stores Auth's emails in a table instead of sending
+    them; no cost, no limits): it replaces SMTP on staging, so staging would stop sending the way production will,
+    and it is a function to write, deploy and keep; not worth it for two steps. **(d) Switching "secure email change"
+    off on staging:** the step would send one email, but staging would then test a setting production does not have.
+    Not recommended.
+  - **Recommended:** stay on the free plan now, and take one month of Basic in the week of the release rehearsal,
+    together with the real-mailbox test, then go back to free. Nothing is bought or changed until the owner says so.
 - **Buzz in the database is migration 83**, live on production since 2026-12-16 (applied alone, ahead of 82) and on
   `main` since PR #151: it refuses business and organization accounts at every Buzz function and server write. This
   branch has it from `main`, and adds the organization accounts' own checks to its suite
@@ -455,15 +505,142 @@ password ask for "Email".
   `business_hours_valid()`. `tests/business-hours.test.mjs` checks the refusal and the newest-first order.
 - **Old CampConnect Admin builds** read the same console functions; the new fields are additions.
 - An EAS update from this branch needs PR #142's packages first (docs/branches/mobile-expo-58-patches.md).
-- **Seen on 2026-12-17 while pressing the staff buttons and tapping in the app, none of it changed** ("Checks", the
-  first section): the Master Admin Portal can hide an organization that waits for verification but cannot restore it,
-  nor hide a verified one (its Support page lists no other; the website's console does both); in the app, a like or a
-  save that the database refuses springs back without a word, where a comment says "This post is not available."; and
-  a Home left open keeps a hidden organization's card, with its name and words, until the feed is refreshed (nothing
-  sent from it is kept). Each is the owner's to decide: a list of every organization in the portal, a word for the
-  refused tap, or neither.
+- **Seen on 2026-12-17 while pressing the staff buttons and tapping in the app: fixed the same day** (the owner's
+  brief; "State" and "Checks", "Open screens, refused taps and the portal's Organizations page"). The three were: the Master Admin Portal could hide an organization
+  that waits for verification but not restore it, nor hide a verified one; a like or a save the database refuses
+  sprang back without a word; a Home left open kept a hidden organization's card until refreshed. **What the fix
+  leaves, known and not changed:**
+  - *An announcement is not replayed.* An app that was asleep, or whose socket was down, when the account closed
+    learns it from its next query, or from the notice on its next tap (checked in the app for a like, a comment, a
+    save, a Reel's like, a Story's reply and Message; on the website for a like, a comment, a save and Message). The
+    other way round, an opening that was missed leaves the account off that device's screens until the app is
+    started again or the page is loaded again: the record lives for the session and errs towards not showing.
+  - *A card of its post already sent into a chat* is drawn "Post no longer available" on a screen that heard the
+    closing; a chat opened later draws the card from the snapshot stored with the message (its name, its words, no
+    picture it could not read), and a tap on it opens "This post is no longer available" (docs/decisions.md).
+  - *Staff keep hidden content on their screens:* they still read it, and they do not listen.
+  - *The Story's heart was not tapped in the simulator:* in Expo Go the floating developer button lies over it. Its
+    refusal goes through the same call as the reply's notice (`noteRefusedWrite`), which was seen; a development
+    build or a device shows the heart itself.
+  - *The portal's audit page* shows an organization's verify, hide and restore with the note, under the action's
+    code name (no label of its own).
+  - *Production's Realtime was not looked at.* The announcement needs `realtime.send()` and the policies on
+    `realtime.messages` that staging has (migration 82 asks for both with `to_regprocedure` / `to_regclass` and skips
+    the announcement where they are missing: the content is then hidden as before, only not pushed to open screens).
+    A read-only look belongs to the step that applies 82 there.
 
 ## Checks
+
+### Open screens, refused taps and the portal's Organizations page (2026-12-17, 05:50 to 07:33 UTC; the night of 2026-12-16 to 17 in Texas)
+
+On the tree after `4abf5fb`, with what was committed afterwards, on the owner's brief of 2026-12-16 ("Fix the remaining
+identified issues before proceeding with the release"). Production was not touched. Staging: 83 then 82 applied for the
+run (1.1 s and 1.3 s) and rolled back after it, no setting changed, two sandbox emails (the website's sign-up form, in
+its two walks). On the 8 GB Mac the browser parts ran with the simulator shut down and the app part with the web
+servers stopped; `db:test` ran alone afterwards.
+
+- **Offline, on the final tree:** `supabase/tests/organization-accounts.test.mjs` ✅ 284 checks in the two orders, 0
+  failed (the announcement on a stand-in for Realtime: once a closing, once an opening, nothing for a change that
+  leaves the answer as it was; who may listen; the hint on each refusal and on a first chat with a closed account,
+  and none on a write refused for another reason or on a chat with an account that does not exist; the rollback).
+  `packages/shared`'s `content-availability.test.mjs` 15 of 15 (the record of what is gone, the words, the hint
+  against Trust & Safety's "not found", a Story's reply keeping the mark) in ✅ 373 of 373; moderation ✅ 429 of 429;
+  `npm run check` ✅ 9 of 9 tasks, its account-access guard at 96 rules (39 new: each app listens, nothing polls, the
+  screens that draw other accounts' content read the record, the buttons that write say when their target went; the
+  guard first failed on the portal's Support page, whose organization rows had moved to a component of their own,
+  and now reads that component and both pages). `npm run db:test`, alone, after staging was restored: ✅ 78 suites,
+  3267 checks, 0 failures (38.5 min), the business, student, Buzz and signed-in-only suites among them, on top of 82
+  as it now reads. `npm audit --omit=dev`: 11 advisories (1 critical, `cross-spawn`; 3 high, `@expo/cli`, `ws`, `zod`;
+  7 moderate), all in Expo's tooling or its dependencies and none in a package this branch changed (the lockfile is
+  `main`'s; they are PR #142's subject, which the owner is holding). Everything this change adds was scanned for
+  tokens, keys, database URLs, the staging ref, the sandbox's ids and personal addresses: none.
+- **Migration 82 through the apps' own code** (`supabase/tests/staging/organization-accounts.mjs`): ✅ 40 passed, 0
+  failed, 1 skipped at 05:50 to 05:53 UTC, on the text as it was then; and, after a first chat with a closed account
+  got its hint (below), ✅ **41 passed, 0 failed, 1 skipped at 07:30 to 07:33 UTC on the final text**, applied anew
+  in 1.1 s and rolled back by the run (the 41st check). Skipped both times, and not verified: Auth's answer to the
+  account's own request for an outside address (two emails at once). New in it:
+  - *Who may listen.* Two students and the open organization join `organizations:visibility`; staff past their second
+    factor, a signed-out client and the closed organization are refused ("Unauthorized: You do not have permissions
+    to read from this Channel topic").
+  - *A closing is heard once,* by each listener, as `account_id`, `owner_id` and `open` and nothing else, and the
+    apps' record takes it; the opening the same way; an update that leaves the answer as it was is not announced.
+  - *Nobody else can announce.* A forged announcement sent by a student over the socket, through Realtime's REST
+    endpoint and on a public channel of the same name was answered "ok" by the server each time and reached no
+    listener.
+  - *Every refusal carries the mark the apps read:* a like, a comment, a reply, a vote, a save, a follow, a Story
+    like, a card of its post and of its Story, a first chat with it and a first reply to its Story by the hint; the
+    two reports by Trust & Safety's code. No row was written; a view did not count.
+- **The website, in a browser** (`apps/web/e2e/organization-accounts.mjs`, its production build pointed at staging on
+  `localhost:3062`): ✅ **37 passed, 0 failed, 1 skipped** (the university address through the form: two emails at
+  once), no request to production (06:05 UTC). New in it, with three of a student's tabs left open and listening
+  (Home, the post's page, the organization's profile) and three with their Realtime socket cut:
+  - when the owner steps down, the listening tabs lose the card, the page and the profile **with no request to the
+    database or to the site** between the closing and the check (the requests are counted);
+  - from the tabs that missed it, a like, a comment and a save are each answered "This post is no longer available.
+    It was removed, or the account that posted it is closed. Nothing was sent." in the bar at the foot of the page,
+    and the post leaves.
+  The walk ran before the last change (the hint on a first chat); the two website files that change touched are
+  covered by the Message check below.
+- **The staff buttons, in a browser** (`apps/web/e2e/organization-hide.mjs`; the website's and the portal's
+  production builds on `localhost:3062` and `localhost:3063`): ✅ 13 of 13 at 06:22 UTC and, on the final tree with
+  both builds made again, ✅ **14 passed, 0 failed, no request to production** (07:29 UTC):
+  - the console's Hide, Restore and Unverify as before;
+  - *a tab that missed the closing:* Message on the profile it still shows opens no chat, the bar says "This account
+    is no longer available. It was closed or removed. Nothing was sent.", and the profile leaves the page;
+  - the portal asks for the second factor before Organizations opens, and shows a student's account no page of it;
+  - Support lists the organization among those asking to be verified, with Verify and Hide, and links to all of them;
+    its Hide asks nothing for an organization students do not see;
+  - Organizations lists it under Hidden with Restore; restored, it is back on Support's list, still closed while it
+    waits; Verify opens it; **Hide of an organization open to students asks first** (declined: nothing changes;
+    accepted: hidden, still verified, closed to students at once); the audit log has the hiding with the note written
+    beside the button; Restore opens it again at once; the search finds it by name and says when nothing matches.
+- **A campus admin in the portal** (`apps/admin/e2e/campus-admin.mjs` against the same build): ✅ 8 of 8, with
+  `/organizations` among the pages a campus admin opens. `apps/admin/e2e/admin.mjs` was not run.
+- **The app** (Expo Go on the iPhone 16e simulator, iOS 26.3, Metro with staging's keys, Maestro 2.14.0; a student who
+  follows the organization, liked its Reel, saved its post, commented on it and sent its post to a friend). Each flow
+  ran again on the final tree, 07:13 to 07:25 UTC:
+  - ✅ **07, 33 steps:** left open, in this order: Home with its card and its Story's ring, the student's profile on
+    its Liked tab and then its Saved tab, the chat with the card, the Saved screen, its Reel playing, its post's page,
+    its Story paused.
+  - ✅ **08, 47 steps, after staff hid the organization, with no tap that reloads and no pull:** the Story's viewer
+    had closed by itself; the post's page says "This post is no longer available"; the Reel's viewer had moved on;
+    the Saved screen is without its post and keeps the other save; the chat's card reads "Post no longer available";
+    the profile's Saved tab and Liked tab are without its squares; Home has neither its card nor its ring. Opened
+    anew by link: the same. The student's rows afterwards as before (the flow only looks).
+  - ✅ **09, by `e2e/organization-missed.sh`, six of six:** on a screen opened while the organization was shown, then
+    hidden with the announcement's trigger off for that one transaction (a phone that was asleep): a like, a comment
+    and a save on the post's page and a like in the Reel's viewer are each answered "This post is no longer
+    available" with "It was removed, or the account that posted it is closed. Nothing was sent.", and after OK the
+    post is gone; a reply to its Story is answered "This story is no longer available … Nothing was sent." and the
+    viewer closes; Message on its profile is answered "This account is no longer available. It was closed or
+    removed. Nothing was sent." and the profile reads "Profile not found". In the database after each: no like of
+    the post, the one comment from before, no chat with the organization; the save and the Reel's like that the step
+    itself took back are not re-added (taking back is never refused).
+  - **Found by 09 and fixed in the run:** the reply to the Story was first answered "Couldn't send your reply: User
+    not found". A first reply opens the chat with the Story's author before the card is tried, and a closed account
+    is in no new chat (`conversation_members_skip_organization()`, with the sentence a missing account gets). That
+    refusal now carries the write rule's hint, `sendStoryReply()` keeps it, and the Message buttons read it (the
+    app's profile, post, Reel, New message and row of friends; the website's Message button). Staging got the one
+    function by its own `create or replace` for the rest of the app run, and the whole text again in the rehearsal
+    at 07:30.
+  - **Found and left:** in Expo Go the floating developer button lies over the Story's heart, so a tap there opens
+    its menu; the Story's step is the reply ("Known gaps").
+  - Lessons for the flows are in the flows' own comments: a profile's tab is found by `profile-tab-<key>`, a Story's
+    buttons by `story-pause`, `story-play` and `story-like` (a Reel under the viewer has a Pause and a Like of its
+    own), a page opened by link over a viewer is a sheet with no Back.
+- **Staging after** (07:33 UTC): the test student signed out in the app, the six test accounts deleted and every
+  table's row count as at their start; 82 rolled back, then 83; the schema equal to the snapshot taken before in all
+  twelve parts, 85 migrations, 12 accounts, no organization profile, no function, trigger or policy of the
+  announcement left. Row counts as before but for the append-only logs (`audit_log` 66 to 147, `staff_audit_log` 121
+  to 129) and the tables that grow on their own (`media_jobs`, `platform_activity_daily`). The sandbox at 13 of its
+  month's 50 emails. Both staging builds removed, Metro and the servers stopped, the simulator shut down.
+- **Not run:** the change of address by the account's own request, and Auth's answer to the refused one (two emails
+  at once on the sandbox's free plan); a real mailbox; the Story's heart; a report, a vote and a follow from a
+  screen that missed the closing in the app (the API rehearsal refuses each with the mark; the app's buttons for them
+  pass the refusal to the same notice); the portal's `admin.mjs`; the website on a phone; flows 00 to 06; Android; a
+  device; production's Realtime; the business portal's and the ads' staging scripts (`business-portal.mjs`,
+  `ad-delivery.mjs`: last run with 82 applied on 2026-12-16, before this change; what holds student and business
+  accounts in place for this change is `db:test`, where their suites run on top of 82 as it now reads).
 
 ### The staff buttons, and the app's screens left open (2026-12-17, 03:32 to 04:05 UTC; the evening of 2026-12-16 in Texas)
 
@@ -952,9 +1129,10 @@ All on 2026-12-16, on the tree as it was then (`main` at `5b18ff1`, with migrati
    the website with kept tabs and the emails caught, four screens of the app, staging restored. **Left from it:**
    (a) a change of address by the account's own request, and Auth's answer to the refused one, which need a sandbox
    plan that takes two emails at once (the owner stays on the free plan, 2026-12-16), or the owner's word on another
-   way. (b) and (c) are done since, on 2026-12-17 ("Checks", the first section): the app's screens left open, its
+   way. (b) and (c) are done since, on 2026-12-17 ("Checks", "The staff buttons, and the app's screens left open"): the app's screens left open, its
    Reel, Saved and Liked for a hidden organization, and the console's and the portal's own buttons. What they showed
-   and nobody changed: the portal has no Restore, and a Home left open keeps the card until refreshed.
+   and nobody changed then: the portal has no Restore, and a Home left open keeps the card until refreshed. **Both
+   fixed on 2026-12-17, with the notice for a refused tap** ("State"; "Checks", "Open screens, refused taps and the portal's Organizations page").
 5. **The test with a real mailbox stays pending until the email template and the mailer are ready** (the owner,
    2026-12-16). It is the one way left to see what Supabase Auth answers an account that asks it directly for the
    refused change of address (known gaps), and whether a code email goes out before that answer. It is also where a
@@ -964,4 +1142,9 @@ All on 2026-12-16, on the tree as it was then (`main` at `5b18ff1`, with migrati
    rehearsed in step 4 (83 is recorded after it, so `db:setup` would refuse it without `ALLOW_OUT_OF_ORDER=1`), the merge
    (which deploys both sites), the app's update (after PR #142's packages, which the owner is holding as of
    2026-12-16).
-7. Android and a real device, VoiceOver included: no session has looked at either.
+7. Android and a real device, VoiceOver included: no session has looked at either. A device is also where the Story's
+   heart can be tapped for its refusal ("Known gaps").
+8. With step 6's production step, read-only and first: whether production's Realtime has `realtime.send()` and takes
+   the listening policy as staging did ("Known gaps").
+9. The owner's choice on the sandbox's plan for the release rehearsal ("Known gaps", the recommendation): until then
+   the change of address by the account's own request stays skipped and is reported so.
