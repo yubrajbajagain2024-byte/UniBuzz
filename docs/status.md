@@ -54,7 +54,7 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
 
 ## Open work, in priority order
 
-- **A published event that was not under Events** (2026-12-17; branch `events-appear-after-publishing`, a pull request
+- **A published event that was not under Events** (2026-12-17; branch `events-appear-after-publishing`, **PR #156**
   open, not merged; the website, the app and `packages/shared`, no migration). The owner published an event and did not
   find it in the Events section. **Production's row was not read** (no session holds a production token), so which of
   the causes below hid his event is not known from here; each was found in the code and is fixed on the branch.
