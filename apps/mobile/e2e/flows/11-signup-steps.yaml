@@ -6,13 +6,22 @@
 # It sends no email. What it saved: `node e2e/signup-flow-account.mjs state <address>`.
 appId: host.exp.Exponent
 ---
+# iOS offers to keep the new password over the code screen ("Save Password?"): declined, a test account's stays out of
+# the Simulator's keychain.
+- runFlow:
+    when:
+      visible: "Not Now"
+    commands:
+      - tapOn: "Not Now"
 - extendedWaitUntil:
     visible: "Enter your code"
     timeout: 30000
 - tapOn:
     id: "signup-code"
+# Emptied first, so the flow can be run again on the same screen. The number pad has no key that closes it, and
+# "Confirm" stays above it.
+- eraseText: 10
 - inputText: ${CODE}
-- hideKeyboard
 - tapOn: "Confirm"
 # Confirmed and signed in: the flow takes Home's place until it is finished.
 - extendedWaitUntil:
@@ -23,7 +32,8 @@ appId: host.exp.Exponent
 - tapOn:
     id: "welcome-program"
 - inputText: "Marine Geochemistry"
-- hideKeyboard
+# The keyboard is closed by a tap on the step's heading: Maestro's own "hide keyboard" fails on these screens.
+- tapOn: "What are you studying?"
 - tapOn: ${YEAR}
 - tapOn: "Continue"
 - extendedWaitUntil:
@@ -38,7 +48,7 @@ appId: host.exp.Exponent
 - extendedWaitUntil:
     visible: "Ocean Chemistry"
     timeout: 20000
-- hideKeyboard
+- tapOn: "Your courses"
 - tapOn: "Add MGEO 3358"
 - extendedWaitUntil:
     visible: "Remove MGEO 3358"
@@ -53,7 +63,7 @@ appId: host.exp.Exponent
 - tapOn:
     id: "welcome-hometown"
 - inputText: "Austin, TX"
-- hideKeyboard
+- tapOn: "Where are you from?"
 # A chip with an icon reads "show, Show on my profile" to Maestro, which matches the whole label.
 - tapOn:
     text: ".*Show on my profile"
@@ -61,7 +71,7 @@ appId: host.exp.Exponent
 - tapOn:
     id: "welcome-high-school"
 - inputText: "Westlake High School"
-- hideKeyboard
+- tapOn: "Where are you from?"
 - takeScreenshot: e2e/screenshots/11-background
 - tapOn: "Continue"
 - extendedWaitUntil:
@@ -72,7 +82,7 @@ appId: host.exp.Exponent
 - tapOn:
     id: "welcome-bio"
 - inputText: "Here for the tide tables."
-- hideKeyboard
+- tapOn: "Finish your profile"
 - tapOn: "Continue"
 # After sign-up: people, the classmate with the same major first, each with why.
 - extendedWaitUntil:
@@ -104,4 +114,6 @@ appId: host.exp.Exponent
       id: "finish-profile"
     timeout: 60000
 - assertVisible: "Finish your profile"
+# The bio was written in step 6: only the photo is asked for.
+- assertVisible: "Add a photo so people on your campus can find you."
 - takeScreenshot: e2e/screenshots/11-home-prompt

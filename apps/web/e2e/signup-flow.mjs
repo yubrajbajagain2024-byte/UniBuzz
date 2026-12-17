@@ -121,10 +121,11 @@ try {
   // --- Steps 1 and 2: the role, the account, the code -----------------------------------------------------------------------------
   await check("/signup asks student or professor first, then names the university from the address", async () => {
     await page.goto(`${BASE}/signup`);
-    expect(/Step 1 of 6/.test(await page.locator("[data-testid=signup-step]").innerText()), "step 1 is not the role");
+    // The step's label is drawn in capitals by a style, and innerText gives it as drawn.
+    expect(/Step 1 of 6/i.test(await page.locator("[data-testid=signup-step]").innerText()), "step 1 is not the role");
     await page.locator("[data-testid=signup-role-student]").click();
     await page.waitForURL((u) => u.searchParams.get("role") === "student");
-    expect(/Step 2 of 6/.test(await page.locator("[data-testid=signup-step]").innerText()), "step 2 is not the account");
+    expect(/Step 2 of 6/i.test(await page.locator("[data-testid=signup-step]").innerText()), "step 2 is not the account");
     await page.fill("#firstName", "Wren");
     await page.fill("#lastName", `Walk${run}`);
     await page.fill("#email", email);
@@ -159,7 +160,7 @@ try {
   await check("the flow is where a new account lands, Home included; step 3 saves the major, the class year and the year started", async () => {
     await page.goto(`${BASE}/`);
     await page.waitForURL((u) => u.pathname === "/welcome/academic", { timeout: 30000 });
-    expect(/Step 3 of 6/.test(await page.locator("[data-testid=welcome-step]").innerText()), "not step 3");
+    expect(/Step 3 of 6/i.test(await page.locator("[data-testid=welcome-step]").innerText()), "not step 3");
     await page.fill("#program", MAJOR);
     await page.selectOption("#graduationYear", String(YEAR));
     await page.selectOption("#startYear", String(YEAR - 4));
@@ -234,7 +235,8 @@ try {
   await check("Home asks for what was skipped (the photo) and opens that step; the flow no longer takes Home's place", async () => {
     const prompt = page.locator("[data-testid=finish-profile]");
     await prompt.waitFor({ timeout: 20000 });
-    expect(/a bio and a photo/.test(await prompt.innerText()), await prompt.innerText());
+    // The bio was written in step 6: the prompt asks for the photo ("a bio and a photo" before the words were split).
+    expect(/a photo/.test(await prompt.innerText()), await prompt.innerText());
     await page.locator("[data-testid=finish-profile-open]").click();
     await page.waitForURL((u) => u.pathname === "/welcome/profile", { timeout: 30000 });
     expect((await step(page)) === "profile" && (await page.locator("[data-testid=welcome-finish-later]").count()) === 0, "the step opened as if the flow were still open");
@@ -249,7 +251,9 @@ try {
     const seen = await other.page.locator("[data-testid=profile-background]").innerText({ timeout: 20000 });
     expect(seen === "From Austin, TX" && !/Westlake/.test(await other.page.locator("main").innerText()), seen);
     await other.page.goto(`${BASE}/profile/${hidden.id}`);
-    await other.page.locator("[data-testid=profile-username]").waitFor({ timeout: 20000 });
+    // The first: while the page streams in, the header can be in the document twice for a moment.
+    await other.page.locator("[data-testid=profile-username]").first().waitFor({ timeout: 20000 });
+    await other.page.waitForLoadState("networkidle");
     expect((await other.page.locator("[data-testid=profile-background]").count()) === 0, "a hometown kept for suggestions shows on the profile");
     await other.ctx.close();
   });

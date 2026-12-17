@@ -42,7 +42,7 @@ export function PeopleStep({ profile }: { profile: ProfileWithUniversity }) {
             <Text style={styles.name} numberOfLines={1}>
               {person.fullName}
             </Text>
-            <Text style={styles.reason} numberOfLines={2}>
+            <Text style={styles.reason} numberOfLines={3}>
               {followReason(person, universityName)}
             </Text>
           </View>
@@ -78,7 +78,7 @@ export function OrganizationsStep({ profile, role }: { profile: ProfileWithUnive
               </Text>
               {o.verified ? <Icon name="checkmark-circle" sf="checkmark.seal.fill" size={14} color={colors.brand} accessibilityLabel="Verified" /> : null}
             </View>
-            <Text style={styles.reason} numberOfLines={2}>
+            <Text style={styles.reason} numberOfLines={3}>
               {organizationKindLabel(o.kind)} · {organizationReason(o, me, universityName)}
             </Text>
           </View>

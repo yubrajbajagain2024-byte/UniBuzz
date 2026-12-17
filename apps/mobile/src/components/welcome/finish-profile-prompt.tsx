@@ -44,7 +44,7 @@ export function FinishProfilePrompt() {
     };
   }, [userId, focused]);
 
-  const prompt = userId && state && !hidden ? finishProfilePrompt(state) : null;
+  const prompt = userId && state && !hidden ? finishProfilePrompt(state, profile) : null;
   if (!prompt || !userId) return null;
   return (
     <View style={styles.card} accessibilityLabel={prompt.title} testID="finish-profile">

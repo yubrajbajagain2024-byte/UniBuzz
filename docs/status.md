@@ -55,7 +55,7 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
 ## Open work, in priority order
 
 - **The sign-up flow for students and professors** (2026-12-17; branch `signup-flow`, **PR #158 open, not
-  merged; migration 84 on no project**; [branches/signup-flow.md](branches/signup-flow.md) has what is built, what was
+  merged; migration 84 rehearsed on staging on 2026-12-17 and rolled back there, on no project now**; [branches/signup-flow.md](branches/signup-flow.md) has what is built, what was
   checked and the release steps). Sign-up becomes role → account (the university shown from the email's domain, the
   address confirmed by a code) → studies → courses from the university's catalog → hometown and high school
   (suggestions only unless shown) → profile, each later step skippable, then people and organizations to follow with
@@ -520,7 +520,7 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
 
 | Item | Where it is written up |
 | --- | --- |
-| The sign-up flow (migration 84, not live as of 2026-12-17) confirms an address by an emailed code: a project whose "Confirm signup" email prints no `{{ .Token }}` leaves the code step with nothing to enter (the email's link still confirms). Neither staging's nor production's template has been read | [branches/signup-flow.md](branches/signup-flow.md); `scripts/signup-code-email.mjs` |
+| The sign-up flow (migration 84, not live as of 2026-12-17) confirms an address by an emailed code: a project whose "Confirm signup" email prints no `{{ .Token }}` leaves the code step with nothing to enter (the email's link still confirms). Staging's printed a link only (read 2026-12-17; given the code for the rehearsal, then restored); production's has not been read and needs `scripts/signup-code-email.mjs --apply` with the release | [branches/signup-flow.md](branches/signup-flow.md); `scripts/signup-code-email.mjs` |
 | Texas State's course catalog is not loaded and has no source file yet: until it is, the sign-up flow's course step takes typed codes, and "shared courses" match only on codes typed the same way | [branches/signup-flow.md](branches/signup-flow.md); `scripts/import-course-catalog.mjs` |
 | A professor's account is self-declared (students and staff share `@txstate.edu`) and opens everything a student's does, Buzz included, as of migration 84 | [branches/signup-flow.md](branches/signup-flow.md), "Open decisions" |
 | `db:setup` token mode resets the production auth Site URL to localhost by default | [supabase/CLAUDE.md](../supabase/CLAUDE.md) |

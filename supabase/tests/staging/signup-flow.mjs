@@ -13,7 +13,8 @@
 // picked from the catalog, hometown and high school with their switches, people and organizations to follow with why,
 // finishing, and what a signed-out caller and another account reach. Everything made is deleted at the end and every
 // table's row count compared with the start. With --restore, 84 is rolled back afterwards and the schema compared
-// with the start, object by object, so staging ends as it started.
+// with the start, object by object, so staging ends as it started. It needs migrations 82 and 83 on staging first
+// (production has both), and refuses without them.
 import fs from "node:fs";
 import { register } from "node:module";
 import { createClient } from "@supabase/supabase-js";
@@ -103,6 +104,10 @@ console.log(`Staging project ${project.name} (${REF}): the sign-up flow (run ${r
 if ((await sql("select name from public._migrations")).some((r) => r.name === MIGRATION)) {
   console.log(`  ${MIGRATION} is already on staging: rolling it back first, to start from production's state`);
   await rollBack();
+}
+// 84 asks 82's explore_side_ok() and stands on 83 in the file order: both are on production, and staging must have them.
+if (!(await val("select to_regprocedure('public.explore_side_ok()') is not null and to_regprocedure('public.buzz_v2_account_ok(uuid)') is not null"))) {
+  throw new Error("Staging lacks migration 82 or 83: apply 83, then 82, each alone (supabase/CLAUDE.md, \"Production\"), and roll them back after 84.");
 }
 const schemaBefore = await catalog(sql);
 const baseline = await counts();

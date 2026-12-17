@@ -744,7 +744,10 @@ before a screen sees it. No email leads to the app's reset screen today; the app
 
 The sign-up flow (migration 84) has two flows and a helper, on staging only, with migration 84 applied there, the
 "Confirm signup" email printing its code (`node scripts/signup-code-email.mjs`) and staging's mail caught by the
-sandbox (each run of 10 sends one email):
+sandbox (each run of 10 sends one email). iOS puts two sheets of its own over these screens, and the flows answer
+both: "Use Strong Password?" when the password field is focused (Maestro cannot see it, and it takes what is typed;
+flow 10 taps its X where it sits on the iPhone 16e, so another model needs that point changed), and "Save Password?"
+over the code screen (declined, "Not Now", by whichever flow meets it):
 
 ```bash
 cd apps/mobile                                          # SUPABASE_ACCESS_TOKEN, STAGING_SUPABASE_REF, MAILTRAP_API_TOKEN and MAILTRAP_SANDBOX_ID in the environment; Metro on 8082 with staging's keys

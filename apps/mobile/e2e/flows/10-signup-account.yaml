@@ -16,6 +16,8 @@ appId: host.exp.Exponent
 # Step 1: the role comes first, and an organization has its own way in.
 - assertVisible: "Step 1 of 6"
 - assertVisible: "Register an organization"
+# A run's first tap is sometimes dropped: it is spent on the heading.
+- tapOn: "Join UniBuzz"
 - tapOn:
     id: "signup-role-student"
     retryTapIfNoChange: true
@@ -35,14 +37,35 @@ appId: host.exp.Exponent
     visible:
       id: "signup-university"
     timeout: 15000
-- assertVisible: "Your university"
+# The line is one element to a screen reader and to Maestro: "Your university: <its name>".
+- assertVisible: "Your university: .*"
 - takeScreenshot: e2e/screenshots/10-signup-university
 - tapOn: "At least 8 characters"
+# For a new password iOS puts its own offer over the keyboard ("Use Strong Password?"): a system sheet Maestro cannot
+# see, which takes what is typed. Its X is at this point on the iPhone 16e, once the sheet has finished rising; the
+# second tap is on the field again, sheet or no sheet.
+- waitForAnimationToEnd
+- tapOn:
+    point: "353,476"
+- waitForAnimationToEnd
+- tapOn: "At least 8 characters"
 - inputText: ${PASSWORD}
+# The field stays above the keyboard while it is typed in.
+- assertVisible: "Show password"
+- takeScreenshot: e2e/screenshots/10-signup-password
 - hideKeyboard
-- tapOn: "Create account"
-# Sent, or the mailer's limit, said in the app's own words.
+# By its id: the screen's title says "Create account" too.
+- tapOn:
+    id: "signup-create"
+# Sent, or the mailer's limit, said in the app's own words. iOS offers to keep the new password over that screen
+# ("Save Password?"), at once or a moment later: declined here when it is already up, and by the next flow otherwise.
 - extendedWaitUntil:
-    visible: "Enter your code|Too many tries"
+    visible: "Enter your code|Too many tries|Not Now"
     timeout: 30000
+- runFlow:
+    when:
+      visible: "Not Now"
+    commands:
+      - tapOn: "Not Now"
+- assertVisible: "Enter your code|Too many tries"
 - takeScreenshot: e2e/screenshots/10-signup-code

@@ -304,13 +304,35 @@ function listOf(words: string[]): string {
   return `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
 }
 
+/** The person's own profile, as far as the caller has it: the two steps that hold two things each are read from it. */
+export type ProfileParts = { program?: string | null; graduation_year?: number | null; bio?: string | null; avatar_url?: string | null };
+
+/**
+ * A step's words. A step with two parts (a student's major and class year; the bio and the photo) is empty while
+ * either is: when the caller has the profile, only the part that is in fact empty is asked for, so someone who wrote
+ * a bio is not asked for one.
+ */
+function missingWords(step: ProfileStep, role: AcademicRole, have: ProfileParts | null | undefined): string {
+  const filled = (v: string | null | undefined) => typeof v === "string" && v.trim() !== "";
+  if (have && step === "profile") {
+    const bio = filled(have.bio);
+    if (bio !== filled(have.avatar_url)) return bio ? "a photo" : "a bio";
+  }
+  if (have && step === "academic" && role === "student") {
+    const major = filled(have.program);
+    if (major !== (have.graduation_year != null)) return major ? "your class year" : "your major";
+  }
+  return MISSING_WORDS[step][role];
+}
+
 /**
  * The "finish your profile" prompt for someone who skipped a step: what is still empty and the step to open first.
- * Null while the flow itself is still open (they are sent to it instead) and once nothing is missing.
+ * Null while the flow itself is still open (they are sent to it instead) and once nothing is missing. `have` is the
+ * person's own profile when the caller holds it (missingWords).
  */
-export function finishProfilePrompt(state: OnboardingState): { title: string; body: string; step: ProfileStep } | null {
+export function finishProfilePrompt(state: OnboardingState, have?: ProfileParts | null): { title: string; body: string; step: ProfileStep } | null {
   if (!state.onboarded || state.missing.length === 0) return null;
-  const words = state.missing.map((s) => MISSING_WORDS[s][state.academicRole]);
+  const words = state.missing.map((s) => missingWords(s, state.academicRole, have));
   return { title: "Finish your profile", body: `Add ${listOf(words)} so people on your campus can find you.`, step: state.missing[0]! };
 }
 

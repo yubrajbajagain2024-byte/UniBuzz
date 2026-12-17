@@ -9,12 +9,16 @@ import { makeStyles, useAppTheme, useColors } from "@/lib/theme-provider";
 import { hapticSelect, hapticSoft } from "@/lib/haptics";
 import { Icon } from "@/components/icon";
 
-export function Screen({ children, scroll = false, padded = true, style }: { children: ReactNode; scroll?: boolean; padded?: boolean; style?: StyleProp<ViewStyle> }) {
+/**
+ * A screen's frame. `keyboardInsets` is for a scrolling form whose fields reach the lower half: on iOS the list makes
+ * room for the keyboard and brings the focused field above it (Android resizes the window itself).
+ */
+export function Screen({ children, scroll = false, padded = true, keyboardInsets = false, style }: { children: ReactNode; scroll?: boolean; padded?: boolean; keyboardInsets?: boolean; style?: StyleProp<ViewStyle> }) {
   const styles = useStyles();
   const inner = <View style={[styles.screenInner, padded && { padding: space.lg }, style]}>{children}</View>;
   return (
     <SafeAreaView edges={["bottom"]} style={styles.screen}>
-      {scroll ? <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1 }}>{inner}</ScrollView> : inner}
+      {scroll ? <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets={keyboardInsets} contentContainerStyle={{ flexGrow: 1 }}>{inner}</ScrollView> : inner}
     </SafeAreaView>
   );
 }

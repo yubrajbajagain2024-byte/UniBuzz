@@ -156,7 +156,7 @@ Supabase's `auth` and `storage` schemas.
   photo through the apps' own upload code, nothing signed out (`--restore`); `admin-e2e-accounts.mjs`, the staging staff
   admin, staff moderator and student for CampConnect Admin's browser check (`create`, `env`, `qr`, `delete`);
   `buzz-students.mjs`, migration 83 the same way: what a business account reaches in Buzz before it and after
-  (`--restore`); `signup-flow.mjs`, migration 84 the same way: one student signed up with the emailed code (while
+  (`--restore`); `signup-flow.mjs`, migration 84 the same way (staging needs 83, then 82, applied first: it refuses without them): one student signed up with the emailed code (while
   staging's mail is caught and its "Confirm signup" email prints the code: `scripts/signup-code-email.mjs`), the steps,
   the catalog, hometown and high school shown and kept, people and organizations to follow with why (`--restore`; roll
   84 back before 82, whose `explore_side_ok()` its catalog policy asks); `organization-accounts.mjs`, migration 82 the same way, on top of 83 when staging has it

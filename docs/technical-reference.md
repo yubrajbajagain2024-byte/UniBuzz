@@ -337,7 +337,8 @@ and every word are in `packages/shared/src/onboarding.ts`; its reads and writes 
   with `=== null`, so a database from before 84 (no such column) sends nobody anywhere.
 - **What was skipped.** `onboarding_state()` lists the steps left empty (no major, or for a student no class year; no
   class in a term that has not ended; no hometown and no high school; no bio or no photo). `finishProfilePrompt()`
-  turns that into Home's "Finish your profile" card with the first empty step to open; putting it away is remembered
+  turns that into Home's "Finish your profile" card with the first empty step to open; given the person's own
+  profile, a step with two parts is asked for by its empty half alone ("a photo" for someone who wrote a bio); putting it away is remembered
   on the device for 14 days (`localStorage` on the website, AsyncStorage in the app). The steps stay reachable from
   Settings ("More about you").
 - **Courses.** The terms offered are the university's own (`universities.term_system`: three for a semester school,

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import {
   ACADEMIC_ROLE_OPTIONS,
@@ -94,7 +94,8 @@ export default function WelcomeScreen() {
 
   const props = { profile, role, onDone: forward };
   return (
-    <Screen scroll>
+    // A step's lower fields (the year someone started, the bio) are brought above the keyboard.
+    <Screen scroll keyboardInsets>
       <Stack.Screen
         options={{
           title: number ? `Step ${number} of ${FLOW_STEP_COUNT}` : open ? "You're in" : "Suggestions",
@@ -108,7 +109,7 @@ export default function WelcomeScreen() {
           ),
         }}
       />
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ gap: space.lg }}>
+      <View style={{ gap: space.lg }}>
         {number ? (
           <View style={styles.track} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: FLOW_STEP_COUNT, now: number }}>
             <View style={[styles.fill, { width: `${(number / FLOW_STEP_COUNT) * 100}%` }]} />
@@ -137,7 +138,7 @@ export default function WelcomeScreen() {
           {number && next ? <Button title="Skip" variant="ghost" onPress={() => setStep(next)} accessibilityHint="You can add this later" testID="welcome-skip" /> : null}
         </View>
         <View style={{ height: 24 }} />
-      </KeyboardAvoidingView>
+      </View>
     </Screen>
   );
 }

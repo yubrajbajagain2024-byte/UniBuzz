@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { KeyboardAvoidingView, Linking, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import {
   ACADEMIC_ROLE_OPTIONS,
@@ -220,7 +220,7 @@ export default function SignupScreen() {
         ) : null}
         <PasswordField label="Password" value={password} onChangeText={setPassword} autoComplete="new-password" placeholder="At least 8 characters" onSubmitEditing={() => void createAccount()} />
         {error ? <Text style={{ color: colors.red }}>{error}</Text> : null}
-        <Button title="Create account" size="large" onPress={() => void createAccount()} loading={busy} />
+        <Button title="Create account" size="large" onPress={() => void createAccount()} loading={busy} testID="signup-create" />
         <Button title="Back" variant="ghost" onPress={() => go("role")} />
         {legal}
         {logIn}
@@ -270,12 +270,13 @@ export default function SignupScreen() {
   }
 
   return (
-    <Screen scroll>
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ gap: 16, paddingTop: 12 }}>
+    // The password sits in the lower half of the account step: the list brings the focused field above the keyboard.
+    <Screen scroll keyboardInsets>
+      <View style={{ gap: 16, paddingTop: 12 }}>
         {body}
         <AuthLinks />
         <View style={{ height: 24 }} />
-      </KeyboardAvoidingView>
+      </View>
     </Screen>
   );
 }

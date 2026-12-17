@@ -67,7 +67,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   // the step to open; the prompt can be put away. An organization account has no such steps.
   const prompt =
     section === DEFAULT_HOME_SECTION && profile && !isOrganizationRole(profile.role)
-      ? finishProfilePrompt(await getOnboardingState(supabase).catch(() => ONBOARDING_DONE))
+      ? finishProfilePrompt(await getOnboardingState(supabase).catch(() => ONBOARDING_DONE), profile)
       : null;
 
   return (

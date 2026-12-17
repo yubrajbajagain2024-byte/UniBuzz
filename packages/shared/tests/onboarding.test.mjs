@@ -149,6 +149,12 @@ test("what was skipped: the prompt names it in the person's own terms and opens 
   const professor = finishProfilePrompt({ onboarded: true, academicRole: "professor", missing: ["courses"] });
   assert.equal(professor.step, "courses");
   assert.equal(professor.body, "Add the courses you teach so people on your campus can find you.");
+  // With the person's own profile in hand, a step that is half filled in is asked for by its empty half alone.
+  const half = { onboarded: true, academicRole: "student", missing: ["academic", "profile"] };
+  assert.equal(finishProfilePrompt(half, { program: "Biology", graduation_year: null, bio: "Hello.", avatar_url: null }).body, "Add your class year and a photo so people on your campus can find you.");
+  assert.equal(finishProfilePrompt(half, { program: " ", graduation_year: 2030, bio: null, avatar_url: "https://example.org/a.jpg" }).body, "Add your major and a bio so people on your campus can find you.");
+  assert.equal(finishProfilePrompt(half, { program: null, graduation_year: null, bio: "", avatar_url: null }).body, "Add your major and class year and a bio and a photo so people on your campus can find you.");
+  assert.equal(finishProfilePrompt({ ...half, academicRole: "professor" }, { program: null, bio: "Hello.", avatar_url: null }).body, "Add your department and a photo so people on your campus can find you.");
 });
 
 test("why someone is suggested: in rank order, a professor named, and never a guess at what stayed hidden", async () => {

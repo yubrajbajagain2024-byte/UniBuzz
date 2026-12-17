@@ -1,8 +1,9 @@
 # `signup-flow`
 
 Owner: Sunil. Branched from `main` at `574d1c6` on 2026-12-17. **As of 2026-12-17: pushed, PR #158 open,
-not merged; migration 84 is on no project (not staging, not production).** Merging deploys the website, and the new
-pages need 84: it must be live first (root CLAUDE.md, Workflow).
+not merged; migration 84 was rehearsed on staging that day and rolled back there, so it is on no project now
+(production untouched).** Merging deploys the website, and the new pages need 84: it must be live first (root
+CLAUDE.md, Workflow).
 
 ## Purpose
 
@@ -62,28 +63,48 @@ and why: [../decisions.md](../decisions.md) (the rows dated 2026-12-17 that name
 | --- | --- |
 | `node supabase/tests/signup-flow.test.mjs` (PGlite; this repo's order and production's) | ✅ every check, both orders: applying twice, sign-up's metadata, who starts in the flow, the role's rules, the column grants, background privacy, the catalog and its importer, `onboarding_state()`, the ranking and what a reason may name, organizations' order, nothing for `anon`, the rollback restoring migration 83's schema exactly |
 | `npm run db:test` (every suite; 84 added to the rollout suites' not-yet-live lists) | ✅ 81/81, in pieces: the whole list stopped at `business-hours.test.mjs` (it rolled 82 back with 84 in place) and, run one by one after it, `buzz-students.test.mjs` failed its last check (it compared with every migration, 84 now among them). Both suites corrected, both pass; no other suite failed ([../testing.md](../testing.md)) |
-| `npm run test:shared` | ✅ 392/392 (13 new in `onboarding.test.mjs`) |
-| `npm run check` | ✅ 9/9 tasks and four guards (route guard: 59 screens; account access: 96 rules; test mail: 7 scripts ask the sandbox, 2 app flows marked) |
+| `npm run test:shared` | ✅ 392/392 (13 new in `onboarding.test.mjs`), run again after the rehearsal's fixes |
+| `npm run check` | ✅ 9/9 tasks and four guards (route guard: 59 screens; account access: 96 rules; test mail: 7 scripts ask the sandbox, 2 app flows marked), run again after the rehearsal's fixes |
 | The importer on sample CSV and JSON files, without a project | ✅ rows counted, refused and repeated ones reported, nothing written |
 | The website's new pages in a browser (a local build, `next start`, Chrome at 1280 and 390 wide; signed out, nothing submitted) | ✅ seen: `/signup` (the role), `/signup?role=student` and `?role=professor` (the account; "Your university: Texas State University" appears once the address is typed), `/signup?as=organization` (unchanged), and the six steps and Home's prompt drawn from sample data on a temporary page (never committed), for a student with a catalog and a professor without one; no browser errors. One fix from it: a suggestion's reason now wraps on a phone instead of being cut off |
 | The app in Expo Go on the iPhone 16e Simulator, signed out: `e2e/flows/00-signed-out.yaml` (Maestro) | ✅ passed, its first run with Maestro: Log in, the eye, a deep link landing on Log in, **the role screen and the account screen ("Step 2 of 6")**, Forgot password. Its older password step was corrected for Maestro (the field is found by its placeholder; a typed value cannot be read) |
 | The app's steps on a temporary screen with a sample profile (never committed), signed out | ✅ seen: the university named under a typed address, the academic step for a student and a professor, the term chips and the typed course code (no catalog readable signed out), hometown and high school with "Suggestions only" chosen and "Show on my profile" switching one field alone, the photo and bio, the empty lists' words |
 
-**Not run, and why: nothing was run against a real project.** Staging has no migration 84 and no staging token is
-on the Mac (memory: a fresh one per step), so: no sign-up with a real confirmation code, no signed-in walk of
-`/welcome` on the website or in the app, no course picked from a loaded catalog on a screen, no suggestion list drawn
-from real rows, no profile seen with a hometown shown. The checks for exactly that are written and wait for staging:
-`supabase/tests/staging/signup-flow.mjs`, `apps/web/e2e/signup-flow.mjs`, the app's flows 10 and 11. They parse, pass
-the mail guard and their imports resolve; **none has run**. The older walks edited for the new steps
-(`apps/web/e2e/password-recovery.mjs`, `signed-in-only.mjs`, `organization-accounts.mjs`, `release-smoke.mjs`) have not
-run either.
+## The staging rehearsal, 2026-12-17
+
+Staging had neither 82 nor 83 (production has both), so 83, then 82, were applied there first, each alone; its
+"Confirm signup" email printed a link only, so it was given the code for the day (`scripts/signup-code-email.mjs
+--apply`). Staging's mail was caught by the sandbox throughout: 8 emails, 21 of the month's 50 used.
+
+| Check on staging | Result |
+| --- | --- |
+| `node supabase/tests/staging/signup-flow.mjs` (applies 84; Auth, the REST API, the apps' own queries) | ✅ 13 passed, 0 failed, 0 skipped: a student signed up with the emailed code, a professor, an account made without the form, the major and class year, the catalog imported, searched and picked from, hometown and high school kept and shown, people and organizations in order with why, finishing and the prompt, nothing signed out |
+| `apps/web/e2e/signup-flow.mjs` (the website in Chrome, a production build pointed at staging) | ✅ 12 passed, 0 failed, on its second run and again on its fourth (the first and third failed on the script alone: a label compared by case, a header met twice while the page streamed in) |
+| `apps/web/e2e/password-recovery.mjs` | ✅ 10/10: the confirmation link lands a new student on `/welcome/academic` |
+| `apps/web/e2e/signed-in-only.mjs` | ✅ 48/48 |
+| `/signup` → "Register an organization" (a look, nothing submitted) | ✅ the organization form with its eleven fields, unchanged |
+| The app, flows 10 and 11 (Expo Go on the iPhone 16e Simulator, Metro on staging's keys) | ✅ both passed on a fresh account: the role, the account with the university named, the emailed code, the six steps with a course from the catalog and the hometown switched on, people and organizations with why, Home's prompt; `state` showed every answer saved. Flow 10's last edits ran in pieces ([../testing.md](../testing.md)) |
+| Staging afterwards | ✅ 84, 82 and 83 rolled back in that order, the email's text restored, both app accounts and every fixture deleted; compared with the snapshot taken before: the same 85 migrations, 12 accounts, every row count (`media_jobs` aside), the schema identical object by object |
+
+**What it found, all fixed on the branch:**
+
+- In the app the keyboard covered the password field on the account step (the new step pushes it into the lower
+  half): the sign-up and welcome screens now bring the focused field above the keyboard (`Screen`'s `keyboardInsets`).
+- Home's prompt asked for "a bio and a photo" from someone who had written a bio (a step is empty while either half
+  is): with the person's own profile in hand it asks for the empty half alone, on the website and in the app.
+- In the app a suggestion's reason was cut off after two lines ("Matches your major: Marine Geochemis…"): three now.
+- The staging suite refuses a project without 82 and 83, and two of its own checks were corrected; the walk and the two
+  flows were corrected for what a real browser and iOS do (iOS's "Use Strong Password?" and "Save Password?" sheets
+  among them: apps/mobile/README.md, "The Maestro flows").
+
+**Not run:** `apps/web/e2e/release-smoke.mjs` (it needs the release rehearsal's seed) and the whole of
+`apps/web/e2e/organization-accounts.mjs` (only its first check's wording changed; the page it opens was looked at).
+The website's prompt was not read in a browser with its new words (the walk's check accepts both wordings; the words
+were read in the app and are unit-tested). VoiceOver on a real iPhone, and Android, were not checked.
 
 ## Before it can be released (each a write to a real project, each needing the owner's word)
 
-1. Staging (the owner's go-ahead of 2026-12-17 covers it; it waits for a staging token): `node
-   supabase/tests/staging/signup-flow.mjs` (applies 84), `node scripts/signup-code-email.mjs --apply`, the website's
-   walk and the app's two flows, the older walks, then everything put back (`--restore`, the email's text restored).
-   The sandbox's mail budget: about five emails.
+1. Staging: done on 2026-12-17 (above), and put back.
 2. Production: a full backup, 84 alone in one transaction with its `_migrations` row, `notify pgrst`.
 3. Production: `scripts/signup-code-email.mjs --apply` (one Auth setting: the "Confirm signup" email's text). Without
    it the code step has no code to enter; the email's link still confirms the address and lands on `/welcome`.
