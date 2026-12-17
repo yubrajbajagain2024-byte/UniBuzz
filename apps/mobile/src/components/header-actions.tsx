@@ -1,6 +1,7 @@
 import { Pressable, StyleSheet, Text, View, type StyleProp, type TextStyle } from "react-native";
 import type { SymbolWeight } from "expo-symbols";
 import { useRouter } from "expo-router";
+import { useIsOrganizationAccount } from "@/lib/organization-account";
 import { useSession } from "@/lib/session";
 import { useColors } from "@/lib/theme-provider";
 import { useUnreadNotifications } from "@/lib/use-unread";
@@ -21,15 +22,17 @@ export function headerActionsWidth(count: number): number {
  * the magnifier, which opens the search screen (app/search.tsx: people, topics, posts and what is popular on every
  * campus). `color` lets Home paint them white over the Orbit feed (with `iconStyle`'s shadow); `inHeader` adds the
  * right margin a native header does not give its headerRight. `weight` sets the glyphs' stroke (Home's are bold).
+ * An organization account has no Explore (migration 82), so no compass.
  */
 export function HeaderActions({ color, inHeader = false, iconStyle, explore = false, weight }: { color?: string; inHeader?: boolean; iconStyle?: StyleProp<TextStyle>; explore?: boolean; weight?: SymbolWeight }) {
   const colors = useColors();
   const router = useRouter();
   const { user } = useSession();
   const unread = useUnreadNotifications(user?.id ?? null);
+  const organization = useIsOrganizationAccount();
   return (
     <View style={[styles.row, inHeader && styles.inHeader]}>
-      {explore ? (
+      {explore && !organization ? (
         <Pressable onPress={() => router.push("/housing" as never)} hitSlop={6} accessibilityRole="button" accessibilityLabel="Explore" accessibilityHint="Housing, roommates and the marketplace" style={styles.button}>
           <Icon name="compass-outline" sf="safari" size={25} weight={weight} color={color ?? colors.text} style={iconStyle} />
         </Pressable>

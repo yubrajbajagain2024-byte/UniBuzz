@@ -1,7 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { authErrorMessage, createSignUpSchema, flattenZodError, getAllowedEmailDomains, newPasswordSchema, PASSWORD_CHANGED, requestPasswordReset, RESET_REQUESTED, resetPasswordUrl, resetRequestSchema, setNewPassword, signInSchema, type FieldErrors } from "@apartment-book/shared";
+import { authErrorMessage, createSignUpSchema, flattenZodError, getAllowedEmailDomains, newPasswordSchema, organizationSignUpMetadata, organizationSignUpSchema, PASSWORD_CHANGED, requestPasswordReset, RESET_REQUESTED, resetPasswordUrl, resetRequestSchema, setNewPassword, signInSchema, type FieldErrors } from "@apartment-book/shared";
 import { getSiteUrl } from "@/lib/env";
 import { createRecoveryClient } from "@/lib/supabase/recovery";
 import { createClient } from "@/lib/supabase/server";
@@ -62,6 +62,34 @@ export async function signUpAction(_prev: AuthState, formData: FormData): Promis
   return {
     success: `We sent a confirmation link to ${parsed.data.email}. Open it to activate your account.`,
   };
+}
+
+/**
+ * The organization sign-up (migration 82). Any address is taken: the form's values travel as the account's metadata,
+ * from which the database makes the organization and notes the owner it named. Nobody is told until the address is
+ * confirmed and the account signs in, so a sign-up with someone else's address invites no one.
+ */
+export async function signUpOrganizationAction(_prev: AuthState, formData: FormData): Promise<AuthState> {
+  const values = stringValues(formData, ["name", "kind", "universityId", "email", "owner", "website", "phone", "address", "description", "services"]);
+  const parsed = organizationSignUpSchema.safeParse(formToObject(formData));
+  if (!parsed.success) {
+    return { error: "Please fix the highlighted fields.", fieldErrors: flattenZodError(parsed.error).fieldErrors, values };
+  }
+  const supabase = await createClient();
+  const { data, error } = await supabase.auth.signUp({
+    email: parsed.data.email,
+    password: parsed.data.password,
+    options: {
+      data: organizationSignUpMetadata(parsed.data),
+      emailRedirectTo: `${getSiteUrl()}/auth/callback?next=${encodeURIComponent("/organization")}`,
+    },
+  });
+  if (error) return { error: authErrorMessage(error.message), values };
+  if (data.user && data.user.identities && data.user.identities.length === 0) {
+    return { error: "An account with this email already exists. Try logging in instead.", values };
+  }
+  if (data.session) redirect("/organization");
+  return { success: `We sent a confirmation link to ${parsed.data.email}. Open it to activate your organization's account.` };
 }
 
 export async function signInAction(_prev: AuthState, formData: FormData): Promise<AuthState> {

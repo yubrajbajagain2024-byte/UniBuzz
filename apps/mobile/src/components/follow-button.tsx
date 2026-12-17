@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, type StyleProp, type ViewStyle } from "react-native";
 import { getFollowStatsMany, NO_FOLLOW_STATS, setFollowing, type FollowStats } from "@apartment-book/shared";
 import { Button } from "@/components/ui";
+import { noteRefusedWrite } from "@/lib/content-availability";
 import { supabase } from "@/lib/supabase";
 
 /**
@@ -36,9 +37,11 @@ export function useFollow(targetId: string, initial: FollowStats | undefined, us
       const fresh = await setFollowing(supabase, userId, targetId, next);
       setState(fresh);
       onChange?.(fresh);
-    } catch {
+    } catch (e) {
       setState(state);
       onChange?.(state);
+      // The account closed while its button was on screen: said in those words, and what it posted leaves the screens.
+      noteRefusedWrite(e, { kind: "account", authorId: targetId });
     } finally {
       busy.current = false;
       setPending(false);

@@ -12,7 +12,7 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { useRouter } from "expo-router";
-import { APP_NAME, listConversations, listFriends, sendSharedPost, sharedPostNoun, shareFailureSummary, type ConversationSummary, type FeedMedia, type ProfileSummary, type SharedPost } from "@apartment-book/shared";
+import { APP_NAME, contentAvailability, refusedNotice, listConversations, listFriends, sendSharedPost, sharedPostNoun, shareFailureSummary, type ConversationSummary, type FeedMedia, type ProfileSummary, type SharedPost } from "@apartment-book/shared";
 import { hapticSuccess, hapticTap, alertWithHaptic } from "@/lib/haptics";
 import { errorText } from "@/lib/hooks";
 import { useSession } from "@/lib/session";
@@ -242,6 +242,16 @@ function SheetBody({ shared, options, onClose, closeThen }: { shared: SharedPost
         setPicked(new Map(missed.map((r) => [r.key, r])));
         setStatus("idle");
         const why = missed.map((r) => ({ name: r.name, group: Boolean(r.conversationId), ...reasons[r.personId ?? r.conversationId ?? ""] }));
+        // What was being sent went while the sheet was open (deleted, expired, or its account closed): nobody can be
+        // sent it, so the sheet says so once, closes, and the post or Story leaves the screens.
+        if (why.length > 0 && why.every((f) => f.kind === "gone") && (shared.target_type === "post" || shared.target_type === "story")) {
+          const kind = shared.target_type === "story" ? "story" : "post";
+          contentAvailability.hideContent({ type: kind, id: shared.target_id });
+          const notice = refusedNotice(kind);
+          alertWithHaptic("warning", notice.title, notice.body);
+          onClose();
+          return;
+        }
         alertWithHaptic("error", `Could not send to ${missed.map((r) => r.name).join(", ")}`, shareFailureSummary(why, sharedPostNoun(shared)));
         return;
       }

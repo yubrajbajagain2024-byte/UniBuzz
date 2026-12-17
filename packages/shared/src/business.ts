@@ -1,8 +1,8 @@
 import type { Json } from "./types/database";
 import type { Ad, AdPlacement, BusinessCapability, BusinessMediaItem, BusinessSummary, BusinessTeamRole, ConversationSummary, Deal, FeedAd, ProfileSummary } from "./types/models";
 
-/** profiles.role (migration 39). Everyone before it is a student. */
-export const USER_ROLES = ["student", "business_owner", "business_staff", "admin"] as const;
+/** profiles.role (migration 39; 'organization' since migration 82). Everyone before it is a student. */
+export const USER_ROLES = ["student", "business_owner", "business_staff", "admin", "organization"] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 
 /** The role of a profile row, 'student' for a row from before migration 39 or an unknown value. */
@@ -15,6 +15,26 @@ export function roleOf(profile: { role?: string | null } | null | undefined): Us
 export function isBusinessRole(role: string | null | undefined): boolean {
   return role === "business_owner" || role === "business_staff";
 }
+
+/**
+ * An organization account (migration 82): a club, a department or the university, with its own sign-in. It uses the
+ * student side like a student once staff approved it, without the listings (Explore) and classes.
+ */
+export function isOrganizationRole(role: string | null | undefined): boolean {
+  return role === "organization";
+}
+
+/** Buzz is students' own: an organization account has no Buzz tab, page or composer (the owner's brief, 2026-12-15). */
+export function usesBuzz(role: string | null | undefined): boolean {
+  return !isOrganizationRole(role) && !isBusinessRole(role);
+}
+
+/**
+ * What an organization that only reads Orbit is told (its account is registered with an address outside its
+ * university; the database refuses its posts, likes and comments with the same words).
+ */
+export const ORGANIZATION_ORBIT_READ_ONLY =
+  "Your organization reads Orbit and posts events. To post and interact on Orbit, change its email to a university address.";
 
 /** Who may sign in to the business portal: business accounts and admins (who review businesses there). */
 export function canUsePortal(role: string | null | undefined): boolean {

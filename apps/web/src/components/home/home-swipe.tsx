@@ -8,9 +8,11 @@ import { SectionSwipe } from "@/components/layout/section-swipe";
  * On a touch screen, swiping the body of a Home section sideways moves to the neighbouring tab (see SectionSwipe).
  * A client wrapper because the Home page is a Server Component and cannot hand SectionSwipe its hrefFor function.
  */
-export function HomeSwipe({ section, all, children }: { section: HomeSection; all?: boolean; children: ReactNode }) {
+export function HomeSwipe({ section, all, buzz = true, children }: { section: HomeSection; all?: boolean; buzz?: boolean; children: ReactNode }) {
+  // An organization account has no Buzz to swipe to.
+  const sections = buzz ? HOME_TABS : HOME_TABS.filter((s) => s.value !== "buzz");
   return (
-    <SectionSwipe sections={HOME_TABS} section={section} hrefFor={(s) => homeSectionHref(s, { university: all ? "all" : undefined })}>
+    <SectionSwipe sections={sections} section={section} hrefFor={(s) => homeSectionHref(s, { university: all ? "all" : undefined })}>
       {children}
     </SectionSwipe>
   );

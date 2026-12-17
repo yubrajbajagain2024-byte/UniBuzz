@@ -1,7 +1,9 @@
 import { useEffect } from "react";
 import { View } from "react-native";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { AccessNotice } from "@/components/access-notice";
 import { openBuzzComposerFromAnywhere } from "@/components/buzz/open-composer";
+import { useAccountAccess } from "@/lib/account-access";
 import { phosphor } from "@/lib/palette";
 
 /**
@@ -11,11 +13,23 @@ import { phosphor } from "@/lib/palette";
 export default function CreateBuzzRoute() {
   const router = useRouter();
   const { prompt } = useLocalSearchParams<{ prompt?: string }>();
+  // Buzz is students' own: an organization account is told so here, and no composer opens.
+  const { access } = useAccountAccess();
+  const noBuzz = !access.buzz;
   useEffect(() => {
+    if (noBuzz) return;
     openBuzzComposerFromAnywhere(router, { promptId: prompt ?? null, fromStack: true });
     // Once, on arrival.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  if (noBuzz) {
+    return (
+      <>
+        <Stack.Screen options={{ headerShown: false }} />
+        <AccessNotice notice="buzz" />
+      </>
+    );
+  }
   return (
     <>
       <Stack.Screen options={{ headerShown: false, animation: "none", contentStyle: { backgroundColor: phosphor.canvas } }} />

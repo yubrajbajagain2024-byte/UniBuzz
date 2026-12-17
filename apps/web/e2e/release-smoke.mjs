@@ -6,6 +6,7 @@
 // environment), run the rehearsal's `seed` step, then:
 //   BASE=http://localhost:3060 PLAYWRIGHT_CHANNEL=chrome node apps/web/e2e/release-smoke.mjs [label]
 // It reads the accounts from supabase/tests/staging/.rehearsal.json and changes nothing (it only opens pages).
+// mail: none. /signup and /forgot-password are opened and looked at, never submitted; the one form it submits is Log in.
 import fs from "node:fs";
 import { chromium } from "playwright";
 import { totp } from "../../../supabase/tests/staging/mfa.mjs";

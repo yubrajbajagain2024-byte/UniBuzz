@@ -15,7 +15,7 @@ const MASK =
 const BUZZ_TAB_GLYPH = `a[data-testid="home-tab-buzz"][aria-current="page"]::before{content:"";position:absolute;right:100%;top:50%;width:18px;height:18px;margin-top:-9px;border-radius:9999px;background:#151b16 url("${MASK}") center/12px no-repeat}`;
 
 /** TikTok-style top tabs of Home: Orbit | Buzz | Reels (Posts keeps its address but has no tab). `all` carries "All universities" from tab to tab. */
-export function HomeTabs({ active, all }: { active: HomeSection; all?: boolean }) {
+export function HomeTabs({ active, all, buzz = true }: { active: HomeSection; all?: boolean; buzz?: boolean }) {
   // Buzz's guidelines gate sends "Not now" back to the last tab that was not Buzz.
   useEffect(() => {
     rememberHomeTab(active);
@@ -23,7 +23,8 @@ export function HomeTabs({ active, all }: { active: HomeSection; all?: boolean }
   return (
     <>
       <style>{BUZZ_TAB_GLYPH}</style>
-      <SectionTabs sections={HOME_TABS} active={active} hrefFor={(s) => homeSectionHref(s, { university: all ? "all" : undefined })} label="Home sections" testIdPrefix="home-tab" />
+      {/* An organization account has no Buzz tab. */}
+      <SectionTabs sections={buzz ? HOME_TABS : HOME_TABS.filter((s) => s.value !== "buzz")} active={active} hrefFor={(s) => homeSectionHref(s, { university: all ? "all" : undefined })} label="Home sections" testIdPrefix="home-tab" />
     </>
   );
 }

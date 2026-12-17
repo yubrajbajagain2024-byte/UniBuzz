@@ -1,19 +1,34 @@
 import type { EventCategory } from "../constants";
 import { EVENTS_PAGE_SIZE } from "../constants";
-import { affinityFrom, type EventOrganizationSummary, type EventSummary, type ForYouContext } from "../events";
-import type { EventFormInput, OrganizationFormInput } from "../schemas/events";
+import { affinityFrom, type EventOrganizationSummary, type EventPersonSummary, type EventSummary, type ForYouContext } from "../events";
+import type { EventFormInput, OrganizationDetailsInput, OrganizationFormInput } from "../schemas/events";
 import type { Client, Organization, ProfileSummary } from "../types/models";
 import { isMissingRelation } from "./profile-page";
 
-/** An event with its organization joined (PostgREST names the join by the foreign key). */
+const PERSON = "id, full_name, username, avatar_url";
+/**
+ * An event with who it is from (migration 82): its organization and the person who answers for it, or the student who
+ * posted it. Every join is named by its foreign key: an organization points at two profiles (its account and its
+ * owner) and at more through its members, so PostgREST cannot pick one unaided.
+ */
 const EVENT_SELECT =
-  "id, university_id, organization_id, feed_id, title, description, starts_at, ends_at, all_day, location, category, image_url, registration_url, source, status, save_count, click_count, created_by, created_at, organization:organizations!events_organization_id_fkey(id, name, kind, avatar_url, verified)";
+  `id, university_id, organization_id, feed_id, title, description, starts_at, ends_at, all_day, location, category, image_url, registration_url, source, status, save_count, click_count, created_by, created_at, author_id, organization:organizations!events_organization_id_fkey(id, name, kind, avatar_url, verified, account_id, owner_status, owner:profiles!organizations_owner_id_fkey(${PERSON})), author:profiles!events_author_id_fkey(${PERSON})`;
 
-type EventQueryRow = Omit<EventSummary, "organization" | "category" | "source" | "status"> & { category: string; source: string; status: string; organization: EventOrganizationSummary | EventOrganizationSummary[] | null };
+type Joined<T> = T | T[] | null;
+type OrganizationJoin = Omit<EventOrganizationSummary, "owner"> & { owner?: Joined<EventPersonSummary> };
+type EventQueryRow = Omit<EventSummary, "organization" | "author" | "category" | "source" | "status"> & { category: string; source: string; status: string; organization: Joined<OrganizationJoin>; author?: Joined<EventPersonSummary> };
+const first = <T,>(v: Joined<T> | undefined): T | null => (Array.isArray(v) ? (v[0] ?? null) : (v ?? null));
 
 function eventOf(row: EventQueryRow): EventSummary {
-  const org = Array.isArray(row.organization) ? (row.organization[0] ?? null) : row.organization;
-  return { ...row, organization: org, category: row.category as EventCategory, source: row.source as EventSummary["source"], status: row.status as EventSummary["status"] };
+  const org = first(row.organization);
+  return {
+    ...row,
+    organization: org ? { ...org, owner: first(org.owner) } : null,
+    author: first(row.author),
+    category: row.category as EventCategory,
+    source: row.source as EventSummary["source"],
+    status: row.status as EventSummary["status"],
+  };
 }
 
 export type EventFilters = {
@@ -26,6 +41,10 @@ export type EventFilters = {
   categories?: readonly EventCategory[];
   q?: string;
   organizationId?: string;
+  /** True: only official events (a campus calendar's and organizations'). False: only students' own. Unset: both. */
+  official?: boolean;
+  /** Only this student's own events (their profile's list). */
+  authorId?: string;
   limit?: number;
   offset?: number;
 };
@@ -53,6 +72,9 @@ export async function listEvents(supabase: Client, filters: EventFilters = {}): 
   if (filters.category) query = query.eq("category", filters.category);
   if (filters.categories && filters.categories.length > 0) query = query.in("category", [...filters.categories]);
   if (filters.organizationId) query = query.eq("organization_id", filters.organizationId);
+  if (filters.official === true) query = query.neq("source", "student");
+  if (filters.official === false) query = query.eq("source", "student");
+  if (filters.authorId) query = query.eq("author_id", filters.authorId);
   const q = filters.q?.trim();
   if (q) query = query.textSearch("tsv", q, { type: "websearch", config: "simple" });
   const limit = filters.limit ?? EVENTS_PAGE_SIZE;
@@ -344,7 +366,7 @@ export async function toggleOrganizationFollow(supabase: Client, userId: string,
 
 function eventColumns(input: EventFormInput) {
   return {
-    organization_id: input.organizationId,
+    organization_id: input.organizationId ?? null,
     title: input.title,
     description: input.description ?? null,
     starts_at: input.startsAt,
@@ -358,9 +380,13 @@ function eventColumns(input: EventFormInput) {
   };
 }
 
-/** A member publishes an event for their organization (pending until staff verify the organization). */
+/**
+ * Publishes an event. With an organization it is that organization's (pending until staff verify the organization);
+ * without one the database decides (migration 82): an organization account's event is its organization's, anyone
+ * else's is their own, unofficial, and shows at once. The source sent here is only a starting value.
+ */
 export async function createEvent(supabase: Client, input: EventFormInput): Promise<EventSummary> {
-  const { data, error } = await supabase.from("events").insert({ ...eventColumns(input), source: "organization" }).select(EVENT_SELECT).single();
+  const { data, error } = await supabase.from("events").insert({ ...eventColumns(input), source: input.organizationId ? "organization" : "student" }).select(EVENT_SELECT).single();
   if (error) throw eventsError(error);
   return eventOf(data as unknown as EventQueryRow);
 }
@@ -377,4 +403,156 @@ export async function deleteEvent(supabase: Client, event: Pick<EventSummary, "i
   if (error) throw eventsError(error);
   const path = event.image_url && userId ? /\/object\/public\/uploads\/(events\/[^/?#]+\/[^/?#]+)$/.exec(event.image_url)?.[1] : null;
   if (path && path.startsWith(`events/${userId}/`)) await supabase.storage.from("uploads").remove([path]).catch(() => undefined);
+}
+
+// --- Organization accounts (migration 82) ------------------------------------------------------------------------------
+
+export type OrganizationOwnerStatus = "none" | "invited" | "accepted" | "declined";
+/** An organization with the person who answers for it (shown once they accepted). */
+export type OrganizationWithOwner = Organization & { owner: EventPersonSummary | null };
+
+/** What an organization account typed at sign-up, kept for the form that finishes its details. */
+export type OrganizationSignUpDraft = { name: string | null; kind: string | null; about: string | null; website: string | null; phone: string | null; address: string | null; owner: string | null; services: string[] | null; university_id: string | null };
+
+/**
+ * The person a verified organization asked to take its account over, until the hand-over happens. Two people must
+ * agree: this person (`accepted`) and the owner in place, or staff for an owner who cannot be reached (`released`).
+ */
+export type OrganizationNextOwner = EventPersonSummary & { invited_at: string; accepted: boolean; released: boolean };
+
+/**
+ * An organization account's own state: its organization (null when the sign-up could not keep its details: a name
+ * already taken on its campus, or no campus yet), the owner it named, and whether the account is open (the owner
+ * accepted and staff verified the organization). `orbit` says whether it posts and interacts on Orbit (its account is
+ * registered with a confirmed address at its campus's domain) or only reads it; `email` is that address; `next_owner`
+ * is whoever it asked to take the account over. Null for any other account.
+ */
+export type OrganizationAccountState = {
+  organization: Organization | null;
+  owner: EventPersonSummary | null;
+  open: boolean;
+  orbit: boolean;
+  email: string | null;
+  next_owner: OrganizationNextOwner | null;
+  signup: OrganizationSignUpDraft | null;
+};
+
+/**
+ * Reads the account's state. Reading it is also what tells the named owner, the first time the account signs in (only
+ * a confirmed address signs in, so a sign-up nobody confirmed invites no one).
+ */
+export async function getOrganizationAccount(supabase: Client): Promise<OrganizationAccountState | null> {
+  const { data, error } = await supabase.rpc("organization_account_open");
+  if (error) throw error;
+  return (data as unknown as OrganizationAccountState | null) ?? null;
+}
+
+/** The account makes its organization, or changes its details; only the keys given change. Returns the organization's id. */
+export async function saveOrganizationAccount(supabase: Client, input: Partial<OrganizationDetailsInput>): Promise<string> {
+  const p: Record<string, unknown> = {};
+  if (input.name !== undefined) p.name = input.name;
+  if (input.kind !== undefined) p.kind = input.kind;
+  if ("description" in input) p.description = input.description ?? "";
+  if ("website" in input) p.website = input.website ?? "";
+  if ("avatarUrl" in input) p.avatar_url = input.avatarUrl ?? "";
+  if ("contactEmail" in input) p.contact_email = input.contactEmail ?? null;
+  if ("phone" in input) p.phone = input.phone ?? null;
+  if ("address" in input) p.address = input.address ?? null;
+  if ("services" in input) p.services = input.services ?? [];
+  if (input.hours !== undefined) p.hours = input.hours;
+  if (input.universityId) p.university_id = input.universityId;
+  const { data, error } = await supabase.rpc("organization_account_save", { p: p as never });
+  if (error) throw error;
+  return data as string;
+}
+
+/**
+ * The account names the verified student or staff member who answers for it. Before staff verified the organization
+ * the name replaces the last one. A verified organization hands its account over instead: `next_owner_id` is the
+ * person asked, and the owner stays who it was until that person and the owner in place both agreed
+ * (respondToOrganizationHandover; staff agree for an owner who cannot be reached).
+ */
+export async function setOrganizationAccountOwner(supabase: Client, username: string): Promise<{ owner_id: string | null; owner_status: OrganizationOwnerStatus; next_owner_id: string | null }> {
+  const { data, error } = await supabase.rpc("organization_account_set_owner", { p_username: username });
+  if (error) throw error;
+  return data as unknown as { owner_id: string | null; owner_status: OrganizationOwnerStatus; next_owner_id: string | null };
+}
+
+/** The account takes back a hand-over that has not happened yet, whoever agreed so far. */
+export async function withdrawOrganizationHandover(supabase: Client): Promise<void> {
+  const { error } = await supabase.rpc("organization_account_set_owner", { p_username: "" });
+  if (error) throw error;
+}
+
+/**
+ * A hand-over the caller is one of the two people of: asked to take the account (`side` "incoming"), or its owner in
+ * place (`side` "current"). `accepted` and `released` say who agreed so far; `next_owner` is the person asked.
+ */
+export type OrganizationHandoverInvitation = {
+  id: string;
+  name: string;
+  kind: string;
+  avatar_url: string | null;
+  invited_at: string;
+  side: "incoming" | "current";
+  accepted: boolean;
+  released: boolean;
+  next_owner: EventPersonSummary | null;
+};
+
+/** Where a hand-over stands after an answer: it happened, it was declined, or one side is still awaited. */
+export type OrganizationHandoverStatus = "handed_over" | "declined" | "waiting_incoming" | "waiting_current";
+
+/** One of a hand-over's two people accepts or declines. It happens once both agreed; either declining ends it. */
+export async function respondToOrganizationHandover(supabase: Client, organizationId: string, accept: boolean): Promise<OrganizationHandoverStatus> {
+  const { data, error } = await supabase.rpc("organization_handover_respond", { p_org: organizationId, p_accept: accept });
+  if (error) throw error;
+  return (data as unknown as { status: OrganizationHandoverStatus }).status;
+}
+
+/** The hand-overs the caller has a say in (respondToOrganizationHandover accepts or declines one). */
+export async function listHandoverInvitations(supabase: Client): Promise<OrganizationHandoverInvitation[]> {
+  const { data, error } = await supabase.rpc("organization_handovers_mine");
+  if (error) {
+    // A database without migration 82 has no such function: nobody was asked.
+    if (isMissingRelation(error) || error.code === "PGRST202" || error.code === "42883") return [];
+    throw eventsError(error);
+  }
+  return (data as unknown as OrganizationHandoverInvitation[] | null) ?? [];
+}
+
+/**
+ * The named owner accepts, declines, or later steps down (which unverifies the organization until another accepts,
+ * and ends a hand-over that was waiting). A hand-over's two people answer with respondToOrganizationHandover.
+ */
+export async function respondToOrganizationOwnership(supabase: Client, organizationId: string, accept: boolean): Promise<OrganizationOwnerStatus> {
+  const { data, error } = await supabase.rpc("organization_owner_respond", { p_org: organizationId, p_accept: accept });
+  if (error) throw error;
+  return (data as unknown as { owner_status: OrganizationOwnerStatus }).owner_status;
+}
+
+const ORGANIZATION_WITH_OWNER = `*, owner:profiles!organizations_owner_id_fkey(${PERSON})`;
+function withOwner(row: Organization & { owner?: Joined<EventPersonSummary> }): OrganizationWithOwner {
+  return { ...row, owner: first(row.owner) };
+}
+
+/** An organization with its owner, by its id (its page) or by its account (the account's profile). */
+export async function getOrganizationWithOwner(supabase: Client, by: { id: string } | { accountId: string }): Promise<OrganizationWithOwner | null> {
+  const query = supabase.from("organizations").select(ORGANIZATION_WITH_OWNER);
+  const { data, error } = await ("id" in by ? query.eq("id", by.id) : query.eq("account_id", by.accountId)).maybeSingle();
+  if (error) {
+    if (isMissingRelation(error)) return null;
+    throw eventsError(error);
+  }
+  return data ? withOwner(data as unknown as Organization & { owner?: Joined<EventPersonSummary> }) : null;
+}
+
+/** Organizations that named this person their owner and still wait for an answer (their notifications link here). */
+export async function listOwnerInvitations(supabase: Client, userId: string): Promise<Organization[]> {
+  const { data, error } = await supabase.from("organizations").select("*").eq("owner_id", userId).eq("owner_status", "invited").not("account_id", "is", null);
+  if (error) {
+    if (isMissingRelation(error)) return [];
+    throw eventsError(error);
+  }
+  return data ?? [];
 }

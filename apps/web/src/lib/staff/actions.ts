@@ -147,6 +147,14 @@ export async function setOrganizationAction(input: { id: string; verified?: bool
   );
 }
 
+/**
+ * Agrees to an organization's hand-over in place of an owner who cannot be reached, or ends it (migration 82). The
+ * person asked still has to accept; the database refuses a hand-over that names the member of staff themselves.
+ */
+export async function decideOrganizationHandoverAction(input: { id: string; approve: boolean; note?: string }): Promise<ActionResult<{ id: string; status: string }>> {
+  return run("events_console_handover", { p_org: str(input.id, 64), p_approve: input.approve === true, p_note: str(input.note ?? "", 2000) || null }, "/admin/events");
+}
+
 export interface EventFeedInput {
   id?: string | null;
   universityId: string;

@@ -8,6 +8,8 @@ import {
   blockUser,
   getFollowStats,
   getOrCreateDirectConversation,
+  getOrganizationWithOwner,
+  isOrganizationRole,
   getProfile,
   getProfileSectionAccess,
   getProfileStats,
@@ -41,14 +43,18 @@ import {
   type ReportReason,
 } from "@apartment-book/shared";
 import { useActionSheet } from "@/components/action-sheet";
+import { OrganizationPanel } from "@/components/organization/organization-panel";
 import { useFollow } from "@/components/follow-button";
 import { Button, EmptyState, ErrorBanner, Loading } from "@/components/ui";
 import { openCompose } from "@/lib/compose-nav";
 import { hapticTap, alertWithHaptic, refreshWithHaptic } from "@/lib/haptics";
+import { noteRefusedWrite, useIsUnavailable } from "@/lib/content-availability";
 import { errorText, useQuery } from "@/lib/hooks";
 import { warm } from "@/lib/query-cache";
 import { emitPostPinned, onPostPinned, onPostRemoved } from "@/lib/posts-events";
 import { setStoryMuted, useStoryMuted } from "@/lib/stories-store";
+import { useAccountAccess } from "@/lib/account-access";
+import { useIsOrganizationAccount } from "@/lib/organization-account";
 import { useSession } from "@/lib/session";
 import { tabBarInset } from "@/lib/tab-bar";
 import { SITE_URL, supabase } from "@/lib/supabase";
@@ -777,8 +783,17 @@ export function ProfileView({ userId, topBar = false }: { userId: string; topBar
   /** Whether you have muted this person's stories (lib/stories-store.ts): More offers the other choice. */
   const storiesMuted = useStoryMuted(own ? null : userId);
 
+  // An organization account's profile (migration 82) is its organization's: the same layout, with a panel that says
+  // what it is, who runs it and how to reach it, and without what organizations do not use (classes and listings; it
+  // keeps Saved, for the posts it saves). An organization looking at a student finds neither of those either: the
+  // database hands its session nothing of them.
+  const organizationProfile = isOrganizationRole(profile?.role);
+  const viewerIsOrganization = useIsOrganizationAccount();
+  const organizationQ = useQuery(() => (organizationProfile ? getOrganizationWithOwner(supabase, { accountId: userId }).catch(() => null) : Promise.resolve(null)), [userId, organizationProfile]);
+  const withoutExplore = organizationProfile || viewerIsOrganization;
+
   const access = own ? OWNER_ACCESS : accessQ.data;
-  const canSee = (section: ProfileSection) => own || access?.[section] === true;
+  const canSee = (section: ProfileSection) => (own || access?.[section] === true) && !(withoutExplore && (section === "classes" || section === "listings"));
   // The tabs this viewer gets: the owner every one; anyone else Posts and Reels, and of Classes, Saved, Liked and Listings
   // only those they may open (the rest have no tab at all). Until the access is known, or if it cannot be read, only Posts
   // and Reels. Compared by their keys, so a refresh with the same answer keeps the same tabs.
@@ -879,6 +894,9 @@ export function ProfileView({ userId, topBar = false }: { userId: string; topBar
   const listings = useTileGrid(() => listingTiles(userId, own), { resetKey, enabled: mounted.has(tabIndex("listings")) && canSee("listings") });
   const grids: Record<GridTab, TileGrid> = { posts, reels, saved, liked, listings };
   const grid = tab === "classes" ? null : grids[tab];
+  // This account closed while its profile was open, or a follow or a report here found it gone
+  // (lib/content-availability.ts): the screen says what a fresh visit would. Never your own.
+  const wentAway = useIsUnavailable(own ? null : userId);
 
   // A pin or a delete anywhere in the app (the post screen, Home) moves or drops the square here too.
   const { update: updatePosts } = posts;
@@ -1040,6 +1058,8 @@ export function ProfileView({ userId, topBar = false }: { userId: string; topBar
       const conv = await getOrCreateDirectConversation(supabase, userId);
       router.push({ pathname: "/messages/[id]", params: { id: conv } });
     } catch (e) {
+      // The account closed while its profile was open: said in those words, and the profile goes.
+      if (noteRefusedWrite(e, { kind: "account", authorId: userId })) return;
       Alert.alert("Message", errorText(e, "Could not open the chat. Try again."));
     }
   }
@@ -1088,8 +1108,12 @@ export function ProfileView({ userId, topBar = false }: { userId: string; topBar
             REPORT_REASONS.map((r) => ({
               label: r.label,
               onPress: () => {
-                reportContent(supabase, me, { targetType: "profile", targetId: userId, reason: r.value as ReportReason }).catch(() => {});
-                Alert.alert("Thanks", "Our team will review this profile.");
+                void reportContent(supabase, me, { targetType: "profile", targetId: userId, reason: r.value as ReportReason }).then(
+                  () => Alert.alert("Thanks", "Our team will review this profile."),
+                  (e) => {
+                    if (!noteRefusedWrite(e, { kind: "account", authorId: userId })) Alert.alert("Thanks", "Our team will review this profile.");
+                  },
+                );
               },
             })),
             "Why are you reporting this person?",
@@ -1106,7 +1130,8 @@ export function ProfileView({ userId, topBar = false }: { userId: string; topBar
   const onOpenFollows = useStableCallback((kind: "followers" | "following") => router.push({ pathname: "/follows/[id]", params: { id: userId, kind, name } }));
   const onShare = useStableCallback(() => setSharing(true));
   const onChangePhoto = useStableCallback(() => void changePhoto());
-  const onEditProfile = useStableCallback(() => router.push("/settings/edit-profile"));
+  // An organization's name, picture and words are its organization's: edited in its details, not in Edit profile.
+  const onEditProfile = useStableCallback(() => router.push((organizationProfile ? "/organization" : "/settings/edit-profile") as never));
   const onFindFriends = useStableCallback(() => router.push("/find-people"));
   const onMessage = useStableCallback(() => void message());
   const onMore = useStableCallback(more);
@@ -1139,11 +1164,14 @@ export function ProfileView({ userId, topBar = false }: { userId: string; topBar
               style={styles.follow}
             />
           ) : null}
-          <HeaderButton title={blocked ? "Blocked" : "Message"} onPress={onMessage} disabled={blocked} />
+          {/* An organization account answers people who wrote to it first (migration 82): it has no Message button. */}
+          {viewerIsOrganization && !blocked ? null : <HeaderButton title={blocked ? "Blocked" : "Message"} onPress={onMessage} disabled={blocked} />}
         </>
       ),
-    [own, blocked, followLabel, followedByMe, followPending, styles.follow, onEditProfile, onShare, onToggleFollow, onMessage],
+    [own, blocked, followLabel, followedByMe, followPending, styles.follow, onEditProfile, onShare, onToggleFollow, onMessage, viewerIsOrganization],
   );
+  const organization = organizationQ.data;
+  const organizationPanel = useMemo(() => (organizationProfile && organization ? <OrganizationPanel organization={organization} /> : null), [organizationProfile, organization]);
   const followStats = followQ.data ?? NO_FOLLOW_STATS;
   const likes = statsQ.data?.likesReceived ?? 0;
   const postCount = statsQ.data?.posts ?? 0;
@@ -1161,13 +1189,14 @@ export function ProfileView({ userId, topBar = false }: { userId: string; topBar
           topInset={topInset}
           onOpenFollows={onOpenFollows}
           onShowQr={onShare}
-          onChangePhoto={own ? onChangePhoto : undefined}
+          onChangePhoto={own && !organizationProfile ? onChangePhoto : undefined}
           changingPhoto={changingPhoto}
           onAccount={own && topBar ? onAccount : undefined}
           actions={actions}
+          extra={organizationPanel}
         />
       ) : null,
-    [profile, own, topBar, followStats, likes, postCount, topInset, onOpenFollows, onShare, onChangePhoto, changingPhoto, onAccount, actions],
+    [profile, own, topBar, followStats, likes, postCount, topInset, onOpenFollows, onShare, onChangePhoto, changingPhoto, onAccount, actions, organizationProfile, organizationPanel],
   );
 
   // The round buttons floating over the cover (and over the bar once the cover has gone). Your own tab (the owner's
@@ -1184,9 +1213,11 @@ export function ProfileView({ userId, topBar = false }: { userId: string; topBar
 
   // A visitor's tabs depend on what they may open: the screen waits for that first answer too, so no tab comes or goes.
   const accessPending = !own && accessQ.loading && !accessQ.data && !accessQ.error;
-  if (!profile || (followQ.loading && !followQ.data && !followQ.error) || accessPending) {
+  if (!profile || wentAway || (followQ.loading && !followQ.data && !followQ.error) || accessPending) {
     let content: ReactNode = <Loading />;
-    if (!profile && !profileQ.loading) {
+    if (wentAway) {
+      content = <EmptyState icon="person-outline" title="Profile not found" />;
+    } else if (!profile && !profileQ.loading) {
       content = profileQ.error ? (
         <View style={{ padding: space.lg }}>
           <ErrorBanner message="Could not load this profile." onRetry={() => void profileQ.refresh()} />
@@ -1378,7 +1409,10 @@ function TabEmpty({ tab, own }: { tab: GridTab; own: boolean }) {
     liked: { icon: "heart-outline", title: "No liked posts yet" },
     listings: { icon: "storefront-outline", title: "No listings yet" },
   };
-  const { icon, title, action } = copy[tab];
+  const { icon, title } = copy[tab];
+  // An organization that only reads Orbit is not offered a post or a Reel it cannot make.
+  const { access } = useAccountAccess();
+  const action = access.orbit ? copy[tab].action : undefined;
   return (
     <View style={styles.empty}>
       <View style={styles.emptyIcon}>

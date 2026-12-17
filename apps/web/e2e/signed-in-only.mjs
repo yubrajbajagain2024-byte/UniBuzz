@@ -3,6 +3,8 @@
 //
 //   BASE=http://localhost:3061 SUPABASE_ACCESS_TOKEN=… STAGING_SUPABASE_REF=<ref> node apps/web/e2e/signed-in-only.mjs
 //
+// mail: none. /signup and /forgot-password are opened and their password fields tried, never submitted; the accounts
+// are made by the admin API, which sends nothing, and the one form it submits is Log in.
 // with `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `NEXT_PUBLIC_SITE_URL=$BASE` of the staging project
 // in the site's environment, and 79 applied there (supabase/tests/staging/signed-in-only.mjs). PLAYWRIGHT_CHANNEL=chrome
 // uses the installed Chrome. Signed out: every student page sends the visitor to /login (remembering the page), the
@@ -177,8 +179,13 @@ try {
     session.expires_at = Math.floor(Date.now() / 1000) - 60;
     await ctx.clearCookies();
     await ctx.addCookies([{ ...auth[0], name: auth[0].name.replace(/\.\d+$/, ""), value: `base64-${Buffer.from(JSON.stringify(session)).toString("base64url")}` }]);
-    await page.goto(BASE + "/notifications");
+    // The page still open notices the ended session and leaves for /login by itself (a production build does it at
+    // once), which can abort this navigation: either way the browser must end up on /login.
+    await page.goto(BASE + "/notifications").catch((e) => { if (!/ERR_ABORTED/.test(String(e?.message))) throw e; });
+    await page.waitForURL((u) => u.pathname === "/login", { timeout: 20000 }).catch(() => undefined);
     check(new URL(page.url()).pathname === "/login", `landed on ${path()}`);
+    await page.goto(BASE + "/notifications");
+    check(new URL(page.url()).pathname === "/login", `asked again, landed on ${path()}`);
   });
   await ctx.close();
 } catch (e) {

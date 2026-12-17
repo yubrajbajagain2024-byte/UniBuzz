@@ -15,6 +15,7 @@ export * from "./mutes";
 export * from "./stats";
 export * from "./engagement";
 export * from "./presence";
+export * from "./organization-visibility";
 export * from "./moderation";
 export * from "./feed";
 export * from "./for-you";

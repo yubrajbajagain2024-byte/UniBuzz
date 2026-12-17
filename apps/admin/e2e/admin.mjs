@@ -45,7 +45,7 @@ async function newPage() { const ctx = await browser.newContext({ viewport: { wi
 try {
   const D = await newPage();
   await step("signed out: every page goes to /login with next= pointing back", async () => {
-    for (const path of ["/", "/users", "/reports", "/appeals", "/flagged", "/content", "/events", "/media", "/operations/health", "/operations/email", "/support", "/support/issues", "/universities", "/staff", "/audit", "/security", "/settings"]) { await D.goto(BASE + path); await D.waitForURL((u) => u.pathname === "/login"); expectLogin(D, path); }
+    for (const path of ["/", "/users", "/reports", "/appeals", "/flagged", "/content", "/events", "/organizations", "/media", "/operations/health", "/operations/email", "/support", "/support/issues", "/universities", "/staff", "/audit", "/security", "/settings"]) { await D.goto(BASE + path); await D.waitForURL((u) => u.pathname === "/login"); expectLogin(D, path); }
     await D.waitForLoadState("networkidle"); await D.getByRole("heading", { name: "UniBuzz Master Admin Portal" }).waitFor();
     if (!/UniBuzz Master Admin Portal/.test(await D.title())) throw new Error(`title "${await D.title()}"`);
     if (await D.getByText(/create an account/i).count()) throw new Error("a sign-up link is offered");
@@ -106,7 +106,7 @@ try {
         await code.fill(totp(process.env.ADMIN_E2E_TOTP_SECRET)); await code.press("Enter");
         // The code's verification sets the aal2 session cookie and the action redirects to the page asked for: wait for that page.
         await D.getByRole("heading", { name: "Reports", exact: true }).first().waitFor(); await D.screenshot({ caret: "initial", path: SHOTS + "admin-04-reports.png" });
-        const pages = [["/", "Dashboard"], ["/users", "Users"], ["/users?filter=unverified", "Users"], ["/appeals", "Appeals"], ["/flagged", "Flagged"], ["/content", "Content"], ["/events", "Events"], ["/media", "Media"], ["/operations/health", "System health"], ["/operations/email", "Email"], ["/support", "Support"], ["/support/issues", "Issues"], ["/staff", "Staff"], ["/audit", "Audit log"]];
+        const pages = [["/", "Dashboard"], ["/users", "Users"], ["/users?filter=unverified", "Users"], ["/appeals", "Appeals"], ["/flagged", "Flagged"], ["/content", "Content"], ["/events", "Events"], ["/organizations", "Organizations"], ["/media", "Media"], ["/operations/health", "System health"], ["/operations/email", "Email"], ["/support", "Support"], ["/support/issues", "Issues"], ["/staff", "Staff"], ["/audit", "Audit log"]];
         for (const [path, heading] of pages) { await D.goto(BASE + path); await D.getByRole("heading", { name: heading, exact: true }).first().waitFor(); await D.screenshot({ caret: "initial", path: SHOTS + `admin-05${path.replace(/[\/?=]/g, "-") || "-dashboard"}.png` }); }
       });
       await step("the audit log: every log for owners and admins with where staff actions came from; moderators never business entries or request details", async () => {

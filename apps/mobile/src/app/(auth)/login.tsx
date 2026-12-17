@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, Text, View } from "react-native";
 import { useRouter } from "expo-router";
-import { authErrorMessage, signInSchema } from "@apartment-book/shared";
+import { authErrorMessage, SIGN_IN_COPY, signInSchema } from "@apartment-book/shared";
 import { AuthLinks } from "@/components/auth-links";
 import { Button, Field, PasswordField, Screen } from "@/components/ui";
 import { supabase } from "@/lib/supabase";
@@ -31,8 +31,8 @@ export default function LoginScreen() {
     <Screen scroll>
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ gap: 16, paddingTop: 12 }}>
         <Text style={{ ...textStyle.title1, color: colors.text }}>Welcome back</Text>
-        <Text style={{ color: colors.muted }}>Log in with your university email.</Text>
-        <Field label="University email" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" textContentType="emailAddress" placeholder="you@txstate.edu" />
+        <Text style={{ color: colors.muted }}>{SIGN_IN_COPY.lead}</Text>
+        <Field label={SIGN_IN_COPY.emailLabel} value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" textContentType="emailAddress" placeholder="you@txstate.edu" />
         <PasswordField label="Password" value={password} onChangeText={setPassword} autoComplete="password" textContentType="password" placeholder="••••••••" onSubmitEditing={submit} />
         {error ? <Text style={{ color: colors.red }}>{error}</Text> : null}
         <Button title="Log in" size="large" onPress={submit} loading={busy} />

@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
-import { DEFAULT_HOME_SECTION, HOME_SECTIONS, type HomeSection } from "@apartment-book/shared";
-import { getCurrentProfile, getCurrentUser } from "@/lib/auth";
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { ACCESS_NOTICES, accessNoticeKey, accountAccess, DEFAULT_HOME_SECTION, exploreNoticeBody, HOME_SECTIONS, ORGANIZATION_ORBIT_READ_ONLY, usesBuzz, type HomeSection } from "@apartment-book/shared";
+import { getCurrentProfile, getCurrentUser, getOrganizationAccountState, ORGANIZATION_ACCOUNT_PATH } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { cn, firstParam } from "@/lib/utils";
 import { HomeTabs } from "@/components/home/home-tabs";
@@ -35,14 +37,38 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   // Someone browsing every campus stays on "All universities" when they change tab.
   const all = firstParam(params.university) === "all";
   const [user, profile, supabase] = await Promise.all([getCurrentUser(), getCurrentProfile(), createClient()]);
+  // Buzz is students' own: an organization account has no Buzz tab, and its address shows Home instead.
+  const buzz = usesBuzz(profile?.role);
+  if (section === "buzz" && !buzz) redirect("/?notice=buzz");
+  // An organization registered with an address outside its university reads Orbit: say so once, with the way out.
+  const account = await getOrganizationAccountState().catch(() => null);
+  const reading = account?.orbit === false;
+  // Sent here from a page this account is kept out of on purpose (Buzz, Explore): say which and why. Only an account
+  // that is in fact kept out is told, so the address alone shows nothing to a student.
+  const access = accountAccess(profile?.role, account?.orbit);
+  const asked = accessNoticeKey(firstParam(params.notice));
+  const notice = asked && asked !== "orbit" && !access[asked] ? asked : null;
 
   return (
     <div className="-mt-4 flex w-full flex-col gap-1 sm:mt-0 sm:gap-4">
-      <HomeTabs active={section} all={all} />
+      <HomeTabs active={section} all={all} buzz={buzz} />
+      {notice ? (
+        <p role="status" className="mx-auto w-full max-w-[500px] rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700" data-testid="access-notice" data-notice={notice}>
+          <span className="font-semibold text-gray-900">{ACCESS_NOTICES[notice].title}.</span> {notice === "explore" ? exploreNoticeBody(access.orbit) : ACCESS_NOTICES[notice].body}
+        </p>
+      ) : null}
+      {reading ? (
+        <p className="mx-auto w-full max-w-[500px] rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900" data-testid="orbit-read-only">
+          {ORGANIZATION_ORBIT_READ_ONLY}{" "}
+          <Link href={`${ORGANIZATION_ACCOUNT_PATH}#email`} className="font-semibold underline">
+            Change email
+          </Link>
+        </p>
+      ) : null}
       {/* For you, Posts and Buzz are one 500px column; Reels gets a little more room for its previous / next buttons. */}
       <div className={cn("mx-auto w-full", section === "reels" ? "max-w-[640px]" : "max-w-[500px]")}>
         {/* On a touch screen, swiping the section sideways moves to the tab next to it. */}
-        <HomeSwipe section={section} all={all}>
+        <HomeSwipe section={section} all={all} buzz={buzz}>
           <HomeSectionBody section={section} load={{ supabase, user, profile, params }} />
         </HomeSwipe>
       </div>

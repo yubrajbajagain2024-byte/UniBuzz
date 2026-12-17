@@ -3,6 +3,7 @@ import type { PostAudience } from "../constants";
 import type { Story, StoryAuthor } from "../stories";
 import type { Database } from "../types/database";
 import type { ListingVideo, PhotoMeta } from "../types/models";
+import { CONTENT_UNAVAILABLE_HINT, isClosedAccountRefusal, refusedNotice } from "../content-availability";
 import { sharedPostFromStory, shareFailureOf, STORY_ACTIONS_NOT_READY } from "../share";
 import { isMissingRelation } from "./profile-page";
 import { getOrCreateDirectConversation, sendMessage } from "./messages";
@@ -153,19 +154,32 @@ export async function unlikeStory(supabase: Client, userId: string, storyId: str
  * "Send message" under someone's story: the words, with the story as a "Replied to a story" card, in the direct chat
  * with its author (made if it does not exist yet), where the author's inbox shows it. The database checks the story
  * (still there, the sender in its audience, no block) and rewrites the card from it (guard_message_story_card,
- * migration 62); a refusal is thrown with its reason in the person's words (shareFailureOf). Returns the chat's id.
+ * migration 62); a refusal is thrown with its reason in the person's words (shareFailureOf), and with the hint of a
+ * closed account's refusal kept on it (isClosedAccountRefusal), whether the card or the chat itself was refused.
+ * Returns the chat's id.
  */
 export async function sendStoryReply(supabase: Client, input: { senderId: string; story: Pick<Story, "id" | "author" | "photo" | "video">; text: string }): Promise<string> {
   const text = input.text.trim();
   if (!text) throw new Error("Write a reply first.");
   if (input.story.author.id === input.senderId) throw new Error("This is your own story.");
-  const conversationId = await getOrCreateDirectConversation(supabase, input.story.author.id);
   const card = sharedPostFromStory(input.story, true);
+  let conversationId: string;
+  try {
+    conversationId = await getOrCreateDirectConversation(supabase, input.story.author.id);
+  } catch (error) {
+    // A closed organization account is in no new conversation (migration 82), so a first reply to its Story is
+    // refused here, before the card is tried: to the person replying it is the same thing, the Story went.
+    if (isClosedAccountRefusal(error)) throw Object.assign(new Error(`${refusedNotice("story").title}.`), { hint: CONTENT_UNAVAILABLE_HINT });
+    throw error;
+  }
   try {
     await sendMessage(supabase, { conversationId, senderId: input.senderId, content: text, sharedPost: card });
   } catch (error) {
     const failure = shareFailureOf(error, card);
-    throw failure.kind === "other" ? error : new Error(failure.message);
+    if (failure.kind === "other") throw error;
+    // Reworded for the person, the refusal keeps the database's mark that the Story's account is closed (migration
+    // 82), which is what a screen reads to say so and let the Story go; an expired Story's refusal has none.
+    throw isClosedAccountRefusal(error) ? Object.assign(new Error(failure.message), { hint: CONTENT_UNAVAILABLE_HINT }) : new Error(failure.message);
   }
   return conversationId;
 }

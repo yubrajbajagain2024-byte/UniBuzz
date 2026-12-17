@@ -96,7 +96,7 @@ const EMPTY: ReadonlyMap<string, OnlineUser> = new Map();
 let leaving: Promise<void> = Promise.resolve();
 
 /** A join the server answered with an error (Realtime Authorization refused it, say), not a dropped connection. */
-function refusedJoin(err: unknown): boolean {
+export function refusedJoin(err: unknown): boolean {
   const cause = err instanceof Error ? (err as Error & { cause?: unknown }).cause : undefined;
   if (typeof cause !== "object" || cause === null) return false;
   const { reason, code } = cause as { reason?: unknown; code?: unknown };

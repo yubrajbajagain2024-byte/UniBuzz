@@ -2,13 +2,16 @@
 // refused by every Buzz function a signed-in caller can run and by the server's moderated writes, where before the
 // migration it read Buzz and the server stored its reply; students and staff use Buzz as before; every Buzz function
 // the API can call passes through the one gate; the migration re-runs, and its rollback restores migration 81's
-// schema exactly.
+// schema exactly. Each database here is production's as it stands since 2026-12-16: 83 without 82, which went live
+// ahead of it. Last, migration 82 (organization accounts) on top, as production will take it: a closed organization
+// account and an open one are refused like a business, and the schema is the one the file order gives.
 import { boot, read, expectOk, done, ok, fail } from "./harness.mjs";
 import { catalog, diffCatalogs } from "./catalog.mjs";
 
 const MIGRATION = "migrations/20261217000000_buzz_students.sql";
 const ROLLBACK = "rollbacks/20261217000000_buzz_students.down.sql";
 const BEFORE = "20261215000000_uploads_bucket_private.sql";
+const ORGANIZATIONS = "migrations/20261216000000_organization_accounts.sql";
 const check = (cond, message) => { if (!cond) throw new Error(message); };
 
 for (const live of [false, true]) {
@@ -148,6 +151,48 @@ for (const live of [false, true]) {
     check((await refusedWith(() => asVal(BIZ, "select public.buzz_v2_gate()"), "forbidden")) !== null, "still refused after the rollback");
     await db.exec(read(MIGRATION));
     check((await refusedWith(() => asVal(BIZ, "select public.buzz_v2_feed()"), "forbidden")) === null, "not applied again");
+  });
+
+  // --- Migration 82 on top, as production will take it ----------------------------------------------------------------
+  // 83 went live ahead of 82 (it needs nothing of it), so 82 arrives on a database that already refuses the role it
+  // adds: organization accounts have no Buzz from their first day, and 82 does not have to touch Buzz.
+  const orgMeta = (name) => ({ full_name: name, account_type: "organization", organization_name: name, organization_kind: "club", organization_university_id: TX });
+  const kept = async (uid) => (await db.query(`select
+    (select count(*)::int from public.buzz_gate where user_id = $1) as gate, (select count(*)::int from public.buzz_votes where user_id = $1) as votes,
+    (select count(*)::int from public.buzz_posts where author_id = $1) as buzzes, (select count(*)::int from public.buzz_comments where author_id = $1) as replies`, [uid])).rows[0];
+  let CLOSED, OPEN;
+  await expectOk(t("migration 82 applies on top of 83: a closed organization account, and an open one that posts on Orbit"), async () => {
+    check((await val("select to_regprocedure('public.organization_orbit_ok(uuid)') is null")) === true, "82 was in this database already");
+    await db.exec(read(ORGANIZATIONS));
+    CLOSED = await signup("chess@gmail.com", orgMeta("Chess Club"));
+    OPEN = await signup("robotics@txstate.edu", orgMeta("Robotics Club"));
+    // Open, as staff's approval and the owner's acceptance leave it (82's own suite walks those steps).
+    await db.query("update public.organizations set owner_id = $2, owner_status = 'accepted', verified = true, verified_at = now() where account_id = $1", [OPEN, ANN]);
+    check((await val("select public.role_of($1)", [CLOSED])) === "organization" && (await val("select public.role_of($1)", [OPEN])) === "organization", "not organization accounts");
+    check((await val("select public.organization_account_closed($1)", [CLOSED])) === true && (await val("select public.organization_account_closed($1)", [OPEN])) === false, "open and closed");
+    check((await val("select public.organization_orbit_ok($1)", [OPEN])) === true, "the open one only reads Orbit");
+    await as(OPEN, () => db.query("insert into public.feed_posts (author_id, kind, body) values ($1, 'post', 'Robot night')", [OPEN]));
+    check((await val("select public.buzz_v2_account_ok($1)", [CLOSED])) === false && (await val("select public.buzz_v2_account_ok($1)", [OPEN])) === false, "the helper passes an organization account");
+  });
+  for (const [who, uid] of [["a closed organization account", () => CLOSED], ["an open organization account, though it posts on Orbit,", () => OPEN]]) {
+    for (const [what, sql, params] of READS) {
+      await mustRefuse(t(`${who} is refused ${what}`), () => asVal(uid(), sql, typeof params === "function" ? params() : params));
+    }
+    await mustRefuse(t("…and the server writes no buzz in its name"), () => create(uid(), { text: "An announcement nobody asked for, posted anonymously." }));
+    await mustRefuse(t("…nor a Global one"), () => create(uid(), { text: "An announcement nobody asked for, posted anonymously.", scope: "global" }));
+    await mustRefuse(t("…nor a reply"), () => reply(uid(), thread.id, "Come to our event instead."));
+  }
+  await expectOk(t("nothing of the organizations' was kept; a business is refused still, and students are not"), async () => {
+    for (const uid of [CLOSED, OPEN]) check(JSON.stringify(await kept(uid)) === JSON.stringify({ gate: 0, votes: 0, buzzes: 0, replies: 0 }), JSON.stringify(await kept(uid)));
+    check((await refusedWith(() => asVal(BIZ, "select public.buzz_v2_gate()"), "forbidden")) === null, "the business account reads the gate");
+    await asVal(ANN, "select public.buzz_v2_gate()");
+    check(JSON.stringify(await asVal(BOB, "select public.buzz_v2_feed()")).includes(thread.id), "Bob lost the feed");
+  });
+  await expectOk(t("83 first and 82 on top give the schema the file order gives (82, then 83)"), async () => {
+    const reference = await boot({ live });
+    const changed = diffCatalogs(await catalog(async (q) => (await reference.db.query(q)).rows), await catalog(async (q) => (await db.query(q)).rows));
+    await reference.db.close();
+    check(changed.length === 0, changed.join("; "));
   });
   await db.close();
 }

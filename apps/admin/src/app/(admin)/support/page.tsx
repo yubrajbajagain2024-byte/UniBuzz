@@ -6,10 +6,10 @@ import { fetchBusinessOpsOverview, fetchConsoleOrganizations, fetchQueueCounts, 
 import { plural } from "@/lib/utils";
 import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { SetupNotice } from "@/components/ui/setup-notice";
-import { Time } from "@/components/common/time";
 import { EmptyBox, Pill } from "@/components/console/parts";
 import { StatCard } from "@/components/overview/stat-card";
-import { OrganizationReview } from "@/components/support/organization-review";
+import { HandoverReview } from "@/components/support/handover-review";
+import { OrganizationRow } from "@/components/content/organization-row";
 import { PageHeader } from "@/components/shell/page-header";
 import { SectionTabs } from "@/components/shell/section-tabs";
 
@@ -17,14 +17,17 @@ export const metadata: Metadata = { title: "Support" };
 
 /**
  * What people are waiting on the team for: organizations asking to be verified (their events stay pending until
- * then), businesses asking to be reviewed (admins, under Business), and appeals (Moderation). There is no ticket
+ * then), organizations handing their account to someone else (staff agree in place of an owner who cannot be
+ * reached), businesses asking to be reviewed (admins, under Business), and appeals (Moderation). There is no ticket
  * system: a student reaches the team through reports and appeals, a business through its application and its ads.
  */
 export default async function SupportPage() {
   const access = await requireStaff("/support", { permission: "support.view" });
   const admin = hasRole(access, "admin");
-  const [organizations, counts, business] = await Promise.all([
+  const [organizations, handovers, counts, business] = await Promise.all([
     maybeDeployed(fetchConsoleOrganizations({ verified: false, status: "active" })),
+    // A database without migration 82 ignores the filter and lists every organization: only those naming someone count.
+    maybeDeployed(fetchConsoleOrganizations({ handover: true })).then((list) => (list ?? []).filter((o) => o.next_owner_username)),
     maybeDeployed(fetchQueueCounts()),
     admin && (await hasBusinessRole()) ? maybeDeployed(fetchBusinessOpsOverview()) : Promise.resolve(null),
   ]);
@@ -44,11 +47,38 @@ export default async function SupportPage() {
         )}
       </div>
 
+      {handovers.length > 0 ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Organizations handing their account over</CardTitle>
+          </CardHeader>
+          <ul className="divide-y divide-gray-100">
+            {handovers.map((o) => (
+              <li key={o.id} className="flex flex-col gap-2 px-5 py-4" data-testid="organization-handover-row">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-semibold text-gray-900">{o.name}</span>
+                  <Pill tone="gray">{o.kind}</Pill>
+                  <span className="text-xs text-gray-600">{o.university_name}</span>
+                </div>
+                <p className="text-xs text-gray-700">
+                  From {o.owner_username ? `${o.owner_name || "unnamed"} @${o.owner_username}` : "an owner whose account is gone"} to @{o.next_owner_username}. Two people must agree: @{o.next_owner_username}{" "}
+                  <Pill tone={o.handover_accepted ? "green" : "amber"}>{o.handover_accepted ? "accepted" : "has not answered"}</Pill> and the owner{" "}
+                  <Pill tone={o.handover_released ? "green" : "amber"}>{o.handover_released ? "agreed" : "has not agreed"}</Pill>
+                </p>
+                <p className="text-xs text-gray-500">Approve only when the owner cannot be reached (graduated, the account lost, gone) and the organization has shown who runs it now.</p>
+                <HandoverReview id={o.id} released={Boolean(o.handover_released)} />
+              </li>
+            ))}
+          </ul>
+        </Card>
+      ) : null}
+
       <Card>
         <CardHeader className="flex items-center justify-between gap-3">
           <CardTitle>Organizations asking to be verified</CardTitle>
-          <Link href="/events" className="inline-flex items-center gap-1 text-sm font-semibold text-brand-600 hover:underline">
-            Events
+          {/* Every organization, with Hide and Restore: under Content, for whoever may open it. */}
+          <Link href="/organizations" className="inline-flex items-center gap-1 text-sm font-semibold text-brand-600 hover:underline">
+            All organizations
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Link>
         </CardHeader>
@@ -63,29 +93,7 @@ export default async function SupportPage() {
         ) : (
           <ul className="divide-y divide-gray-100">
             {organizations.map((o) => (
-              <li key={o.id} className="flex flex-col gap-2 px-5 py-4">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-semibold text-gray-900">{o.name}</span>
-                  <Pill tone="amber">unverified</Pill>
-                  <Pill tone="gray">{o.kind}</Pill>
-                  <span className="ml-auto text-xs text-gray-500">
-                    asked <Time iso={o.created_at} />
-                  </span>
-                </div>
-                {o.description ? <p className="text-sm text-gray-700">{o.description}</p> : null}
-                <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-gray-600">
-                  <span>{o.university_name}</span>
-                  {o.creator_username ? <span>created by @{o.creator_username}</span> : null}
-                  <span>{plural(o.members, "member")}</span>
-                  <span>{plural(o.events, "event")} pending</span>
-                  {o.website ? (
-                    <a href={o.website} target="_blank" rel="noreferrer" className="text-brand-600 hover:underline">
-                      website
-                    </a>
-                  ) : null}
-                </div>
-                <OrganizationReview id={o.id} verified={o.verified} status={o.status} />
-              </li>
+              <OrganizationRow key={o.id} o={o} waiting />
             ))}
           </ul>
         )}

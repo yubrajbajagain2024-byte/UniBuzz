@@ -11,6 +11,43 @@ migration's production status is in [docs/migrations.md](../docs/migrations.md).
   `anon`; a new function is executable by `PUBLIC` until you `revoke all on function … from public, anon` (Postgres's
   default, which a schema default cannot change without breaking extensions). `tests/signed-in-only.test.mjs` fails on
   anything `anon` can reach beyond that list. A replayed older migration in a test re-grants `anon`: run 79 after it.
+- **Organization accounts (migration 82)** are `profiles.role = 'organization'`. Until staff verified the organization
+  and the owner it named accepted, the account is as closed as a business on the student side: `student_side_ok()` is
+  false for it and `block_business_social_writes()` refuses it. Open, it is a student-side account without the
+  listings and classes: `explore_side_ok()` in a restrictive read policy and a `*_block_organization` trigger on each
+  of those tables. A new student-side table asks `student_side_ok()` in its policies (or takes the trigger); a new
+  Explore table also takes the `explore_side_ok()` policy and the trigger; a table that mixes kinds is split by kind,
+  as `saved_listings` is (saved posts stay). An organization's profile fields are its organization's
+  (`organizations_sync_profile()`), and an account's organization shows only once it is open (`organizations_account_scope`).
+  **What it posted shows with its profile:** `feed_posts`, `post_comments` and `stories` each carry a restrictive read
+  policy asking `organization_author_visible(<author column>)`, so a closed account's content is hidden from students and
+  returns when it opens again. A new table whose rows students read under their author's name takes the same policy, or
+  a closed organization's row reaches a screen without its author; a function that hands out a name with the definer's
+  rights asks it too (`can_view_profile_section()` does, for "Liked by").
+  **Hidden, it takes nothing new:** a like, comment, reply, vote, save, view, report, card in a chat or follow aimed at
+  it by a person who may not read it is refused by a `<table>_block_hidden_organization` trigger
+  (`block_hidden_organization_writes()`, which asks `organization_target_visible()`); its owner and staff pass, and
+  taking something back is never refused. A new table that holds an interaction with a post, a comment, a Story or an
+  account takes the trigger: the older checks (`can_see_feed_post()`, `target_visible()`) do not know this rule.
+  Its refusal carries `hint = 'content_unavailable'`, which is what the apps read to say "no longer available" and take
+  the post off the screen (`isContentUnavailable()` in `packages/shared`; never the sentence or the code, which other
+  rules share): keep the hint on any new refusal of this kind, and give it for a closed organization's content alone
+  (a first chat with a closed account, `conversation_members_skip_organization()`, carries it too).
+  **A closing is announced once:** `organizations_announce_visibility()` sends the account, its owner and whether it is
+  open on Realtime's private topic `organizations:visibility` whenever the three conditions' answer changes, so screens
+  left open drop its content without a query. Only the database speaks there: who may listen is the select policy
+  `organization_visibility_select` on `realtime.messages` (`organization_visibility_listener()`: student-side accounts
+  that are not staff), and the topic must never get an insert policy. A new way for an account to close must change
+  that trigger's condition with `organization_author_visible()`. `realtime` is not in PGlite: the migration asks for
+  it with `to_regprocedure` / `to_regclass`, and the suite stands one in.
+  **Orbit by address:** an organization posts and interacts on Orbit only while its account's confirmed address is at
+  its own campus's domain (`organization_orbit_ok()`); otherwise it reads. A new table that holds an Orbit post or
+  interaction takes the `*_block_organization_orbit` trigger (`block_organization_orbit_writes()`; events' likes and
+  comments pass). A hand-over waiting for its two people (the person asked, and the owner in place or staff for them)
+  lives in `organization_handovers`, closed to the API; its one request an hour is counted in
+  `organization_handover_asks`, closed too, and never in `owner_invited_at` (the owner's first invitation). An
+  organization's university address never moves to another kind (`organization_email_guard()` on `auth.users`): to
+  change one by hand, set `app.organization_email` to `on` in the same transaction.
 - Closed to the API entirely, read only through `security definer` functions: `user_activity`, the
   `buzz_*` tables, `snaps`, `staff*`, `account_restrictions`, `media_jobs`, `event_feeds` (staff
   read and write them through `events_console_*`; the website's sync uses the service role),
@@ -84,7 +121,7 @@ Supabase's `auth` and `storage` schemas.
   app's own code (it applies 62 on staging when missing); `calls-paused.mjs`, every new call
   refused and open calls ended (it applies 66 on staging when missing); `auth-recovery.mjs`, sign-up, confirmation,
   login and password recovery through Supabase Auth and the apps' own code (links made with the
-  admin API; staging's built-in mailer allows two emails an hour); and
+  admin API; its three calls that send an email run only while staging's mail is caught, see below); and
   `ad-delivery.mjs`, an ad from a business's sign-up to students' first pages through the apps' own code, with
   `--keep` to leave the campaigns live three hours for the website (`apps/web/e2e/sponsored-ads.mjs`) and a phone
   (`student <label>` makes a fresh student per device, since impressions and clicks count once per student, ad and
@@ -111,12 +148,30 @@ Supabase's `auth` and `storage` schemas.
   photo through the apps' own upload code, nothing signed out (`--restore`); `admin-e2e-accounts.mjs`, the staging staff
   admin, staff moderator and student for CampConnect Admin's browser check (`create`, `env`, `qr`, `delete`);
   `buzz-students.mjs`, migration 83 the same way: what a business account reaches in Buzz before it and after
-  (`--restore`); `admin-authority.mjs`, migration 67 applied, checked through Auth and the REST API, rolled back and applied again
+  (`--restore`); `organization-accounts.mjs`, migration 82 the same way, on top of 83 when staging has it
+  (apply 83 alone first to rehearse production's order, and roll it back afterwards): an organization from sign-up
+  to an open account, Orbit by its address and the address kept, what it posted read through the apps' queries open
+  and closed, a hand-over by its two people and by staff, Buzz refused (`--restore`); `organization-e2e-accounts.mjs`, the staging accounts for the website's
+  `apps/web/e2e/organization-accounts.mjs` and a look at the app (`create`, `env`, `codes`, `hour`, `delete`; it needs
+  82 on staging and applies nothing); `admin-authority.mjs`, migration 67 applied, checked through Auth and the REST API, rolled back and applied again
   (`--restore` leaves it rolled back); `event-engagement.mjs`, events' likes, comments and who is going (migration 69,
   applied when missing) through the app's own code (`--restore` rolls it back); and
   `release-rehearsal.mjs`, which rehearses a release step by step (see its header) and expects every
   migration that went live ahead of the release (58 to 61) to be applied on staging first.
-  Staging's `media_jobs` grows on its own: leave it out of row-count comparisons.
+  Staging's `media_jobs` and `platform_activity_daily` (pg_cron's count of the day's activity, every 15 minutes) grow
+  on their own: leave them out of row-count comparisons.
+- **No test sends an email to an address nobody owns.** Test accounts use made-up addresses at a real domain, which
+  bounce: Supabase restricted staging's built-in mailer for it on 2026-12-16. A step that makes Auth send one (a
+  sign-up, a reset request, a change of address, a code, an invitation; by a call or by submitting a form) first asks
+  `mailSandbox()` in `scripts/mail-sandbox.mjs`, which passes only while the project's custom SMTP is Mailtrap's Email
+  Sandbox (it catches everything and delivers nothing) and never for production; otherwise the step is reported as
+  skipped, never as passed. Make accounts and links with the admin API (`createUser`, `generateLink`), which sends
+  nothing. `npm run check` fails on a script that sends without asking (`scripts/check-test-mail.mjs`). Never point a
+  test at production's mail provider. Before it sends, a step takes its turn with `mailTurn(n)`: the sandbox's free
+  plan takes one email every ten seconds and 50 a month, so a step that sends two at once (a change of address, both
+  addresses confirming) is skipped there; `caughtMail()` reads the email's code and links. `node scripts/mail-sandbox.mjs`
+  reports staging's state; `--apply` and `--remove` change staging's Auth settings and need
+  the owner's word.
 
 ## Production
 

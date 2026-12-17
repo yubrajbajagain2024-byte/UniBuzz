@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { UserCheck, UserPlus } from "lucide-react";
 import type { FollowStats } from "@apartment-book/shared";
 import { setFollowingAction } from "@/lib/actions/follows";
+import { useViewerAccess } from "@/components/layout/viewer-access";
 import { Button } from "@/components/ui/button";
 
 /**
@@ -37,6 +38,7 @@ export function FollowButton({
   const [optimistic, setOptimistic] = useOptimistic(state);
   const [pending, startTransition] = useTransition();
   const router = useRouter();
+  const viewer = useViewerAccess();
 
   const toggle = useCallback(() => {
     if (!signedIn) {
@@ -50,9 +52,12 @@ export function FollowButton({
       if (result.stats) {
         setState(result.stats);
         onChange?.(result.stats);
+      } else if (result.gone) {
+        // The account closed while its button was on the page: said so, and what it posted leaves the page.
+        viewer.gone("account", { authorId: userId });
       }
     });
-  }, [signedIn, optimistic, setOptimistic, userId, onChange, router]);
+  }, [signedIn, optimistic, setOptimistic, userId, onChange, router, viewer]);
 
   const following = optimistic.followedByMe;
   const Icon = following ? UserCheck : UserPlus;

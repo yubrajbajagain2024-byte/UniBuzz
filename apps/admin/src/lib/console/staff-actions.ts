@@ -2,8 +2,8 @@
 
 /**
  * Writes of the Moderation, Content, Support, Universities and Administration sections that go through the staff console
- * functions (migrations 41, 61 and 70): deciding an appeal, switching a rule pack, hiding, cancelling or restoring an
- * event, verifying or hiding an organization, deciding a university request. Each checks the caller here first (a
+ * functions (migrations 41, 61, 70 and 82): deciding an appeal, switching a rule pack, hiding, cancelling or restoring an
+ * event, verifying or hiding an organization, agreeing to its hand-over, deciding a university request. Each checks the caller here first (a
  * staff member in a session with a second factor; rule packs and university requests need an admin) and again in SQL,
  * which also writes the audit rows; these wrappers only shape the input and the answer. Arguments are whatever was
  * posted: every string is cut to its limit.
@@ -56,6 +56,14 @@ export async function setOrganizationAction(input: { id: string; verified?: bool
     p_status: input.status ? str(input.status, 20) : null,
     p_note: str(input.note ?? "", 2000) || null,
   }, { permission: "content.view" });
+}
+
+/**
+ * Agrees to an organization's hand-over in place of an owner who cannot be reached, or ends it (migration 82). The
+ * person asked still has to accept; SQL refuses a hand-over that names the member of staff themselves.
+ */
+export async function decideOrganizationHandoverAction(input: { id: string; approve: boolean; note?: string }): Promise<ActionResult<{ id: string; status: string }>> {
+  return run("events_console_handover", { p_org: str(input.id, 64), p_approve: input.approve === true, p_note: str(input.note ?? "", 2000) || null }, { permission: "content.view" });
 }
 
 /**

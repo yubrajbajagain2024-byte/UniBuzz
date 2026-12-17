@@ -87,7 +87,7 @@ await step("the sidebar holds exactly what their permissions give: My campus, Us
   if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(`sidebar: ${JSON.stringify(got)}`);
 });
 await step("every page they may open renders", async () => {
-  for (const [path, heading] of [["/users", "Users"], ["/users?filter=suspended", "Users"], ["/reports", "Reports"], ["/appeals", "Appeals"], ["/flagged", "Flagged"], ["/content", "Content"], ["/events", "Events"]]) {
+  for (const [path, heading] of [["/users", "Users"], ["/users?filter=suspended", "Users"], ["/reports", "Reports"], ["/appeals", "Appeals"], ["/flagged", "Flagged"], ["/content", "Content"], ["/events", "Events"], ["/organizations", "Organizations"]]) {
     await page.goto(BASE + path);
     await page.getByRole("heading", { name: heading, exact: true }).first().waitFor();
     await page.screenshot({ caret: "initial", path: SHOTS + `campus-02${path.replace(/[\/?=]/g, "-")}.png` });

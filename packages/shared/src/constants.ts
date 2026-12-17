@@ -255,18 +255,27 @@ export const EVENT_CATEGORIES = [
 ] as const;
 export type EventCategory = (typeof EVENT_CATEGORIES)[number]["value"];
 export const EVENT_CATEGORY_VALUES = EVENT_CATEGORIES.map((c) => c.value) as [EventCategory, ...EventCategory[]];
-/** Who may publish events: a student club, a student organization, or a university department (organizations.kind). */
+/** What an organization is: a student club, a student organization, a university department, or the university itself (organizations.kind). */
 export const ORGANIZATION_KINDS = [
   { value: "club", label: "Student club" },
   { value: "organization", label: "Student organization" },
   { value: "department", label: "University department" },
+  { value: "university", label: "University" },
 ] as const;
 export type OrganizationKind = (typeof ORGANIZATION_KINDS)[number]["value"];
+/** "Student club", "University department", …; "Organization" for a kind this build does not know. */
+export function organizationKindLabel(kind: string | null | undefined): string {
+  return ORGANIZATION_KINDS.find((k) => k.value === kind)?.label ?? "Organization";
+}
 export const ORGANIZATION_KIND_VALUES = ORGANIZATION_KINDS.map((k) => k.value) as [OrganizationKind, ...OrganizationKind[]];
-/** The Events tab's two pages: the ranked page, then everything in time order. */
+/**
+ * The Events tab's three pages: the ranked page (official events only), then in time order the official events (the
+ * campus's calendars and verified organizations) and the unofficial ones (students' own).
+ */
 export const EVENT_SECTIONS = [
   { value: "foryou", label: "For you" },
-  { value: "all", label: "All events" },
+  { value: "official", label: "Official" },
+  { value: "unofficial", label: "Unofficial" },
 ] as const;
 export type EventSection = (typeof EVENT_SECTIONS)[number]["value"];
 export const EVENT_TITLE_MAX = 160;
@@ -274,6 +283,13 @@ export const EVENT_DESCRIPTION_MAX = 5000;
 export const EVENT_LOCATION_MAX = 200;
 export const ORGANIZATION_NAME_MAX = 80;
 export const ORGANIZATION_DESCRIPTION_MAX = 1000;
+/** An organization's services (migration 82): a short list for its profile. */
+export const ORGANIZATION_SERVICES_MAX = 20;
+export const ORGANIZATION_SERVICE_MAX = 80;
+export const ORGANIZATION_PHONE_MAX = 40;
+export const ORGANIZATION_ADDRESS_MAX = 240;
+/** A student posts at most this many events a day (the database refuses the next). */
+export const STUDENT_EVENTS_PER_DAY = 5;
 /** Events per page of the All list; For you ranks this many upcoming events at once. */
 export const EVENTS_PAGE_SIZE = 40;
 export const FOR_YOU_EVENTS_POOL = 200;

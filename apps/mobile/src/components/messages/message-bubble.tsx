@@ -23,6 +23,7 @@ import {
 } from "@apartment-book/shared";
 import { Avatar } from "@/components/avatar";
 import { CallRow } from "@/components/calls/call-row";
+import { useIsUnavailable } from "@/lib/content-availability";
 import { useReduceMotion } from "@/lib/accessibility";
 import { openChatLink, sharedPostHref, type ChatMessage, type OutgoingFiles, type UploadStatus } from "@/lib/message-attachments";
 import { entryForPost, measureOrigin, openViewer } from "@/lib/reel-viewer";
@@ -433,10 +434,22 @@ function SharedPostBubble({ shared, width, dimmed, onLongPress }: { shared: Shar
   const line = shared.title ?? shared.caption ?? (story ? label : null);
   /** The picture, measured when it is tapped so the viewer can zoom open from it. */
   const picture = useRef<ViewInstance>(null);
+  // The account behind the card closed while this chat was open, or a write found its post or Story gone
+  // (lib/content-availability.ts): the card says so and shows nothing of it. (A chat opened afresh draws the card from
+  // the snapshot the message keeps, as it does for a deleted post; the tap then says the post is gone.)
+  const away = useIsUnavailable(shared.author.id || null, shared.target_type === "post" || shared.target_type === "story" ? { type: shared.target_type, id: shared.target_id } : null);
   const open = () => {
     if (shared.target_type === "post" && shared.image_url) void measureOrigin(picture.current, PHOTO_RADIUS).then((origin) => openViewer(router, { entries: [entryForPost(shared.target_id, shared.image_url)], index: 0, then: "reels", origin }));
     else router.push(sharedPostHref(shared));
   };
+  if (away) {
+    const awayLabel = story ? "Story no longer available" : "Post no longer available";
+    return (
+      <View accessible accessibilityRole="text" accessibilityLabel={awayLabel} style={[styles.card, dimmed && styles.dim]}>
+        <Text style={styles.cardFooter}>{awayLabel}</Text>
+      </View>
+    );
+  }
   if (!shared.image_url || gone) {
     return (
       <Pressable

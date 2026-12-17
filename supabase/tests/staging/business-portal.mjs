@@ -6,7 +6,12 @@
 //
 // A token from `npx supabase login` works (the CLI keeps it in the macOS keychain). The project needs this repo's
 // migrations applied in production's order (with the two in supabase/applied-outside-repo after 36) and the seed.
-// Accounts are made with admin-generated confirmation links, so no email is sent; everything made is deleted at the end.
+// Accounts are made with admin-generated confirmation links, so no email is sent; the accounts are deleted at the end.
+// What a run still leaves on the project (seen on staging, 2026-12-16; remove the first three by hand to leave it as
+// found): its three conversations with their messages and its promotions, which outlive their accounts and business
+// with nothing left to point at; its 3-byte file under `uploads/apartments/` (the cleanup's direct delete from
+// storage.objects is refused, so remove it through the Storage API); and its rows in the append-only
+// business_audit_log and audit_request_context, which stay.
 import { createClient } from "@supabase/supabase-js";
 import { enrolAuthenticator, passSecondFactor } from "./mfa.mjs";
 
@@ -128,7 +133,8 @@ try {
   await refused("a student cannot review businesses", () => rpc(ben, "admin_review_business", { p_business: business.id, p_decision: "approved" }), "admins");
   await check("the admin approves once the owner confirmed; approval verifies nothing", async () => {
     await rpc(ann, "admin_review_business", { p_business: business.id, p_decision: "approved", p_note: "Called the office" });
-    const b = (await must(anon.from("businesses").select("status, verified_partner").eq("id", business.id)))[0];
+    // Read as a signed-in student: since migration 79 a signed-out visitor reads no table at all.
+    const b = (await must(ben.from("businesses").select("status, verified_partner").eq("id", business.id)))[0];
     if (b.status !== "approved" || b.verified_partner) throw new Error(JSON.stringify(b));
   });
   await refused("signed out, the contact address is not readable", () => must(anon.from("businesses").select("contact_email").eq("id", business.id)), "permission denied|42501");
@@ -141,7 +147,8 @@ try {
   // --- Labels -------------------------------------------------------------------------------------------------------
   const SELECT = "id, title, business:businesses!apartments_business_id_fkey(id, name, verified_partner), sponsored:listing_sponsored";
   const apt = (await must(owner.from("apartments").insert({ owner_id: ownerU.id, business_id: business.id, title: "Two-bed by the river", description: "Pool, gym, shuttle to campus.", price_per_month: 1200, address: "1 River Rd", university_id: txstate }).select("id").single())).id;
-  const label = async (c = anon) => (await must(c.from("apartments").select(SELECT).eq("id", apt)))[0];
+  // What a student sees on the listing (signed out, migration 79 answers "permission denied" for every table).
+  const label = async (c = ben) => (await must(c.from("apartments").select(SELECT).eq("id", apt)))[0];
   await check("the listing reaches students with its business, not Verified Partner, not Sponsored (REST, computed field)", async () => {
     const a = await label();
     if (!a || a.business?.verified_partner !== false || a.sponsored !== false) throw new Error(JSON.stringify(a));
@@ -276,7 +283,7 @@ try {
   const deal = (await must(staff.from("deals").insert({ business_id: business.id, created_by: staffU.id, title: "First month free" }).select("id").single())).id;
   await rpc(ann, "admin_review_business", { p_business: business.id, p_decision: "suspended", p_note: "Complaints" });
   await check("suspended: the listing is archived and gone for students, the labels too", async () => {
-    if ((await must(anon.from("apartments").select("id").eq("id", apt))).length) throw new Error("still listed");
+    if ((await must(ben.from("apartments").select("id").eq("id", apt))).length) throw new Error("still listed");
     const a = (await sql(`select a.status, public.listing_sponsored(a) as s, b.verified_partner from public.apartments a join public.businesses b on b.id = a.business_id where a.id = '${apt}'`))[0];
     if (a.status !== "archived" || a.s || a.verified_partner) throw new Error(JSON.stringify(a));
   });

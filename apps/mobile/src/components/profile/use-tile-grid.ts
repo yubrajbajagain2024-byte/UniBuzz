@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ProfileTile } from "@apartment-book/shared";
+import { tileAvailability, withoutUnavailable, type ProfileTile } from "@apartment-book/shared";
+import { useAvailability } from "@/lib/content-availability";
 import { errorText } from "@/lib/hooks";
 
 /** Where the next page starts: a page number (Posts, Reels) or the time of the last row (Saved, Liked). */
@@ -33,6 +34,12 @@ export function useTileGrid(load: (cursor: GridCursor | null) => Promise<GridPag
   useEffect(() => {
     loadRef.current = load;
   });
+  // The squares of an account that closed while the grid was open leave it, and so does a post a like or a save found
+  // gone (lib/content-availability.ts): on a profile's Saved and Liked tabs, and in search. Nothing is asked again.
+  const availability = useAvailability();
+  useEffect(() => {
+    setTiles((prev) => withoutUnavailable(prev, availability, tileAvailability) as ProfileTile[]);
+  }, [availability]);
 
   const fetchFrom = useCallback(async (cursor: GridCursor | null, id: number): Promise<GridPage> => {
     let page = await loadRef.current(cursor);

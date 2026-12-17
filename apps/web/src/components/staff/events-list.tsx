@@ -51,7 +51,7 @@ export function EventsConsoleList({ events }: { events: ConsoleEvent[] }) {
                 {e.title}
               </Link>
               <Pill tone={STATUS_TONE[e.status]}>{e.status}</Pill>
-              <Pill variant="outline">{e.source === "feed" ? "feed" : "organization"}</Pill>
+              <Pill variant="outline">{e.source === "feed" ? "feed" : e.source === "student" ? "student · unofficial" : "organization"}</Pill>
               <Pill variant="outline" tone="blue">
                 {categoryLabel(e.category)}
               </Pill>
@@ -65,6 +65,10 @@ export function EventsConsoleList({ events }: { events: ConsoleEvent[] }) {
                   {e.organization_name}
                   {e.organization_verified ? <BadgeCheck className="h-3 w-3 text-brand-600" aria-label="verified" /> : null}
                 </span>
+              ) : e.author_username ? (
+                <Link href={`/profile/${e.author_id}`} className="hover:underline">
+                  by {e.author_name || "a student"} @{e.author_username}
+                </Link>
               ) : e.feed_name ? (
                 <span>feed: {e.feed_name}</span>
               ) : null}

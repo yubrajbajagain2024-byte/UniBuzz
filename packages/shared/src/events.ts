@@ -7,8 +7,23 @@ export * from "./events/ics";
 export * from "./events/rss";
 export * from "./events/sync";
 
-/** The organization an event names, as the event rows carry it (a join on events.organization_id). */
-export type EventOrganizationSummary = { id: string; name: string; kind: string; avatar_url: string | null; verified: boolean };
+/** A person named on an event or an organization: the student who posted it, or the one who answers for the organization. */
+export type EventPersonSummary = { id: string; full_name: string; username: string; avatar_url: string | null };
+
+/**
+ * The organization an event names, as the event rows carry it (a join on events.organization_id): its account's
+ * profile when it has its own sign-in (migration 82), and the person who answers for it once they accepted.
+ */
+export type EventOrganizationSummary = {
+  id: string;
+  name: string;
+  kind: string;
+  avatar_url: string | null;
+  verified: boolean;
+  account_id?: string | null;
+  owner_status?: string;
+  owner?: EventPersonSummary | null;
+};
 
 export type EventStatus = "scheduled" | "cancelled" | "pending" | "hidden";
 
@@ -28,13 +43,62 @@ export type EventSummary = {
   category: EventCategory;
   image_url: string | null;
   registration_url: string | null;
-  source: "feed" | "organization";
+  source: "feed" | "organization" | "student";
+  /** The student who posted it (source "student"); null for a calendar's or an organization's event. */
+  author_id?: string | null;
+  author?: EventPersonSummary | null;
   status: EventStatus;
   save_count: number;
   click_count: number;
   created_by: string | null;
   created_at: string;
 };
+
+// --- Who posted it ------------------------------------------------------------------------------------------------------
+
+/** Official: from a campus calendar or an organization (shown once staff verified it). Unofficial: a student's own. */
+export function isOfficialEvent(event: Pick<EventSummary, "source">): boolean {
+  return event.source !== "student";
+}
+
+/**
+ * Who an event is from, for its card and its page: the organization and the person who runs it, the student who
+ * posted it, or the campus calendar (a plain name, with nowhere to lead). `path` is where the name leads (the organization's account profile when it has
+ * one, else its page; the student's profile).
+ */
+export type EventHost =
+  | { kind: "organization"; name: string; verified: boolean; avatar_url: string | null; path: string; runBy: EventPersonSummary | null }
+  | { kind: "student"; name: string; avatar_url: string | null; path: string; person: EventPersonSummary }
+  | { kind: "calendar"; name: string };
+
+/**
+ * Whose answer a hand-over still waits for: the person asked to take the account ("incoming"), the owner in place or
+ * staff for an owner who cannot be reached ("current"), both, or nobody (it happens as the second one agrees).
+ */
+export function handoverWaitsFor(h: { accepted: boolean; released: boolean }): "both" | "incoming" | "current" | "nobody" {
+  if (h.accepted && h.released) return "nobody";
+  if (h.accepted) return "current";
+  return h.released ? "incoming" : "both";
+}
+
+export function eventHost(event: Pick<EventSummary, "source" | "organization" | "author">): EventHost {
+  const org = event.organization;
+  if (org) {
+    return {
+      kind: "organization",
+      name: org.name,
+      verified: org.verified,
+      avatar_url: org.avatar_url,
+      path: org.account_id ? `/profile/${org.account_id}` : organizationPath(org.id),
+      runBy: org.owner_status === undefined || org.owner_status === "accepted" ? (org.owner ?? null) : null,
+    };
+  }
+  if (event.source === "student" && event.author) {
+    return { kind: "student", name: event.author.full_name || `@${event.author.username}`, avatar_url: event.author.avatar_url, path: `/profile/${event.author.id}`, person: event.author };
+  }
+  // A student's event whose author the reader cannot be shown (the account is gone) still says what it is.
+  return { kind: "calendar", name: event.source === "student" ? "Student event" : "Campus calendar" };
+}
 
 // --- When --------------------------------------------------------------------------------------------------------------
 

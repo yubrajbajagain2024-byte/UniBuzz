@@ -1,14 +1,17 @@
 import { ScrollView, Text, View } from "react-native";
 import { useRouter } from "expo-router";
-import { eventWhen, getApartmentsByIds, getFeedPostsByIds, getItemsByIds, getRoommatePostsByIds, getSavedIds, listingMedia, listSaved, listSavedEvents, timeAgo, type EventSummary, type FeedPostWithAuthor } from "@apartment-book/shared";
+import { eventWhen, getApartmentsByIds, getFeedPostsByIds, getItemsByIds, getRoommatePostsByIds, getSavedIds, listingMedia, listSaved, listSavedEvents, postAvailability, timeAgo, type EventSummary, type FeedPostWithAuthor } from "@apartment-book/shared";
 import { ItemTile } from "@/components/item-tile";
 import { Card, EmptyState, Loading } from "@/components/ui";
 import { useCampusTimeZone } from "@/lib/campus-time-zone";
+import { useAvailable } from "@/lib/content-availability";
 import { useQuery } from "@/lib/hooks";
 import { useSession } from "@/lib/session";
 import { supabase } from "@/lib/supabase";
 import { useColors } from "@/lib/theme-provider";
 import { entryForPost, openViewer, postHasMedia, viewerThumb } from "@/lib/reel-viewer";
+
+const NO_POSTS: FeedPostWithAuthor[] = [];
 
 export default function SavedScreen() {
   const { user, profile } = useSession();
@@ -25,18 +28,20 @@ export default function SavedScreen() {
     posts.sort((a, b) => postIds.indexOf(a.id) - postIds.indexOf(b.id));
     return { apartments, roommates, items, posts, events };
   }, [user?.id]);
+  // Without the posts of an account that closed while this list was open (lib/content-availability.ts).
+  const posts = useAvailable(data?.posts ?? NO_POSTS, postAvailability);
   /**
    * A saved post with a picture opens full screen, with your other saved posts with pictures to swipe through in the
    * order you saved them; a words-only post opens its own screen.
    */
   function openSavedPost(p: FeedPostWithAuthor) {
     if (!postHasMedia(p)) return router.push({ pathname: "/posts/[id]", params: { id: p.id } } as never);
-    const list = (data?.posts ?? []).filter(postHasMedia);
+    const list = posts.filter(postHasMedia);
     const index = Math.max(0, list.findIndex((x) => x.id === p.id));
     openViewer(router, { entries: list.map((x) => entryForPost(x.id, viewerThumb(listingMedia(x.images, x.image_meta, x.videos)))), index, then: "end" });
   }
   if (loading) return <Loading />;
-  if (!data || data.apartments.length + data.roommates.length + data.items.length + data.posts.length + data.events.length === 0) return <EmptyState icon="bookmark-outline" title="Nothing saved yet" body="Use the ••• menu on any post, or the bookmark on an event, to save it for later." />;
+  if (!data || data.apartments.length + data.roommates.length + data.items.length + posts.length + data.events.length === 0) return <EmptyState icon="bookmark-outline" title="Nothing saved yet" body="Use the ••• menu on any post, or the bookmark on an event, to save it for later." />;
   return (
     <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
       {data.events.map((e) => (
@@ -45,7 +50,7 @@ export default function SavedScreen() {
           <Text style={{ color: colors.muted }}>{e.status === "cancelled" ? "Cancelled · " : ""}{eventWhen(e, timeZone, Date.now())}{e.location ? ` · ${e.location}` : ""}</Text>
         </Card>
       ))}
-      {data.posts.map((p) => {
+      {posts.map((p) => {
         // A post's title names it best (migration 44; older rows have none), then the start of its words.
         const text = p.title?.trim() || (p.body?.trim().replace(/\s+/g, " ") ?? "");
         return (

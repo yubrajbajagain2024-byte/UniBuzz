@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { Check, Link2, Search, Share, Users, X } from "lucide-react";
 import { APP_NAME, listFriends, sharedPostNoun, shareFailureSummary, type ProfileSummary, type SharedPost, uploadSrc } from "@apartment-book/shared";
 import { sendSharedPostAction } from "@/lib/actions/messages";
+import { useViewerAccess } from "@/components/layout/viewer-access";
 import { isOptimizableImage } from "@/lib/images";
 import { createClient } from "@/lib/supabase/client";
 import { cn, errorMessage } from "@/lib/utils";
@@ -50,6 +51,7 @@ export function ShareDialog(props: ShareDialogProps) {
 }
 
 function ShareSheet({ sharedPost, url, onClose, currentUser }: Omit<ShareDialogProps, "open">) {
+  const viewer = useViewerAccess();
   const router = useRouter();
   const panelRef = useRef<HTMLDivElement>(null);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -171,6 +173,14 @@ function ShareSheet({ sharedPost, url, onClose, currentUser }: Omit<ShareDialogP
       if (result.failed.length > 0) {
         // Keep the ones who did not get it picked, so one more tap on Send retries just them.
         const failed = picked.filter((p) => result.failed.includes(p.id));
+        // What was being sent went while the dialog was open (its account closed, or it was removed): nobody can be
+        // sent it, so the notice bar says so, the dialog closes, and the post leaves the page.
+        if (sharedPost.target_type === "post" && failed.length > 0 && failed.every((p) => result.reasons[p.id]?.kind === "gone")) {
+          // The one post: a card is refused for a post its author deleted too, and that author is still here.
+          viewer.gone("post", { ref: { type: "post", id: sharedPost.target_id } });
+          onClose();
+          return;
+        }
         setPicked(failed);
         setStatus("idle");
         // Why, as the database said it: someone who may not see a campus post is not a network failure (shareFailureOf).

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Bookmark } from "lucide-react";
 import type { PostTargetType } from "@apartment-book/shared";
 import { toggleSavedAction } from "@/lib/actions/saved";
+import { useViewerAccess } from "@/components/layout/viewer-access";
 import { cn } from "@/lib/utils";
 
 export type SaveController = {
@@ -14,8 +15,12 @@ export type SaveController = {
   toggle: () => void;
 };
 
-/** Optimistic save/unsave state shared by the bookmark button and double-tap. */
-export function useSaveToggle(targetType: PostTargetType, targetId: string, initialSaved: boolean, signedIn: boolean): SaveController {
+/**
+ * Optimistic save/unsave state shared by the bookmark button and double-tap. A save the database refuses because the
+ * post went while the page was open says so in the notice bar and takes the post off the page.
+ */
+export function useSaveToggle(targetType: PostTargetType, targetId: string, initialSaved: boolean, signedIn: boolean, authorId?: string | null): SaveController {
+  const viewer = useViewerAccess();
   const [saved, setSaved] = useState(initialSaved);
   const [optimistic, setOptimistic] = useOptimistic(saved);
   const [pending, startTransition] = useTransition();
@@ -26,8 +31,9 @@ export function useSaveToggle(targetType: PostTargetType, targetId: string, init
       setOptimistic(!optimistic);
       const result = await toggleSavedAction(targetType, targetId);
       if (!result.error) setSaved(result.saved);
+      else if (result.gone && targetType === "post") viewer.gone("post", { ref: { type: "post", id: targetId }, authorId });
     });
-  }, [signedIn, optimistic, setOptimistic, targetType, targetId]);
+  }, [signedIn, optimistic, setOptimistic, targetType, targetId, viewer, authorId]);
 
   return { saved: optimistic, pending, signedIn, toggle };
 }

@@ -59,11 +59,12 @@ export const SECTIONS: readonly Section[] = [
     permission: "content.view",
     href: "/content",
     label: "Content",
-    description: "Posts, Buzz, Reels, listings, events",
-    match: ["/content", "/events"],
+    description: "Posts, Buzz, Reels, listings, events, organizations",
+    match: ["/content", "/events", "/organizations"],
     tabs: [
       { href: "/content", label: "Hidden content" },
       { href: "/events", label: "Events" },
+      { href: "/organizations", label: "Organizations" },
     ],
   },
   {

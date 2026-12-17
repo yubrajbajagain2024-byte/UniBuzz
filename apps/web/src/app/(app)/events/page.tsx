@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Bookmark, CalendarX2 } from "lucide-react";
+import { Bookmark, CalendarPlus, CalendarX2 } from "lucide-react";
 import {
   EVENT_DATE_FILTERS,
   EVENTS_PAGE_SIZE,
@@ -35,8 +35,8 @@ const WHEN = new Set<string>(EVENT_DATE_FILTERS.map((f) => f.value));
 
 /**
  * Events, the website's fourth tab (migration 61): For you, ranked for the signed-in student from their interests,
- * follows, saves and what is soon; All, in time order under day headings; both narrowed by the when and category pills
- * and the search box. The campus is the student's own (every campus signed out). Everything is server-rendered from
+ * follows, saves and what is soon; Official (the campus calendars and verified organizations) and Unofficial (students'
+ * own, migration 82), each in time order under day headings; all narrowed by the when and category pills and the search box. The campus is the student's own (every campus signed out). Everything is server-rendered from
  * the address, so a filtered view can be shared as a link.
  */
 export default async function EventsPage({ searchParams }: { searchParams: Promise<{ [key: string]: string | string[] | undefined }> }) {
@@ -44,7 +44,8 @@ export default async function EventsPage({ searchParams }: { searchParams: Promi
   const [user, profile, supabase] = await Promise.all([getCurrentUser(), getCurrentProfile(), createClient()]);
   const signedIn = Boolean(user);
   const requestedView = firstParam(params.view);
-  const view: EventSection = requestedView === "all" || requestedView === "foryou" ? requestedView : signedIn ? "foryou" : "all";
+  // "all" was the second tab before the official and unofficial ones (migration 82): old links open Official.
+  const view: EventSection = requestedView === "official" || requestedView === "all" ? "official" : requestedView === "unofficial" ? "unofficial" : "foryou";
   const whenParam = firstParam(params.when) ?? "any";
   const when = (WHEN.has(whenParam) ? whenParam : "any") as EventDateFilter;
   const categoryParam = firstParam(params.category);
@@ -63,12 +64,13 @@ export default async function EventsPage({ searchParams }: { searchParams: Promi
   let hasMore = false;
   let ctx: ForYouContext = {};
   if (view === "foryou") {
-    const [pool, context] = await Promise.all([listEvents(supabase, { ...filters, limit: FOR_YOU_EVENTS_POOL }), user ? getForYouContext(supabase, user.id).catch(() => ({}) as ForYouContext) : Promise.resolve({} as ForYouContext)]);
+    // For you ranks official events only: a student's own event is found under Unofficial.
+    const [pool, context] = await Promise.all([listEvents(supabase, { ...filters, official: true, limit: FOR_YOU_EVENTS_POOL }), user ? getForYouContext(supabase, user.id).catch(() => ({}) as ForYouContext) : Promise.resolve({} as ForYouContext)]);
     ctx = context;
     events = rankEvents(pool, ctx, nowMs);
   } else {
     // One row more than the page: whether there is a next page, without a count.
-    const rows = await listEvents(supabase, { ...filters, limit: EVENTS_PAGE_SIZE + 1, offset: (page - 1) * EVENTS_PAGE_SIZE });
+    const rows = await listEvents(supabase, { ...filters, official: view === "official", limit: EVENTS_PAGE_SIZE + 1, offset: (page - 1) * EVENTS_PAGE_SIZE });
     hasMore = rows.length > EVENTS_PAGE_SIZE;
     events = rows.slice(0, EVENTS_PAGE_SIZE);
   }
@@ -83,19 +85,26 @@ export default async function EventsPage({ searchParams }: { searchParams: Promi
           <p className="truncate text-sm text-gray-600">{profile?.university?.name ? `At ${profile.university.name}` : "On every campus"}</p>
         </div>
         {signedIn ? (
-          <Link href="/events/saved" className={buttonClasses({ variant: "outline", size: "sm" })} data-testid="events-saved-link">
-            <Bookmark className="h-4 w-4" /> Saved
-          </Link>
+          <div className="flex shrink-0 gap-2">
+            <Link href="/events/saved" className={buttonClasses({ variant: "outline", size: "sm" })} data-testid="events-saved-link">
+              <Bookmark className="h-4 w-4" /> Saved
+            </Link>
+            <Link href="/events/new" className={buttonClasses({ size: "sm" })} data-testid="events-new-link">
+              <CalendarPlus className="h-4 w-4" /> Post
+            </Link>
+          </div>
         ) : null}
       </header>
       <EventsTabs active={view} params={listParams} />
       <EventFilters params={listParams} />
+      {view === "official" ? <p className="text-xs text-gray-500">From the campus calendars and verified organizations. Each shows the organization and who runs its account.</p> : null}
+      {view === "unofficial" ? <p className="text-xs text-gray-500">Posted by students, not checked by the university. Each shows the student who posted it; report one that breaks the guidelines.</p> : null}
       {view === "foryou" && signedIn && !ctx.interests?.length ? <p className="text-xs text-gray-500">For you learns from what you save, open and follow. Pick your interests in the UniBuzz app to tune it.</p> : null}
       {events.length === 0 ? (
         <EmptyState
           icon={CalendarX2}
-          title={narrowed ? "No events match" : "No upcoming events yet"}
-          description={narrowed ? "Try another day, category or search." : "Events from the campus calendars and verified clubs show up here as they are published."}
+          title={narrowed ? "No events match" : view === "unofficial" ? "No student events yet" : "No upcoming events yet"}
+          description={narrowed ? "Try another day, category or search." : view === "unofficial" ? "Planning something? Post it: it shows here at once, under your name." : "Events from the campus calendars and verified organizations show up here as they are published."}
           action={
             narrowed ? (
               <Link href={eventsHref({ view })} className={buttonClasses({ variant: "outline", size: "sm" })}>

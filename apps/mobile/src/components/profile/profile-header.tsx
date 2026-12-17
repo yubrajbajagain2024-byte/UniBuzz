@@ -102,6 +102,7 @@ export function HeaderIconButton({ icon, label, onPress }: { icon: keyof typeof 
  * the class year under it ("Computer Science · ’28", no labels), the bio, and a rounded card with Posts | Followers |
  * Following | Likes. A line with nothing to say is left out. `topInset` is the status bar's height, which the cover
  * runs under. The owner's chosen layout (2026-10-31), its university, major and year restyled at his choice (2026-11-15).
+ * `extra` goes between the bio and the numbers: an organization account's panel (who runs it, how to reach it).
  */
 export function ProfileHeader({
   profile,
@@ -116,6 +117,7 @@ export function ProfileHeader({
   changingPhoto,
   onAccount,
   actions,
+  extra,
 }: {
   profile: ProfileWithUniversity;
   own: boolean;
@@ -130,6 +132,7 @@ export function ProfileHeader({
   /** Your own tab: the name opens the account sheet (the signed-in email, Log out). */
   onAccount?: () => void;
   actions: ReactNode;
+  extra?: ReactNode;
 }) {
   const styles = useStyles();
   const colors = useColors();
@@ -215,6 +218,7 @@ export function ProfileHeader({
         ) : null}
 
         {profile.bio ? <Text style={styles.bio}>{profile.bio}</Text> : null}
+        {extra}
 
         <View style={styles.stats}>
           <Stat n={posts} label={posts === 1 ? "Post" : "Posts"} />

@@ -1,8 +1,11 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, TextInput, View, type StyleProp, type TextInputInstance, type ViewStyle } from "react-native";
 import { useRouter } from "expo-router";
-import { addComment, blockUser, COMMENT_SORTS, compactCount, deleteComment, getMyCommentVotes, listComments, reportContent, REPORT_REASONS, shortAge, threadComments, voteComment, type CommentSort, type PostCommentNode, type PostCommentWithAuthor, type EngagementTargetType, type ReportReason } from "@apartment-book/shared";
+import { addComment, blockUser, COMMENT_SORTS, commentAvailability, compactCount, isUnavailable, deleteComment, getMyCommentVotes, listComments, reportContent, REPORT_REASONS, shortAge, threadComments, voteComment, type CommentSort, type PostCommentNode, type PostCommentWithAuthor, type EngagementTargetType, type ReportReason } from "@apartment-book/shared";
 import { useActionSheet, type SheetOption } from "@/components/action-sheet";
+import { orbitReadOnlyAlert } from "@/components/access-notice";
+import { useAccountAccess } from "@/lib/account-access";
+import { noteRefusedWrite, useAvailability } from "@/lib/content-availability";
 import { hapticLike, hapticSuccess, hapticTap, alertWithHaptic } from "@/lib/haptics";
 import { errorText } from "@/lib/hooks";
 import { useSession } from "@/lib/session";
@@ -126,7 +129,8 @@ export function useVote(kind: "comment", id: string, initial: Vote, send: (value
       display(confirmed.current);
       // An earlier tap may have been saved before this one failed: the parent still needs those numbers.
       if (fresh) notify.current?.(confirmed.current);
-      Alert.alert("Vote not saved", errorText(e));
+      // The comment went while it was on screen (its writer's account closed, or the post's): said so, and it goes.
+      if (!noteRefusedWrite(e, { kind: "comment", ref: { type: "comment", id } })) Alert.alert("Vote not saved", errorText(e));
     } finally {
       sending.current = false;
       if (votesInFlight.get(key) === tracked) votesInFlight.delete(key);
@@ -178,6 +182,7 @@ export type CommentThreadOptions = {
 export function useCommentThread({ targetType, targetId, ownerId, onCountChange, revealComposer }: CommentThreadOptions) {
   const { user, profile } = useSession();
   const router = useRouter();
+  const access = useAccountAccess();
   const show = useActionSheet();
   const [comments, setComments] = useState<PostCommentWithAuthor[] | null>(null);
   // The viewer's votes as loaded, and votes the server confirmed since. Kept apart from `comments`: a vote must never redraw the whole thread.
@@ -277,6 +282,8 @@ export function useCommentThread({ targetType, targetId, ownerId, onCountChange,
   async function submit() {
     const text = body.trim();
     if (!text || busy || !user) return;
+    // An organization that only reads Orbit is told so before anything is sent; a comment on an event passes.
+    if (access.isOrganization && access.known && !access.access.orbit && targetType !== "event") return orbitReadOnlyAlert(router);
     setBusy(true);
     setError(null);
     // Found now, from the thread the person is looking at: the reply's whole chain is already on the list.
@@ -291,7 +298,13 @@ export function useCommentThread({ targetType, targetId, ownerId, onCountChange,
       onCountChange?.(1);
       hapticSuccess();
     } catch (e) {
-      setError(errorText(e, "Could not post your comment"));
+      // Refused because what it answers went while the thread was open: the comment being answered (its writer's
+      // account closed), or the post itself. Said in those words, and what went leaves the screens.
+      const answered = replyTo && /answering is gone/i.test(errorText(e, ""));
+      const gone = answered
+        ? noteRefusedWrite(e, { kind: "comment", ref: { type: "comment", id: replyTo.id }, authorId: replyTo.author.id })
+        : noteRefusedWrite(e, { kind: "post", ref: targetType === "post" ? { type: "post", id: targetId } : null, authorId: targetType === "post" ? ownerId : null });
+      if (!gone) setError(errorText(e, "Could not post your comment"));
     } finally {
       setBusy(false);
     }
@@ -309,6 +322,16 @@ export function useCommentThread({ targetType, targetId, ownerId, onCountChange,
     setReplyTo((prev) => (prev && gone.has(prev.id) ? null : prev));
     onCountChange?.(-gone.size);
   }
+
+  // The comments of an account that closed while the thread was open leave it, and so does one a vote or a report
+  // found gone (lib/content-availability.ts). As after a block, other people's replies under them stay.
+  const availability = useAvailability();
+  useEffect(() => {
+    const gone = (comments ?? []).filter((c) => isUnavailable(availability, commentAvailability(c))).map((c) => c.id);
+    if (gone.length > 0) drop(new Set(gone));
+    // `drop` is this render's; it changes nothing this effect reads.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [availability, comments]);
 
   async function remove(node: PostCommentNode) {
     setError(null);
@@ -342,7 +365,7 @@ export function useCommentThread({ targetType, targetId, ownerId, onCountChange,
       await reportContent(supabase, reporter, { targetType: "comment", targetId: node.id, reason });
       Alert.alert("Thanks", "Our team will review it.");
     } catch (e) {
-      alertWithHaptic("error", "Could not send the report", errorText(e));
+      if (!noteRefusedWrite(e, { kind: "comment", ref: { type: "comment", id: node.id } })) alertWithHaptic("error", "Could not send the report", errorText(e));
     }
   }
 

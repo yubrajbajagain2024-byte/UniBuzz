@@ -6,12 +6,13 @@ import { GestureDetector, GestureHandlerRootView } from "react-native-gesture-ha
 import Animated, { Easing, runOnJS, useAnimatedReaction, useAnimatedStyle, useDerivedValue, useSharedValue, withDelay, withSpring, withTiming, type SharedValue } from "react-native-reanimated";
 import { StatusBar } from "expo-status-bar";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { getFeedPost, getPostEngagement, isSaved, listReels, REELS_PAGE_SIZE, type PostEngagement, type PostTargetType, type Reel } from "@apartment-book/shared";
+import { getFeedPost, getPostEngagement, isSaved, isUnavailable, listReels, REELS_PAGE_SIZE, type PostEngagement, type PostTargetType, type Reel } from "@apartment-book/shared";
 import { campusSegments, ScopeToggle, type ScopeSegment } from "@/components/home/home-top-tabs";
 import { ReelCommentsSheet } from "@/components/home/reel-comments-sheet";
 import { ShareSheetProvider } from "@/components/share-sheet";
 import { aspectOf, mediaBox, photoLayout, ReelItem, wholeVideo } from "@/components/home/reel-item";
 import { markReelsStale } from "@/components/home/reels-section";
+import { useAvailability } from "@/lib/content-availability";
 import { hapticTap } from "@/lib/haptics";
 import { SCOPE_TOGGLE_SHOWN, useHomeScope } from "@/lib/home-scope";
 import { errorText } from "@/lib/hooks";
@@ -344,6 +345,20 @@ export default function ReelViewerScreen() {
       markReelsStale();
     }
   }, []);
+  // The pages of an account that closed while the viewer was open leave it, and so does a post a like or a save found
+  // gone (lib/content-availability.ts): the database said so, and nothing is asked of it. A page still loading is known
+  // by its id alone, and goes once its author is.
+  const availability = useAvailability();
+  const [wentAway, setWentAway] = useState(false);
+  useEffect(() => {
+    const away = (entries ?? []).filter((e) => {
+      const [type, targetId] = splitKey(e.key);
+      return type === "post" && isUnavailable(availability, { authorId: e.item?.author.id, ref: { type: "post", id: targetId } });
+    });
+    if (away.length === 0) return;
+    setWentAway(true);
+    for (const e of away) onRemoved(e.key);
+  }, [availability, entries, onRemoved]);
   const onOpenComments = useCallback((item: ViewerItem) => setCommentsKey(viewerKey(item)), []);
   const commentsItem = commentsKey ? (entries?.find((e) => e.key === commentsKey)?.item ?? null) : null;
   // Only ever a post's: a buzz's replies are on its thread's screen (see openReplies).
@@ -913,11 +928,11 @@ export default function ReelViewerScreen() {
       />
     );
   } else if (entries && entries.length === 0) {
-    // The only page here was deleted.
+    // The only page here was deleted, or went with its account.
     body = (
       <View style={styles.centered}>
         <Icon name="film-outline" size={48} color={colors.onMediaMuted} />
-        <Text style={styles.stateTitle}>Nothing more to see</Text>
+        <Text style={styles.stateTitle}>{wentAway ? "This post is no longer available" : "Nothing more to see"}</Text>
         <Pressable onPress={leave} style={styles.stateButton} accessibilityRole="button">
           <Text style={styles.stateButtonText}>Back</Text>
         </Pressable>

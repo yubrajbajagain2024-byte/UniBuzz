@@ -40,11 +40,16 @@ export const NAV_TABS: NavTab[] = [HOME, HOUSING, MESSAGES, EVENTS];
 /** Phone bottom bar, mirroring the app: Home, Explore, Messages, Events, Profile. Search lives in the header (a magnifier on phones). */
 export const PHONE_TABS: NavTab[] = [HOME, HOUSING, MESSAGES, EVENTS, PROFILE];
 
-export function NavTabs({ unread, userId }: { unread: number; userId: string | null }) {
+/** An organization account has no Explore (migration 82): its bars leave the tab out. */
+export function tabsFor(tabs: NavTab[], explore: boolean): NavTab[] {
+  return explore ? tabs : tabs.filter((tab) => tab !== HOUSING);
+}
+
+export function NavTabs({ unread, userId, explore = true }: { unread: number; userId: string | null; explore?: boolean }) {
   const pathname = usePathname();
   return (
     <nav className="hidden items-stretch md:flex" aria-label="Main">
-      {NAV_TABS.map((tab) => {
+      {tabsFor(NAV_TABS, explore).map((tab) => {
         const active = tab.match(pathname, userId);
         const Icon = tab.icon;
         return (

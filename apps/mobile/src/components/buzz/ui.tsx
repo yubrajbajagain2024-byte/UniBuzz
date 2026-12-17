@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View, type ColorValue, 
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import Reanimated, { useAnimatedStyle, useSharedValue, withRepeat, withSequence, withSpring, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { ACCESS_NOTICES, isBuzzStudentsOnly } from "@apartment-book/shared";
 import { Icon, type IconName } from "@/components/icon";
 import { AnimatedPressable, usePressScale } from "@/components/ui";
 import { useReduceMotion } from "@/lib/accessibility";
@@ -357,6 +358,8 @@ export function EmptyState({ icon, iconNode, title, body, action, secondary, sty
 
 /** UniVerse's ErrorState: what failed, why, and Retry. */
 export function ErrorState({ title, message, onRetry, style }: { title: string; message?: string | null; onRetry?: () => void; style?: StyleProp<ViewStyle> }) {
+  // "Buzz is for students." is said on purpose (migration 83), and the same every time: a notice, with nothing to retry.
+  if (isBuzzStudentsOnly(message) || isBuzzStudentsOnly(title)) return <EmptyState icon="school-outline" title={ACCESS_NOTICES.buzz.title} body={ACCESS_NOTICES.buzz.body} style={style} />;
   return (
     <View style={[styles.empty, style]} accessibilityLiveRegion="polite">
       <View style={[styles.emptyIcon, { backgroundColor: P.dangerSoft }]}>

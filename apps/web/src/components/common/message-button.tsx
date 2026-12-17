@@ -7,6 +7,7 @@ import type { PostTargetType } from "@apartment-book/shared";
 import { openDirectConversationAction, startDirectConversationAction } from "@/lib/actions/messages";
 import { cn } from "@/lib/utils";
 import { Button, LinkButton } from "@/components/ui/button";
+import { useViewerAccess } from "@/components/layout/viewer-access";
 import { useChatDock } from "@/components/messages/chat-dock";
 
 /**
@@ -47,6 +48,7 @@ export function MessageButton({
   const dock = useChatDock();
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const viewer = useViewerAccess();
   if (!anonymous && currentUserId === userId) return null;
   const listing = target && target.type !== "post" ? { type: target.type, id: target.id } : null;
 
@@ -73,6 +75,8 @@ export function MessageButton({
     startTransition(async () => {
       const result = await openDirectConversationAction(userId, listing, businessId, anonymous);
       if (result.conversationId) dock.openChat(result.conversationId, { prefill });
+      // The account closed while its button was on the page: said so, and what it posted leaves the page.
+      else if (result.gone) viewer.gone("account", { authorId: userId });
       else router.push(`/messages`);
     });
   }

@@ -10,6 +10,10 @@ import { boot, read, expectOk, expectError, done } from "./harness.mjs";
 const MIGRATION = "migrations/20261110000000_business_hours.sql";
 const ROLLBACK = "rollbacks/20261110000000_business_hours.down.sql";
 const SIGNED_IN_ONLY = "migrations/20261213000000_signed_in_only.sql";
+// Migration 82 checks an organization's hours with 57's business_hours_valid(), so 57 cannot go while 82 stays:
+// rollbacks run newest first, as on production.
+const ORGANIZATIONS = "migrations/20261216000000_organization_accounts.sql";
+const ORGANIZATIONS_ROLLBACK = "rollbacks/20261216000000_organization_accounts.down.sql";
 
 const { db, mk, as, asAnon } = await boot();
 const one = async (p) => (await p).rows[0];
@@ -138,7 +142,15 @@ await expectOk("60 special dates, a leap day and an empty week are fine", async 
 });
 
 // --- Rollback -------------------------------------------------------------------------------------------------------
+await expectOk("the rollback is refused while migration 82's organization hours still use its check", async () => {
+  let refusal = null;
+  try { await db.exec("begin;\n" + read(ROLLBACK) + "\ncommit;"); } catch (e) { refusal = e.message; await db.exec("rollback"); }
+  if (!refusal || !/depend/.test(refusal)) throw new Error(refusal ?? "the rollback ran with 82 in place");
+  await mustChange(() => setHours(owner, HOURS));
+});
+
 await expectOk("the rollback removes the column, the check and its functions; the migration then applies again", async () => {
+  await db.exec(read(ORGANIZATIONS_ROLLBACK));
   await db.exec(read(ROLLBACK));
   const col = await db.query("select 1 from information_schema.columns where table_schema = 'public' and table_name = 'businesses' and column_name = 'hours'");
   const fn = await db.query("select 1 from pg_proc where proname in ('business_hours_valid', 'business_hours_ranges_valid')");
@@ -147,6 +159,7 @@ await expectOk("the rollback removes the column, the check and its functions; th
   if ("hours" in r.m.business) throw new Error("my_business() still has hours");
   await db.exec(read(MIGRATION));
   await db.exec(read(SIGNED_IN_ONLY));
+  await db.exec(read(ORGANIZATIONS));
   await mustChange(() => setHours(owner, HOURS));
 });
 

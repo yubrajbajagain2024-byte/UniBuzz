@@ -1,0 +1,182 @@
+# A screen that missed the closing of an organization account (a phone that was asleep when the database announced
+# it), on staging with migration 82 applied: the screen still shows the post, the Reel or the Story, and the tap it
+# sends is refused by the database. The app says so in words ("This post is no longer available", why, and "Nothing
+# was sent.") and what was tapped leaves the screen. One tap for each run, since the first refusal takes everything the
+# organization posted off every screen: e2e/organization-missed.sh runs the six in turn, showing the organization
+# again and hiding it unannounced between the two parts.
+#   PART=open: the app relaunched (no KEEP_APP), the screen is opened while the organization is shown.
+#   PART=act: the tap, after `node e2e/organization-hidden.mjs hide --unannounced`, with KEEP_APP=1.
+#   STEP: like | comment | save (the post's page), reel (a like in the Reel's viewer), story (a reply to its Story),
+#         message (Message on its profile).
+#   ORG_FIRST, ORG_POST_TEXT, REEL_TEXT, ORG_POST, REEL, ORG_PROFILE: as printed by `node e2e/organization-hidden.mjs values`.
+# Run: METRO_PORT=8082 e2e/run.sh e2e/flows/09-organization-missed.yaml -e PART=open -e STEP=like -e …, then KEEP_APP=1 … -e PART=act …
+# It sends no email. Taking a save or a like back is never refused, so `save` and `reel` leave the student without the
+# save of its post and the like of its Reel: `node e2e/organization-hidden.mjs seed` puts both back. `story` and
+# `message` leave nothing: a closed account is in no new chat, so the student's first chat with it is never made.
+appId: host.exp.Exponent
+---
+# --- PART=open: the app was just relaunched (no KEEP_APP), so nothing of an earlier step is under the new screen ---------
+- runFlow:
+    when:
+      true: ${PART == 'open'}
+    commands:
+      - extendedWaitUntil:
+          visible: "Your story"
+          timeout: 120000
+- runFlow:
+    when:
+      true: ${PART == 'open' && (STEP == 'like' || STEP == 'comment' || STEP == 'save')}
+    commands:
+      - openLink: "exp://127.0.0.1:8082/--/posts/${ORG_POST}"
+      - extendedWaitUntil:
+          visible: "Post comment"
+          timeout: 30000
+      - assertVisible: "${ORG_POST_TEXT}"
+- runFlow:
+    when:
+      true: ${PART == 'open' && STEP == 'reel'}
+    commands:
+      - openLink: "exp://127.0.0.1:8082/--/reels/${REEL}"
+      - extendedWaitUntil:
+          visible: "${REEL_TEXT}"
+          timeout: 30000
+      - assertVisible: "Unlike"
+- runFlow:
+    when:
+      true: ${PART == 'open' && STEP == 'story'}
+    commands:
+      - openLink: "exp://127.0.0.1:8082/--/stories/${ORG_PROFILE}"
+      - extendedWaitUntil:
+          visible:
+            id: "story-pause"
+          timeout: 30000
+      - tapOn:
+          id: "story-pause"
+      - extendedWaitUntil:
+          visible:
+            id: "story-play"
+          timeout: 15000
+- runFlow:
+    when:
+      true: ${PART == 'open' && STEP == 'message'}
+    commands:
+      - openLink: "exp://127.0.0.1:8082/--/profile/${ORG_PROFILE}"
+      - extendedWaitUntil:
+          visible: "Message"
+          timeout: 30000
+      - assertVisible: "Following"
+# --- PART=act: the screen still shows it; the tap is refused and told ---------------------------------------------------
+- runFlow:
+    when:
+      true: ${PART == 'act' && STEP == 'like'}
+    commands:
+      - assertVisible: "${ORG_POST_TEXT}"
+      - tapOn: "Like"
+- runFlow:
+    when:
+      true: ${PART == 'act' && STEP == 'comment'}
+    commands:
+      - assertVisible: "${ORG_POST_TEXT}"
+      - tapOn: "Write a comment Add comment…"
+      - inputText: "Still on?"
+      - tapOn: "Post comment"
+- runFlow:
+    when:
+      true: ${PART == 'act' && STEP == 'save'}
+    commands:
+      - assertVisible: "${ORG_POST_TEXT}"
+      # Taking the save back is allowed; saving again is what the database refuses.
+      - tapOn: "Unsave"
+      - extendedWaitUntil:
+          visible: "Save"
+          timeout: 15000
+      - tapOn: "Save"
+- runFlow:
+    when:
+      true: ${PART == 'act' && STEP == 'reel'}
+    commands:
+      - assertVisible: "${REEL_TEXT}"
+      - tapOn: "Unlike"
+      - extendedWaitUntil:
+          visible: "Like"
+          timeout: 15000
+      - tapOn: "Like"
+- runFlow:
+    when:
+      true: ${PART == 'act' && STEP == 'story'}
+    commands:
+      - assertVisible:
+          id: "story-play"
+      # A reply, not the heart: in Expo Go the floating developer button lies over the Story's heart, and a tap there
+      # opens its menu. The reply's row rides above the keyboard, clear of it.
+      - tapOn: "Reply to ${ORG_FIRST}"
+      - inputText: "Still on?"
+      - tapOn: "Send reply to ${ORG_FIRST}"
+- runFlow:
+    when:
+      true: ${PART == 'act' && STEP == 'message'}
+    commands:
+      - assertVisible: "Following"
+      - tapOn: "Message"
+# The notice: what went, why as far as anyone is told, and that nothing was sent. Acknowledged, the screen is without it:
+# the post's page says so in the post's place; the Reel's viewer moves on to the next Reel, or says there is none.
+- runFlow:
+    when:
+      true: ${PART == 'act' && STEP != 'story' && STEP != 'message'}
+    commands:
+      - extendedWaitUntil:
+          visible: "This post is no longer available"
+          timeout: 20000
+      - assertVisible: "It was removed, or the account that posted it is closed. Nothing was sent."
+      - takeScreenshot: e2e/screenshots/09-notice-${STEP}
+      - tapOn: "OK"
+      - extendedWaitUntil:
+          notVisible: "It was removed, or the account that posted it is closed. Nothing was sent."
+          timeout: 15000
+      - extendedWaitUntil:
+          notVisible: "${ORG_POST_TEXT}"
+          timeout: 15000
+      - extendedWaitUntil:
+          notVisible: "${REEL_TEXT}"
+          timeout: 15000
+      - takeScreenshot: e2e/screenshots/09-after-${STEP}
+- runFlow:
+    when:
+      true: ${PART == 'act' && (STEP == 'like' || STEP == 'comment' || STEP == 'save')}
+    commands:
+      - assertVisible: "This post is no longer available"
+      - assertNotVisible: "Post comment"
+- runFlow:
+    when:
+      true: ${PART == 'act' && STEP == 'story'}
+    commands:
+      - extendedWaitUntil:
+          visible: "This story is no longer available"
+          timeout: 20000
+      - assertVisible: "It was removed, or the account that shared it is closed. Nothing was sent."
+      - takeScreenshot: e2e/screenshots/09-notice-story
+      - tapOn: "OK"
+      # Its page went and, being the last, the viewer closed.
+      - extendedWaitUntil:
+          notVisible:
+            id: "story-play"
+          timeout: 15000
+      - assertNotVisible: "Reply to .*"
+      - takeScreenshot: e2e/screenshots/09-after-story
+# The profile's Message button: no chat is opened with a closed account, said as the account going, and the profile goes.
+- runFlow:
+    when:
+      true: ${PART == 'act' && STEP == 'message'}
+    commands:
+      - extendedWaitUntil:
+          visible: "This account is no longer available"
+          timeout: 20000
+      - assertVisible: "It was closed or removed. Nothing was sent."
+      - takeScreenshot: e2e/screenshots/09-notice-message
+      - tapOn: "OK"
+      - extendedWaitUntil:
+          visible: "Profile not found"
+          timeout: 15000
+      - assertNotVisible: "Following"
+      - assertNotVisible: "Message"
+      - takeScreenshot: e2e/screenshots/09-after-message

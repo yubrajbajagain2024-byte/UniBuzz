@@ -90,6 +90,11 @@ export const RESET_REQUESTED = "If there's an account for that email, we've sent
 export const RESET_LINK_EXPIRED = "This link has expired or was already used. Request a new one and open it within an hour.";
 export const PASSWORD_CHANGED = "Your password is changed.";
 
+/** What a wrong or stale code from an email is answered with. */
+export const CODE_REFUSED = "That code is wrong or has expired. Check it, or ask for a new one.";
+/** Migration 82's rule on auth.users: an organization registered with a university address keeps one. */
+export const ORGANIZATION_EMAIL_REFUSED = "Your organization is registered with a university address, so the new one must be at your own university's domain too.";
+
 /**
  * Supabase Auth's answers in the person's words. Never says whether an account exists: "Invalid login credentials" is
  * what Supabase answers for a wrong password and for an unknown email alike, and the words here keep it that way.
@@ -102,6 +107,9 @@ export function authErrorMessage(message: string): string {
   // the sign-in with "User is banned": say what it means instead of echoing that.
   if (/banned/i.test(message)) return "This account is suspended. Check the notice in your profile or contact support.";
   if (/different from the old password/i.test(message)) return "Choose a password you haven't used before.";
+  if (/already been registered|already registered|email.*exists/i.test(message)) return "That address already has a UniBuzz account.";
+  if (/token has expired or is invalid|otp.*(expired|invalid)/i.test(message)) return CODE_REFUSED;
+  if (/university email can only change/i.test(message)) return ORGANIZATION_EMAIL_REFUSED;
   if (/auth session missing|session.*(expired|missing)|not authenticated|invalid.*token/i.test(message)) return RESET_LINK_EXPIRED;
   return message;
 }

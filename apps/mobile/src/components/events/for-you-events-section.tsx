@@ -27,7 +27,7 @@ const FEW_FOLLOWS = 3;
 const NO_CONTEXT: ForYouContext = {};
 
 /**
- * For you, the Events screen's first page: the campus's upcoming events in the order the ranking puts them for this person
+ * For you, the Events screen's first page: the campus's upcoming official events in the order the ranking puts them for this person
  * (rankEvents in packages/shared: picked interests, what they keep saving and opening, the organizations they follow,
  * how soon, how many others saved it), narrowed by the bar's filters like the All page. Signed out, or with nothing
  * known yet, it is soonest-and-most-saved first. Until interests are picked it asks once, in a single line that opens
@@ -48,7 +48,8 @@ export function ForYouEventsSection({ active, topInset, onScroll, universityId, 
     const now = Date.now();
     const range = eventDateRange(dateFilter, now, timeZone);
     const [events, ctx] = await Promise.all([
-      listEvents(supabase, { universityId, from: iso(range.from), to: iso(range.to), categories, q: q || undefined, limit: FOR_YOU_EVENTS_POOL }),
+      // Official events only (migration 82): what students post themselves has its own page, Unofficial.
+      listEvents(supabase, { universityId, official: true, from: iso(range.from), to: iso(range.to), categories, q: q || undefined, limit: FOR_YOU_EVENTS_POOL }),
       me ? getForYouContext(supabase, me).catch(() => NO_CONTEXT) : Promise.resolve(NO_CONTEXT),
     ]);
     return { events, ctx, now };

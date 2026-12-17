@@ -16,8 +16,9 @@ src/app/compose/  the create flow behind Create and every "+": camera → edit �
 src/app/create/   per-kind entry points: post, reel, buzz, apartment, roommate, item
 src/app/…         buzz, messages, posts, reels, apartments, roommates, marketplace, profile, follows,
                   call, snap, stories, topics, settings, notifications, saved, find-people, events
-                  (an event, saved, interests, new, edit; the For you | All events screen is the tab),
-                  organizations (page, new, edit, members), (auth)/forgot-password,
+                  (an event, saved, interests, new, edit; the For you | Official | Unofficial screen is the tab),
+                  organizations (page, new, edit, members), organization (an organization account's own
+                  screen: its details, its owner or handing over, its sign-in email, what it waits for), (auth)/forgot-password,
                   reset-password (a recovery link that opens the app; Change password)
 src/lib/          app-only helpers: calls.ts, home-scope.ts, stories-store.ts, event-saves-store.ts,
                   organization-follows-store.ts, campus-time-zone.ts, supabase.ts, dev-overrides.ts, …
@@ -30,6 +31,18 @@ e2e/              Maestro flows (flows/*.yaml, run.sh), seed and lifecycle scrip
   `scripts/check-route-guard.mjs` (run by the root's `npm run typecheck` and `npm run check`) fails otherwise. Logging in or out needs no
   navigation of its own; the groups switch by themselves. A link opened signed out is remembered
   (`src/app/+native-intent.tsx`, `src/lib/link-target.ts`) and opened after logging in.
+- **Kept out on purpose is a notice, never an error.** `useAccountAccess()` (`src/lib/account-access.ts`, over
+  `accountAccess()` in `packages/shared`) says what the signed-in account opens: Buzz, Explore, Orbit, starting chats.
+  A screen it may not open draws `AccessNotice` (`src/components/access-notice.tsx`) in its place, before asking the
+  database for anything, and a button that would only meet the database's refusal is not offered, or says why
+  (`orbitReadOnlyAlert`). Take the words from `packages/shared/src/account-access.ts`, never write them in a screen.
+  `scripts/check-account-access.mjs` (run by the root's `npm run typecheck` and `npm run check`) fails when a listed
+  screen stops asking: add a new Buzz, Explore or create screen to its lists. A camera opens only under `compose/`,
+  whose layout is the gate for an organization that only reads Orbit.
+- **Gone is said, and leaves the screen.** A screen that draws other accounts' posts, Stories or people leaves out
+  what `useAvailability()` says is gone (`src/lib/content-availability.ts`: an organization account that closed while
+  the app was open, heard once over Realtime, never polled), and a write it sends passes its refusal to
+  `noteRefusedWrite()` before any error of its own: that is the notice "no longer available", in `packages/shared`'s words.
 
 ## Commands (from `apps/mobile/`)
 
@@ -120,6 +133,14 @@ Why each exists: [docs/decisions.md](../../docs/decisions.md).
 - The iOS Simulator has no VoiceOver: check VoiceOver on a real iPhone.
 - Simulator: `e2e/run.sh e2e/flows/00-signed-out.yaml` (Maestro), with data from
   `node e2e/sim-seed.mjs`; remove it afterwards with `node e2e/sim-cleanup.mjs`.
+- Password recovery in the app: flows 05 (it sends one email: staging's mail must be caught) then 06, with the account
+  and both links from `node e2e/recovery-account.mjs`; the commands are in README.md, "The Maestro flows". Maestro needs
+  Java 17 (`JAVA_HOME`); `METRO_PORT` names a dev server that is not on 8081. Log out in the app before deleting the
+  account, and remove the run's folder under `~/.maestro/tests/`: it keeps the link.
+- A hidden organization in the app: flows 07 (shown) and 08 (hidden, on the screens 07 left open: `KEEP_APP=1` keeps
+  `run.sh` from relaunching), with `node e2e/organization-hidden.mjs` (`seed`, `values`, `login`, `hide`, `show`, `rows`);
+  `e2e/organization-missed.sh` runs flow 09 for a screen that missed the closing (`hide --unannounced`), one tap a run.
+  Staging needs migration 82 and the open organization the website's walk leaves (README.md, "The Maestro flows").
 - `e2e/snap-lifecycle.mjs` and `e2e/call-lifecycle.mjs` run between two real accounts.
 - **Without a staging ref these scripts create throwaway accounts and data on the live project**
   (they need `SUPABASE_ACCESS_TOKEN`), so they are production writes. Always clean up afterwards.

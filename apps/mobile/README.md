@@ -710,9 +710,11 @@ activity line. Builds from before it meet on the old public presence channel, so
 longer see each other online and they show no last-seen times, and their Settings can no longer turn activity status back
 on: publish this code (`npx eas-cli@latest update --channel preview`) right after applying it.
 
-The Maestro flows in `e2e/flows/` check this in Expo Go on the booted iOS Simulator and save
-screenshots to `e2e/screenshots/`. They need [Maestro](https://maestro.mobile.dev) installed in
-`~/.maestro`, `npx expo start` running, and seeded test data:
+The Maestro flows in `e2e/flows/` check this in Expo Go on the booted iOS Simulator and take
+screenshots (Maestro 2 keeps them under `~/.maestro/tests/<run>/`, with debug files that hold whatever a flow was
+given: remove a run's folder after a flow that took a link or a password). They need
+[Maestro](https://maestro.mobile.dev) installed in `~/.maestro`, Java 17 or newer (`JAVA_HOME`), `npx expo start`
+running (`METRO_PORT` when it is not on 8081), and seeded test data:
 
 ```bash
 cd apps/mobile
@@ -722,6 +724,51 @@ EMAIL=... PASSWORD=... e2e/run.sh e2e/flows/01-signed-in.yaml   # your own profi
 SUPABASE_ACCESS_TOKEN=sbp_... node e2e/sim-seed-thread.mjs   # nested replies and votes for 03-buzz-thread.yaml (Buzz v2 writes are service-role only)
 SUPABASE_ACCESS_TOKEN=sbp_... node e2e/sim-cleanup.mjs  # removes the test data afterwards
 ```
+
+Password recovery has its own two flows and its own account, on staging only, while staging's mail is caught by the
+sandbox (`node scripts/mail-sandbox.mjs`; each run of 05 sends one email):
+
+```bash
+cd apps/mobile                                          # SUPABASE_ACCESS_TOKEN, STAGING_SUPABASE_REF, MAILTRAP_API_TOKEN and MAILTRAP_SANDBOX_ID in the environment
+eval "$(node e2e/recovery-account.mjs env)" && npx expo start --go --port 8082   # Metro with staging's public keys
+EMAIL="$(node e2e/recovery-account.mjs create)"         # a confirmed student at a made-up address; no email
+METRO_PORT=8082 e2e/run.sh e2e/flows/05-password-recovery.yaml -e EMAIL="$EMAIL"   # Log in → Forgot password? → Send reset link → "Check your email"
+RESET_LINK="$(node e2e/recovery-account.mjs link "$EMAIL")"   # the caught email's link, followed: the app's address with its session
+USED_LINK="$(node e2e/recovery-account.mjs used "$EMAIL")"    # the same link a second time: the app's address with Auth's refusal
+METRO_PORT=8082 e2e/run.sh e2e/flows/06-password-reset-link.yaml -e RESET_LINK="$RESET_LINK" -e USED_LINK="$USED_LINK" -e NEW_PASSWORD=…   # the form, a mismatch refused, the password saved, signed in, the used link expired
+node e2e/recovery-account.mjs delete "$EMAIL"           # log out in the app first, or it keeps a dead session
+```
+
+The link reaches the form only with the session as its query: Expo Router drops what follows a native link's `#`
+before a screen sees it. No email leads to the app's reset screen today; the app asks for a link to the website's page.
+
+An organization account hidden while the app has its screens open has three flows, a helper and a driver, on staging
+only, with migration 82 applied there and the organization left open by the website's walk
+(`STOP_AFTER="it likes a student's post and comments on it" … node apps/web/e2e/organization-accounts.mjs`):
+
+```bash
+cd apps/mobile                                          # SUPABASE_ACCESS_TOKEN and STAGING_SUPABASE_REF in the environment; Metro on 8082 with staging's keys
+node e2e/organization-hidden.mjs seed                   # its Reel and Story; the student Cara follows it, liked its Reel, saved its post, commented on it, sent its post to Bob as a chat card
+eval "$(node e2e/organization-hidden.mjs values)"       # ORG, ORG_FIRST, ORG_POST_TEXT, REEL_TEXT, ORG_POST, REEL, ORG_PROFILE, CHAT
+xcrun simctl openurl booted "$(node e2e/organization-hidden.mjs login)"   # signs Cara in, once the app is open
+E="-e ORG=$ORG -e ORG_FIRST=$ORG_FIRST -e ORG_POST=$ORG_POST -e REEL=$REEL -e ORG_PROFILE=$ORG_PROFILE -e CHAT=$CHAT"   # plus -e ORG_POST_TEXT="…" -e REEL_TEXT="…", quoted
+METRO_PORT=8082 e2e/run.sh e2e/flows/07-organization-shown.yaml $E …    # Home, the profile's Liked and Saved tabs, the chat card, Saved, its Reel, its post, its Story paused: all left open
+node e2e/organization-hidden.mjs hide                   # staff hide it; the database announces it; the app is not touched
+KEEP_APP=1 METRO_PORT=8082 e2e/run.sh e2e/flows/08-organization-hidden.yaml $E …   # every screen left open is without it, with no tap and no pull
+node e2e/organization-hidden.mjs rows                   # as before 08: it only looks
+node e2e/organization-hidden.mjs show && node e2e/organization-hidden.mjs seed   # shown again; 07 passes again
+METRO_PORT=8082 e2e/organization-missed.sh              # a screen that missed the announcement: 09, once for a like, a comment, a save, a Reel's like, a reply to a Story and Message on the profile
+```
+
+Flow 08 reads the screens flow 07 left open, so `KEEP_APP=1` keeps `run.sh` from relaunching the app.
+`organization-missed.sh` runs `09-organization-missed.yaml` in two parts for each tap: the screen is opened while the
+organization is shown, the organization is then hidden with `hide --unannounced` (the row written with the
+announcement's trigger off for that one transaction, as a phone that was asleep meets it), and the tap is refused by the
+database: the app says "This post is no longer available" (the Story, the account), why, and "Nothing was sent.", and
+the post leaves. One tap a run, since the first refusal takes everything the organization posted off every screen. The
+Story's step is a reply, not the heart: in Expo Go the floating developer button lies over the Story's heart. It ends
+with the organization shown. Log out in the app before the accounts are deleted (`organization-e2e-accounts.mjs
+delete`), and roll the migrations back on staging.
 
 The flows that like, vote or post (01 to 03) only ever act as a seeded `ui-sim-…` account and
 stop if someone else is signed in on the simulator (they read the email on the account sheet behind your name on the

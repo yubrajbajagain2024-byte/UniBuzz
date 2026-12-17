@@ -84,7 +84,7 @@ Housing is one main tab, labelled **Explore** in the bar with a compass icon, wi
 ## Events
 
 Events is the website's fourth tab and, in the app, the calendar beside the magnifier in Home's top bar (a screen with Back, above the tabs). It shows the campus's events in one place and lets people save them, share
-them, register and follow the organizations behind them. Two pages sit under the title, **For you | All events**, with the
+them, register and follow the organizations behind them. Three pages sit under the title, **For you | Official | Unofficial** (until migration 82, For you | All events), with the
 inbox's search box and one row of pills under them: the date pills (Upcoming, Today, This week, Weekend) and the category
 pills (Academic, Career, Social, Sports, Music, Arts, Tech, Wellness, Cultural, Service, Faith, Other). Every time is shown on
 the campus's own clock (`universities.timezone`).
@@ -124,6 +124,145 @@ two-factor sign-in like the rest of the console.
 
 **Multi-campus.** Every event, feed and organization belongs to a university; every university has a time zone; the
 Events shows the signed-in student's campus. A new campus is a seed row with its zone.
+
+### Organization accounts and students' events (migration 82; on production since 2026-12-17)
+
+**Two ways to sign up.** Sign-up has a Student | Organization choice (`/signup?as=organization`; the app's sign-up
+screen). An organization (a club, a student organization, a department or the university) gives its name, type,
+campus, an official email (any address, Gmail and Outlook included), a password, and optionally a website, phone,
+location, about text and services; and the UniBuzz username of its **account owner**, who must already have a verified
+student or staff account. The form's values travel as the account's metadata (`organizationSignUpMetadata`), from which
+the database's sign-up trigger makes a `profiles` row with `role = 'organization'` and an `organizations` row whose
+`account_id` is that profile. Hours (the business hours format) are added after signing in.
+
+**Opening the account.** The named owner is told only once the address is confirmed and the account signs in
+(`organization_account_open()`), and accepts or declines on the organization's page (`organization_owner_respond`).
+Staff verify the organization in the console after that; the database refuses to verify one whose owner has not
+accepted. Until both happened the account is closed: the website sends it to `/organization` and the app shows the
+same screen instead of the tabs (what is waiting, its details, naming another owner, Log out), its profile and its
+organization show to itself, its owner and staff only, and the database refuses it the student side. An owner who
+steps down unverifies the organization (its events wait) until another accepts and staff approve again.
+
+**What a closed account posted goes with its profile.** An account that was open and is closed again (its owner
+stepped down, staff unverified or hid its organization) keeps its rows, but students stop reading them: its posts,
+Reels, Stories and comments are read only where its profile is (`organization_author_visible()`, a restrictive read
+policy on `feed_posts`, `post_comments` and `stories`), and so are its name under a post as "Liked by" and the parts
+of its profile (`can_view_profile_section()`). The person it named and staff still read them, as they read the
+profile; everything returns when the account opens again. Hidden, it takes nothing new either: a like, a comment, a
+reply, a vote, a save, a view, a report, a card of it sent into a chat or a follow of the account, from anyone who
+may not read it, is refused as the row is written (`block_hidden_organization_writes()`, a trigger on `post_likes`,
+`post_comments`, `post_comment_votes`, `saved_listings`, `post_views`, `story_likes`, `story_views`, `reports`,
+`follows` and `messages`), which is what a screen opened before the closing meets; taking something back still works. The feed's and the comments' queries ask for the author as
+a condition of the row (`FEED_POST_SELECT` and `COMMENT_SELECT`, `!inner`), so a screen is never handed a post or a
+comment with nobody on it. Not hidden: a post's like count still includes the closed account's like, and a
+notification already delivered keeps the words it was written with.
+
+**Screens that were already open.** Both rules act on the next query or the next tap; a feed drawn before the closing
+would keep the card. So the database says when it happens: `organizations_announce_visibility()` (a trigger on
+`organizations`) sends `{ account_id, owner_id, open }` once, on Realtime's private topic `organizations:visibility`,
+whenever the answer to "verified, active, owner accepted" changes. Each app joins that topic once a session
+(`watchOrganizationVisibility()` in `packages/shared`; `ContentAvailabilityWatch` in the website's layout,
+`useOrganizationVisibilityWatch()` in the app's session) and keeps a record of what is gone (`contentAvailability`):
+the account's posts, Reels, Stories, comments, profile and search results leave every open screen, with no request to
+the database, and a post's own page, a Reel and a profile say "This post is no longer available" / "This account is
+no longer available" in their place. An opening is announced the same way: what a screen still holds shows again, and
+the next query brings the rest. Students and open organizations may listen (`organization_visibility_listener()`, a
+select policy on `realtime.messages`); staff, a business, a closed organization and a signed-out client may not, and
+nobody may send; the account itself and its owner ignore an announcement about their own account. Nothing polls. A
+screen that missed the announcement (the app was asleep, the socket was down: announcements are not replayed) learns
+from the refusal instead: the write rule's error carries `hint = 'content_unavailable'`, which `isContentUnavailable()`
+reads (with Trust & Safety's `not_found` for a report), and the like, comment, vote, save, follow, report, Story like
+or reply, or chat card answers "This post is no longer available. It was removed, or the account that posted it is
+closed. Nothing was sent." (`refusedNotice()`; an alert in the app, a bar at the foot of the page on the website) and
+the post leaves. The hint means the account is closed, so that screen drops all of the account's content; a report's
+`not_found` drops the one post. A first chat with a closed account is refused with the same hint
+(`conversation_members_skip_organization()`: the sentence a missing account gets, "User not found", kept), so the
+Message button on a profile, a post or a Reel says "This account is no longer available … Nothing was sent." and a
+first reply to its Story says the Story is no longer available (`sendStoryReply()` keeps the hint). Known and left: a card of its post already in a chat is drawn "Post no longer
+available" only on a screen that knows (a chat opened later draws the stored snapshot; its tap opens "no longer
+available"), and staff, who still read the content, keep it on their screens.
+
+**Staff, in the Master Admin Portal.** Content → Organizations (`apps/admin/src/app/(admin)/organizations/page.tsx`)
+lists every organization a member of staff may act on (all of them, or their campuses'), by standing (All, Awaiting
+verification, Verified, Hidden) and by name, with Verify or Unverify and Hide or Restore on each row
+(`OrganizationRow`, `OrganizationReview`); Support keeps its short list of the ones asking to be verified. The page
+asks for the `content.view` permission and the second factor like every page there, the buttons go through
+`events_console_set_organization()`, which checks both again in the database, keeps a campus admin to their campuses
+and writes the audit log with the note typed beside the button. Hide and Unverify ask first when the account is open
+to students, since its content leaves the app at once.
+
+**What an open organization account is.** A student-side account with a student's profile layout, whose name, picture
+and about are its organization's (edited in Organization details, kept in step by the database). Its profile adds a
+panel: type, verified mark, "Run by" the owner, website, contact email, phone, location, hours and services. It has no
+Explore (no tab, no listing in Create), no classes or course chats, no Buzz (no tab,
+page or composer), and it does not start conversations or join groups: it
+answers students who wrote first. It keeps follows, saved posts and Events, and Orbit as the next paragraph says.
+
+**Kept out is said, not failed.** `accountAccess(role, orbit)` in `packages/shared/src/account-access.ts` is the one
+answer the website, the app and the staff views ask for what an account opens (Buzz, Explore, starting chats, Orbit,
+events), and `ACCESS_NOTICES` beside it holds the words. An address the account may not open shows a notice, never
+the screen's error state: the website sends it Home with the notice (`/?notice=buzz` or `explore`,
+`refuseOrganizationAccount()`), the app draws `AccessNotice` in the screen's place (`useAccountAccess()`), and both
+draw the database's "Buzz is for students." as that notice, without a retry, should it arrive anyway
+(`isBuzzStudentsOnly`). `scripts/check-account-access.mjs`, run by `npm run typecheck` and `npm run check`, fails when
+a screen stops asking.
+
+**Orbit depends on the address the account is registered with** (`organization_orbit_ok()`, asked at each write).
+Confirmed and at its own campus's domain, the organization posts and interacts on Orbit like a student: posts, Reels,
+Stories, likes, comments. With any other address it reads Orbit and posts events, nothing else; likes and comments on
+events still pass, since events are its own ground. `organization_account_open()` tells the account which
+(`orbit`), the apps offer it nothing it cannot do (Create offers events alone; the app's create flow, the story
+tray's "+" and an empty profile's "Create post" are not offered; Home says why, with the way to change the address),
+a like or a comment on a post tells it why and sends nothing, and the database answers a
+refused write with one sentence (`ORGANIZATION_ORBIT_READ_ONLY` in `packages/shared/src/business.ts` has the same
+words). Staff see which it is beside the account's address, in the same words in the console and the Master Admin
+Portal (`organizationOrbitLabel`).
+
+**Changing the address** (the account page's "Sign-in email"; `requestEmailChange` and `confirmEmailChange` in
+`packages/shared/src/queries/auth.ts`). The apps take only an address at the organization's own campus. Supabase Auth
+emails a code to the new address and, where the project has "Secure email change" on (staging has, as of 2026-12-16),
+another to the current one; `auth.users.email` changes only once every code asked for was entered, and the next write
+on Orbit is then allowed with nothing to switch. **The project's "Change email address" template must print the code**
+(`{{ .Token }}`): Supabase's default prints a link only (staging's did, 2026-12-16; production's was not read). The
+code's length is the project's own setting (eight digits on staging). **A university address is kept**
+(`organization_email_guard()`, a trigger on `auth.users`): once the account is registered with an address at its own
+campus's domain, the database refuses a change to any other kind, whoever asks, the admin API included, and refuses it
+already on the address Auth holds until its codes are entered (`auth.users.email_change`), so no code is sent. It may
+still change to another address at the same campus. An account on an outside address is not held by the database (the
+apps offer it a university address only). The database's owner lifts the rule for one transaction by setting
+`app.organization_email` to `on`.
+
+**The sign-in email is not the public contact email.** The first is the account's own (`auth.users.email`: it logs
+in, receives the codes and decides Orbit); the second is `organizations.contact_email`, shown on the profile and
+edited in Organization details as "Public contact email". Changing one leaves the other, and the "Sign-in email"
+section says which address the profile shows (`contactEmailLine`). After a confirmed change, when the profile still
+shows the address the account signed in with before (`contactEmailIsStale`), both apps offer to show the new one
+there; nothing changes it unasked.
+
+**Handing the account over** (`organization_account_set_owner()` on a verified organization). The account names
+another verified student or staff member, and **two people must agree**: the person named, and the owner in place
+(`organization_handover_respond()`, each from the organization's page; `organization_handovers_mine()` lists the
+request for those two alone, with the side each is on and who has agreed; it lives in `organization_handovers`, closed
+to the API). The organization's own login can agree for neither, so holding that login is not enough to move the
+account. Where the owner cannot be reached (graduated, the account lost or deleted), a member of staff who may verify
+that organization agrees in their place (`events_console_handover()`, audited: the platform's staff, or a campus admin
+for their campus; never for a hand-over that names themselves), from the website's console (Events, Organizations) or
+the Master Admin Portal (Support). Either person declining, or staff refusing, ends it. Until both have agreed, the
+owner people see and the account's standing stay as they are; then the new owner replaces the old one on the profile
+and every event at once, the organization stays verified, and the owner before is told and is no longer among its
+people. An agreement is for the person named: naming someone else starts over. One request an hour, counted in
+`organization_handover_asks` (closed to the API; one row an organization, which taking a request back, a decline and
+staff ending it all leave in place), apart from `organizations.owner_invited_at`, the clock of the owner's first
+invitation; the account can take one back until it has happened.
+
+**Events.** Three tabs: **For you** (ranked, official events only), **Official** (the campus calendars and verified
+organizations) and **Unofficial** (students' own). Any verified student may post an event of their own
+(`events.source = 'student'`, `author_id`): it shows at once on their campus, at most five a day; an organization
+account's event is its organization's. Every card and page says who posted it (`eventHost` in
+`packages/shared/src/events.ts`): the organization and the person who runs its account, or the student. Events are
+reported like posts (`'event'` in the report types) and a removed one is hidden; a student's event never stands in
+for a calendar's in the feed sync. Organizations students made before keep working, their first owner shown as the
+person who runs them.
 
 ## Business portal
 
@@ -339,6 +478,8 @@ SUPABASE_ACCESS_TOKEN=sbp_xxx SUPABASE_PROJECT_REF=<ref> npm run db:check   # li
 6. Optional, recommended: **Authentication → Emails → Templates → Confirm signup**: replace the link with
    `{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=signup&next=/settings/profile?welcome=1`
    so confirmation links work from any device or browser.
+   For organization accounts to change their address by a code, **Change email address** must print `{{ .Token }}`
+   (see "Organization accounts and students' events" above).
 7. Optional: Google sign-in. In Google Cloud Console create OAuth credentials (Web application) with the redirect URI shown in **Supabase → Authentication → Providers → Google**, then paste the client ID and secret there and enable the provider.
 
 ### Configure the website

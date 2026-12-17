@@ -17,6 +17,8 @@ import { LISTING_WORDS, stepErrors, type ListingErrors } from "@/lib/listing-com
 import { useSession } from "@/lib/session";
 import { useListingUploads, useVerifiedCampus } from "@/lib/use-listing-compose";
 import { makeStyles } from "@/lib/theme-provider";
+import { NoExploreNotice } from "@/components/organization/no-explore-notice";
+import { useIsOrganizationAccount } from "@/lib/organization-account";
 
 const SLEEP = SLEEP_SCHEDULES.map((v) => ({ value: v, label: v }));
 const CLEAN = CLEANLINESS_LEVELS.map((v) => ({ value: v, label: v }));
@@ -32,7 +34,7 @@ const POST_TYPES: { value: "needs_room" | "has_room"; label: string }[] = [
  * price (or free), category, condition and where to pick it up. Next checks these fields and shows each problem under
  * its group; the pictures keep uploading meanwhile.
  */
-export default function ListingFormScreen() {
+function ListingFormContent() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const styles = useStyles();
@@ -151,3 +153,10 @@ const useStyles = makeStyles((colors) => ({
   screen: { flex: 1, backgroundColor: colors.bg },
   bar: { flexDirection: "row", gap: 10, paddingHorizontal: 16, paddingTop: 10, backgroundColor: colors.bg },
 }));
+
+/** Organization accounts have no Explore (migration 82; the database refuses them too): they get a notice here, students the screen above. */
+export default function ListingFormScreen() {
+  const organization = useIsOrganizationAccount();
+  if (organization) return <NoExploreNotice />;
+  return <ListingFormContent />;
+}

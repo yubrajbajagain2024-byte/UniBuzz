@@ -54,6 +54,50 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
 
 ## Open work, in priority order
 
+- **Organization accounts and students' events** (the owner's brief of 2026-12-15; branch `organization-accounts`,
+  draft PR #150): written for the database, the website, the app and both staff views; offline suites and a staging
+  rehearsal pass, the rehearsal with the two rules the owner set on 2026-12-16 (a hand-over needs the owner in place
+  to agree as well, or staff for them; a university address never goes back to another kind) and with 82 on top of
+  83, as production will take it (2026-12-16; staging left as found). **On production since 2026-12-17:** migration 82 went live at 09:10 UTC after a full backup, and Auth's mail moved to Resend (`noreply@unibuzz.win`, the change-of-address email printing its code) at 09:13 UTC, on the owner's approval of the whole release; the merge and the app's update follow in the same release ([migrations.md](migrations.md); docs/branches/organization-accounts.md, "The release"). **Still to be seen by the owner: an email arriving in a real mailbox, and an organization's change of address with both codes.** What the plan was, before it ran: a backup and
+  migration 82, applied alone (migration 83, Buzz for students only, went live ahead of it on 2026-12-16 and is on
+  `main`; this branch has `main` merged in); the "Change email address" email printing its code on production (read on 2026-12-16: it prints a link only, so the apps' code screen for that change does not work for a real person there yet). Then the merge, then the app's update (from the owner's Mac, whose installed packages are PR #142's: nothing of #142 needs merging for it). **Prepared as one release on 2026-12-17, approved by the owner the same day (about 09:00 UTC) and run from 09:07 UTC:** the steps are in docs/branches/organization-accounts.md, "The release". The screens
+  were looked at against staging twice on 2026-12-16. The first look (the website in a browser 23/23, the portal's
+  hand-over card and the app on an iPhone simulator by hand) found every rule holding and ten things in the wording
+  and the app's screens; all ten were fixed in the code the same day, each held by a test or a source guard (offline
+  suites and `npm run check` pass). The second, after the fixes: migration 82 as changed in place for one of them
+  (the hand-over's hour on a clock of its own) rehearsed 32/32, the website 31/31, the ten fixes seen in the app, the
+  portal's "Refuse", an organization's own post, like and comment through the screens, students' and business
+  accounts' checks passing with 82 applied; staging left as found. That second look also found a blocker, **fixed
+  the same day**: once an organization that had posted or commented on Orbit was closed again (its owner stepped
+  down), students' Home broke on the website and in the app, because its post stayed readable while its profile was
+  hidden. What an organization account posted now shows only where its profile does (migration 82, changed in place
+  once more), and the feed's queries ask for the author as a condition; offline suites pass, 82 as changed was
+  rehearsed on staging again (34/34, the website 32/32, a student's Home seen opening in the app) and staging left as
+  found. A review after that fix found the hidden content still took writes (a like, a comment, a save, a report, a
+  card in a chat, a follow, from a screen that kept the id): closed the same evening in migration 82 itself, by a
+  trigger on each table that holds an interaction; offline suites pass, and **that text was rehearsed on staging on 2026-12-17 (UTC)**:
+  38 passed, 0 failed through the apps' own calls, the website in a browser 34 passed, 0 failed, staging left as found.
+  Staging's built-in mailer was restricted by Supabase for bounced emails that our own test runs sent: test scripts
+  now send an email only while the project's mail is caught by a sandbox, and **staging's Auth mail goes to Mailtrap's
+  Email Sandbox since 2026-12-17** (the owner's account, free plan), its "Change email address" email printing the code.
+  With it a sign-up through the forms, its confirmation link and the reset link were seen going through for the first
+  time (the emails caught, their links opened). **Not verified: a change of address by the account's own request**, which
+  sends two emails at once; the free plan takes one every ten seconds and Auth answers 500 (tried once). Production's Auth
+  settings were read once on 2026-12-16 (read-only): its mail goes out through Gmail's SMTP from a personal mailbox;
+  the owner chose Resend for production's mail, from `noreply@unibuzz.win` (2026-12-17): `scripts/mail-production.mjs` applied it to production on 2026-12-17 at 09:13 UTC (Resend's SMTP with a sending-only key; no DMARC record for the domain yet; Resend's free plan sends 100 emails a day). The app's password-recovery flow ran on the simulator on 2026-12-17 with its
+  email caught (Maestro, now on the Mac: [testing.md](testing.md)); its reset screen reads a link that opens the running
+  app by its query only, which no email relies on today. Also run on 2026-12-17, on staging: the console's and the
+  portal's buttons for hiding an organization, and the app's screens left open when one is hidden. They showed three
+  things, **fixed the same day** on the owner's brief: a screen left open kept the hidden organization's card until
+  refreshed (the database now announces a closing once over Realtime and both apps drop its content from every open
+  screen, with no polling and no new query); a refused like or save sprang back without a word (every refused
+  interaction now says "… no longer available … Nothing was sent." and what was tapped leaves); the portal could not
+  restore an organization or hide a verified one (Content → Organizations lists every organization, with Verify or
+  Unverify, Hide and Restore, behind the same permission, second factor, campus scope and audit log). Migration 82
+  was changed in place a fourth time for it and **that text was rehearsed on staging on 2026-12-17**: 41 passed, 0
+  failed through the apps' own calls, the website 37 passed, the staff buttons 14 of 14, the app's flows 07 to 09 on
+  the simulator; one email step skipped each time (two emails at once); staging left as found. Still not seen at all:
+  a real mailbox, Android, a device, production's Realtime. State, open choices and gaps: [branches/organization-accounts.md](branches/organization-accounts.md).
 - **Signed in only and private uploads: follow-ups** (live since 2026-12-14, [history.md](history.md)): a recheck that
   old photo addresses stay refused signed out (the owner has the details); videos keep public Mux playback (signed
   playback is the owner's call); the Help & Support page needs a real contact address.

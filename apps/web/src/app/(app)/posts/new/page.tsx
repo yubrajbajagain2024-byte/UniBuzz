@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import { createPostAction } from "@/lib/actions/posts";
-import { getCurrentProfile, requireUser } from "@/lib/auth";
+import { getCurrentProfile, refuseReadingOrganization, requireUser } from "@/lib/auth";
 import { PostForm } from "@/components/home/post-form";
 
 export const metadata: Metadata = { title: "Create post" };
 
 export default async function NewPostPage() {
   const user = await requireUser("/posts/new");
+  await refuseReadingOrganization();
   const profile = await getCurrentProfile();
   const name = profile?.full_name || user.email?.split("@")[0] || "You";
   return (

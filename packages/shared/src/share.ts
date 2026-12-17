@@ -186,7 +186,9 @@ const errorWords = (e: unknown): string => (e instanceof Error ? e.message : typ
 export function shareFailureOf(error: unknown, shared: Pick<SharedPost, "target_type">): ShareFailure {
   const message = errorWords(error).trim();
   if (/can['’]t see this/i.test(message)) return { kind: "audience", message };
-  if (/no longer available/i.test(message)) return { kind: "gone", message };
+  // Gone by its sentence, or by the hint of migration 82's write rule on a closed organization's post or Story
+  // (CONTENT_UNAVAILABLE_HINT in content-availability.ts, spelled out: this module imports nothing at run time).
+  if (/no longer available/i.test(message) || (error as { hint?: unknown } | null)?.hint === "content_unavailable") return { kind: "gone", message };
   if (shared.target_type === "story" && (MISSING_TABLE.has(errorCode(error)) || (errorCode(error) === "23514" && message.includes("messages_shared_post_check")))) {
     return { kind: "not_ready", message: STORY_ACTIONS_NOT_READY };
   }

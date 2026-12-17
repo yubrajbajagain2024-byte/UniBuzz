@@ -81,8 +81,8 @@ export function ReelCard({
   const isMine = currentUserId === reel.author.id;
   const isTour = reel.sourceType !== "post";
   const path = reelPath(reel);
-  const like = useLikeToggle(reel.sourceType, reel.sourceId, { liked: reel.likedByMe, likes: reel.likes }, signedIn);
-  const save = useSaveToggle(reel.sourceType, reel.sourceId, reel.savedByMe, signedIn);
+  const like = useLikeToggle(reel.sourceType, reel.sourceId, { liked: reel.likedByMe, likes: reel.likes }, signedIn, reel.author.id);
+  const save = useSaveToggle(reel.sourceType, reel.sourceId, reel.savedByMe, signedIn, reel.author.id);
   const shareDialog = useShareDialog(path);
   /** A posted reel's link (migration 44; video tours have none), and who may comment on it and share it. */
   const link = postLink(reel.link);

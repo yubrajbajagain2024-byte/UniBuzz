@@ -25,6 +25,8 @@ export default function ResetPasswordScreen() {
   const router = useRouter();
   // What the link brought: its query, as the router hands it over (a link's `url` event fires before this screen mounts
   // its own listener, so Linking.useURL alone would miss it), and the whole address, for a fragment on a cold start.
+  // A link that opens the app while it runs is read by its query alone: Expo Router drops what follows a native link's
+  // # on the way to a screen, so such a link must carry the tokens as its query.
   const { user, loading } = useSession();
   const params = useLocalSearchParams<Record<string, string>>();
   const query = new URLSearchParams(Object.entries(params).filter((e): e is [string, string] => typeof e[1] === "string")).toString();

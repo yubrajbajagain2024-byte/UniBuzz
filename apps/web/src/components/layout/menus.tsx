@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { Bookmark, Building2, ChevronDown, Clapperboard, LogOut, MessagesSquare, PenSquare, Plus, Settings, ShoppingBag, User, Users } from "lucide-react";
+import { Bookmark, Building2, CalendarPlus, ChevronDown, Clapperboard, LogOut, MessagesSquare, PenSquare, Plus, Settings, ShoppingBag, User, Users } from "lucide-react";
 import { signOutAction } from "@/lib/actions/auth";
 import { cn } from "@/lib/utils";
 import { Avatar } from "@/components/ui/avatar";
@@ -77,7 +77,11 @@ function MenuLink({ href, icon: Icon, children, onClick }: { href: string; icon:
   );
 }
 
-export function CreateMenu() {
+/**
+ * What an account may create: everything for a student; no listing and no Buzz for an organization (`explore`,
+ * `buzz`); and for an organization that only reads Orbit (`orbit` false), events alone.
+ */
+export function CreateMenu({ explore = true, buzz = true, orbit = true }: { explore?: boolean; buzz?: boolean; orbit?: boolean }) {
   return (
     <Dropdown
       label="Create"
@@ -92,25 +96,38 @@ export function CreateMenu() {
       {(close) => (
         <>
           <p className="px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Create</p>
-          <MenuLink href="/posts/new" icon={PenSquare} onClick={close}>
-            Post
+          {orbit ? (
+            <>
+              <MenuLink href="/posts/new" icon={PenSquare} onClick={close}>
+                Post
+              </MenuLink>
+              <MenuLink href="/reels/new" icon={Clapperboard} onClick={close}>
+                Reel
+              </MenuLink>
+            </>
+          ) : null}
+          {buzz ? (
+            <MenuLink href="/buzz/new" icon={MessagesSquare} onClick={close}>
+              Buzz, anonymous
+            </MenuLink>
+          ) : null}
+          <MenuLink href="/events/new" icon={CalendarPlus} onClick={close}>
+            Event
           </MenuLink>
-          <MenuLink href="/reels/new" icon={Clapperboard} onClick={close}>
-            Reel
-          </MenuLink>
-          <MenuLink href="/buzz/new" icon={MessagesSquare} onClick={close}>
-            Buzz, anonymous
-          </MenuLink>
-          <div className="my-1 h-px bg-gray-100" />
-          <MenuLink href="/apartments/new" icon={Building2} onClick={close}>
-            Apartment listing
-          </MenuLink>
-          <MenuLink href="/roommates/new" icon={Users} onClick={close}>
-            Roommate post
-          </MenuLink>
-          <MenuLink href="/marketplace/new" icon={ShoppingBag} onClick={close}>
-            Marketplace item
-          </MenuLink>
+          {explore ? (
+            <>
+              <div className="my-1 h-px bg-gray-100" />
+              <MenuLink href="/apartments/new" icon={Building2} onClick={close}>
+                Apartment listing
+              </MenuLink>
+              <MenuLink href="/roommates/new" icon={Users} onClick={close}>
+                Roommate post
+              </MenuLink>
+              <MenuLink href="/marketplace/new" icon={ShoppingBag} onClick={close}>
+                Marketplace item
+              </MenuLink>
+            </>
+          ) : null}
         </>
       )}
     </Dropdown>

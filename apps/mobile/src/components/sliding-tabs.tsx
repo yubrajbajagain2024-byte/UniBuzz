@@ -126,10 +126,14 @@ export function SlidingTabs<T extends string>({
       centres.push(b.x + b.width / 2);
       widths.push(b.width);
     }
-    const inputRange = centres.map((_, i) => i * pageWidth);
+    // A row of one label (an organization's Home, which has no Buzz) has nowhere to slide: an interpolation needs two
+    // points, so its one place is given twice.
+    const one = centres.length === 1;
+    const inputRange = one ? [0, pageWidth] : centres.map((_, i) => i * pageWidth);
+    const along = <T,>(values: T[]): T[] => (one ? [values[0]!, values[0]!] : values);
     return {
-      translateX: scrollX.interpolate({ inputRange, outputRange: centres.map((c) => c - BASE_WIDTH / 2), extrapolate: "clamp" }),
-      scaleX: scrollX.interpolate({ inputRange, outputRange: widths.map((w) => (w * underlineShare) / BASE_WIDTH), extrapolate: "clamp" }),
+      translateX: scrollX.interpolate({ inputRange, outputRange: along(centres.map((c) => c - BASE_WIDTH / 2)), extrapolate: "clamp" }),
+      scaleX: scrollX.interpolate({ inputRange, outputRange: along(widths.map((w) => (w * underlineShare) / BASE_WIDTH)), extrapolate: "clamp" }),
     };
   }, [boxes, pageWidth, scrollX, sections.length, underlineShare]);
   const restWeight = weights ? { fontWeight: weights.rest } : null;

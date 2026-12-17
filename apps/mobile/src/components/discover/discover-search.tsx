@@ -7,6 +7,7 @@ import { PersonRow } from "@/components/person-row";
 import { useOpenTile } from "@/components/profile/profile-tile";
 import { useTileGrid, type GridCursor } from "@/components/profile/use-tile-grid";
 import { Chip, EmptyState, ErrorBanner } from "@/components/ui";
+import { accountAvailability, useAvailable } from "@/lib/content-availability";
 import { useQuery } from "@/lib/hooks";
 import type { ViewerOrigin } from "@/lib/reel-viewer";
 import { useSession } from "@/lib/session";
@@ -54,7 +55,8 @@ export function DiscoverSearch({ query }: { query: string }) {
   const people = useQuery(() => searchPeople(supabase, query, { limit: DISCOVER_PAGE.searchPeople, excludeIds: me ? [me] : [] }), [query, me]);
   const topics = useQuery(() => searchTopics(supabase, query), [query]);
   const posts = useTileGrid((cursor: GridCursor | null) => searchPostTiles(supabase, query, { cursor }), { resetKey: query, enabled: true });
-  const found = people.data ?? NOBODY;
+  // Without an account that closed while the results were on screen (lib/content-availability.ts).
+  const found = useAvailable(people.data ?? NOBODY, accountAvailability);
   const stats = useFollowStatsMany(found, me);
 
   const openTile = useOpenTile();

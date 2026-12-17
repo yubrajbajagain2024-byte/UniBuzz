@@ -468,3 +468,14 @@ its file in `branches/`.
   organization accounts' own checks for that suite (they need migration 82's file, so they go into PR #150 once `main`
   is merged into its branch), and the website's write API still moderating a refused account's text before the
   database refuses it.
+- **2026-12-17 09:10 UTC (03:10 CST):** migration 82 (`organization-accounts`: organization accounts and students'
+  events) went live alone, on the owner's approval of the whole release given that morning (one approval for the
+  backup, the migration, the mail, the merge and the app's update, at his request, in place of one a step). Before it:
+  the read-only look (production the same schema as the repo without 82; Realtime's `send()` and `messages` there),
+  a full backup (`before-migration-82`: 1,674 rows, 9 accounts, 108 files, 218 checksums equal); after it: the checks
+  in docs/migrations.md, every row count as before, no rollback.
+- **2026-12-17 09:13 UTC:** production's Auth mail moved from Gmail's SMTP and a personal mailbox to Resend's SMTP,
+  sender `UniBuzz <noreply@unibuzz.win>`, and its "Change email address" email prints the code the apps ask for
+  (`scripts/mail-production.mjs --apply --production`; the settings that decide who is confirmed untouched). Before
+  it Resend accepted one message from that sender to its own test sink. The settings replaced are kept on the
+  owner's Mac. Open that day: the owner's look at a real mailbox, and a DMARC record for `unibuzz.win`.

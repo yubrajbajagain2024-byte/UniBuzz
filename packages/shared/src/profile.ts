@@ -455,7 +455,7 @@ function firstImage(media: FeedMedia[]): { url: string | null; isVideo: boolean 
 }
 
 /** A post or reel as a grid square. Pass the media the app already builds for it (listingMedia). */
-export function tileFromFeedPost(post: Pick<FeedPostWithAuthor, "id" | "kind" | "body" | "pinned_at">, media: FeedMedia[], views: number | null = null): ProfileTile {
+export function tileFromFeedPost(post: Pick<FeedPostWithAuthor, "id" | "kind" | "body" | "pinned_at"> & { author_id?: string | null }, media: FeedMedia[], views: number | null = null): ProfileTile {
   const reel = post.kind === "reel";
   const { url, isVideo } = firstImage(media);
   const text = post.body?.trim() ? post.body.trim() : null;
@@ -463,6 +463,7 @@ export function tileFromFeedPost(post: Pick<FeedPostWithAuthor, "id" | "kind" | 
     key: `post:${post.id}`,
     type: reel ? "reel" : "post",
     id: post.id,
+    authorId: post.author_id ?? null,
     href: `/posts/${post.id}`,
     imageUrl: url,
     text,
@@ -480,6 +481,7 @@ export function tileFromListing(type: keyof typeof LISTING_BASES, row: { id: str
     key: `${type}:${row.id}`,
     type,
     id: row.id,
+    authorId: null,
     href: `${LISTING_BASES[type]}/${row.id}`,
     imageUrl: url,
     text: row.title?.trim() || null,

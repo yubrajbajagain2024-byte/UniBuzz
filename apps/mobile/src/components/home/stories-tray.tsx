@@ -4,6 +4,8 @@ import { useRouter } from "expo-router";
 import { STORY_RING, STORY_RING_GAP, type StoryGroup } from "@apartment-book/shared";
 import { Avatar } from "@/components/avatar";
 import { Icon } from "@/components/icon";
+import { useAccountAccess } from "@/lib/account-access";
+import { useAvailable } from "@/lib/content-availability";
 import { useSession } from "@/lib/session";
 import { handStories, useStories } from "@/lib/stories-store";
 import { auroraGradient } from "@/lib/theme";
@@ -22,11 +24,16 @@ const RING = AVATAR + 2 * (STORY_RING + STORY_RING_GAP);
  * It sits at the top of Orbit's card feed (ForYouSection). The row of rings white over the picture, with the "N new
  * stories" pill, is the full-screen Orbit's (components/home/stories-row.tsx), unmounted with it since 2026-11-24.
  */
+const storyGroupAuthor = (g: StoryGroup) => ({ authorId: g.author.id });
+
 export const StoriesTray = memo(function StoriesTray({ active = true }: { active?: boolean }) {
   const { user, profile } = useSession();
-  const groups = useStories(user?.id ?? null, active);
+  // Without the Stories of an account that closed while the tray was on screen (lib/content-availability.ts).
+  const groups = useAvailable(useStories(user?.id ?? null, active), storyGroupAuthor);
   const router = useRouter();
   const create = useCreateMenu();
+  // An organization that only reads Orbit has no story to share or to open: its own circle and its "+" are left out.
+  const { access } = useAccountAccess();
   const colors = useColors();
   const styles = useStyles();
   const mine = groups.find((g) => g.mine) ?? null;
@@ -54,6 +61,7 @@ export const StoriesTray = memo(function StoriesTray({ active = true }: { active
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.row}
         ListHeaderComponent={
+          !access.orbit && !mine ? undefined : (
           <Pressable
             onPress={() => (mine ? open(mine) : create())}
             style={({ pressed }) => [styles.item, pressed && styles.pressed]}
@@ -74,6 +82,7 @@ export const StoriesTray = memo(function StoriesTray({ active = true }: { active
               Your story
             </Text>
           </Pressable>
+          )
         }
         renderItem={({ item: g }) => (
           <Pressable

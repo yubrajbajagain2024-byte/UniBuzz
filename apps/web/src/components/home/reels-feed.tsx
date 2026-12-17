@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ChevronDown, ChevronUp, Clapperboard, Plus, X } from "lucide-react";
-import { ADS_EVERY, ADS_FIRST_AFTER, adSlotCount, getApartmentsByIds, homeSectionHref, interleaveAds, listFeedAds, listReels, reelPath, REELS_PAGE_SIZE, type BusinessSummary, type FeedAd, type Reel } from "@apartment-book/shared";
+import { ADS_EVERY, ADS_FIRST_AFTER, adSlotCount, getApartmentsByIds, homeSectionHref, interleaveAds, listFeedAds, listReels, reelAvailability, reelPath, REELS_PAGE_SIZE, type BusinessSummary, type FeedAd, type Reel } from "@apartment-book/shared";
 import { createClient } from "@/lib/supabase/client";
+import { useAvailable } from "@/components/layout/content-availability";
 import { LinkButton } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Spinner } from "@/components/ui/spinner";
@@ -38,7 +39,10 @@ const FEED_CSS = `
 
 /** Home → Reels: one reel per screen, snap scrolling, only the reel in view plays. */
 export function ReelsFeed({ initial, universityId, hasHomeUniversity, signedIn, currentUserId, currentUser }: ReelsFeedProps) {
-  const [items, setItems] = useState<Reel[]>(initial);
+  const [loaded, setItems] = useState<Reel[]>(initial);
+  // Without the Reels of an account that closed while the feed was open, or one a like or a save found gone
+  // (components/layout/content-availability.tsx): the next Reel takes its place, and nothing is asked again.
+  const items = useAvailable(loaded, reelAvailability);
   const [active, setActive] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);

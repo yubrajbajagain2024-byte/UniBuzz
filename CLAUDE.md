@@ -14,14 +14,14 @@ that `next dev` writes itself. Leave those alone.
 ## The project
 
 **UniBuzz** is a private social network for verified university students, launching at Texas State University.
-Sign-up is limited to the email domains on the `universities` table (`txstate.edu` today), checked by the form and by
-a `before insert` trigger on `auth.users`. **Signed in only:** signed out, the apps show only Log in, Sign up and the
-public pages (Privacy, Terms, Guidelines, Support); the database answers almost nothing (migration 79).
+Students sign up with an email domain on the `universities` table (`txstate.edu` today; the form and an `auth.users`
+trigger check it); an organization signs up with any address and opens once its owner and staff approve it (migration 82).
+**Signed in only:** signed out, only Log in, Sign up and the public pages (Privacy, Terms, Guidelines, Support; migration 79).
 
-- **Social network first.** Lead with people, posts, Stories, Orbit, Buzz, Reels and messages. The
-  app's bar is icons only (Home, Explore, Create, Messages, Profile); the calendar and magnifier by
-  the bell open Events (a website tab) and search. Events is the campus's calendar: the university's
-  feeds and verified organizations. Housing, roommates and the Marketplace are supporting tools on
+- **Social network first.** Lead with people, posts, Stories, Orbit, Buzz, Reels and messages. The app's bar is
+  icons only (Home, Explore, Create, Messages, Profile); the calendar and magnifier by the bell open Events (a
+  website tab) and search. Events is the campus's calendar: official (the university's feeds, verified
+  organizations) and students' own, unofficial. Housing, roommates and the Marketplace are supporting tools on
   the Explore tab; they must not set the app's identity, navigation or wording outside Explore.
 - **Calls stay hidden for the launch:** keep their code and records; only the owner turns them on.
 - **Three surfaces, one Supabase project:** UniBuzz for students (Next.js website and Expo app);

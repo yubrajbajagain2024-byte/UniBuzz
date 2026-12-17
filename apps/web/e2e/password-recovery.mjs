@@ -8,8 +8,15 @@
 // callback route, log in; Forgot password; the recovery link landing on /reset-password with its session in the fragment,
 // a mismatch refused, the password changed, the fragment gone from the address bar; the new password logs in and the old
 // does not; the same link again, the page opened by hand and a refused link through the callback all say what to do.
+//
+// Two forms here make Auth send an email to a made-up address (/signup and /forgot-password): they are submitted only
+// while the staging project's mail is caught by a sandbox and the site is a local build (scripts/mail-sandbox.mjs),
+// each after its turn (the sandbox's plan takes one email every ten seconds). The confirmation and the reset link are
+// then the ones in the caught emails, opened as a person would. Otherwise each form is reported as skipped, never as
+// passed, and the account and the links are made with the admin API instead.
 import { chromium } from "playwright";
 import { createClient } from "@supabase/supabase-js";
+import { caughtMail, mailSandbox, mailTurn } from "../../../scripts/mail-sandbox.mjs";
 
 const BASE = (process.env.BASE ?? "http://localhost:3061").replace(/\/$/, "");
 const REF = process.env.STAGING_SUPABASE_REF;
@@ -35,8 +42,11 @@ const run = Date.now().toString(36);
 const email = `web-auth-${run}@txstate.edu`;
 const password = `First-${run}-pass!`;
 const newPassword = `Second-${run}-pass!`;
-let failures = 0, passes = 0;
+let failures = 0, passes = 0, skips = 0;
 const ok = (n) => { passes++; console.log(`  ✓ ${n}`); };
+/** A step that was not run: said so, and counted apart from what passed. */
+const skip = (n, why) => { skips++; console.log(`  – SKIPPED, not run: ${n} (${why})`); };
+const mail = await mailSandbox({ ref: REF, token: TOKEN, site: BASE });
 const fail = (n, e) => { failures++; console.log(`  ✗ ${n}: ${String(e?.message ?? e).split("\n")[0].slice(0, 400)}`); };
 async function check(name, fn) { try { await fn(); ok(name); } catch (e) { fail(name, e); } }
 const expect = (cond, message) => { if (!cond) throw new Error(message); };
@@ -51,10 +61,21 @@ async function fresh() {
 }
 const text = (page) => page.locator("main").innerText();
 console.log(`Website at ${BASE} on staging ${project.name}: registration, login and recovery (run ${run})`);
+console.log(`  mail: ${mail.ok ? mail.why : `the forms that send an email are not submitted: ${mail.why}`}`);
 
+/** The link in a caught email that goes through Auth's own verify address, of one type, or null. */
+const verifyLink = (caught, type) => caught?.links.find((l) => l.includes("/auth/v1/verify?") && new RegExp(`[?&]type=${type}(&|$)`).test(l)) ?? null;
 let userId = null;
+let emailedConfirmation = null;
 const first = await fresh();
-await check("/signup makes the account and says a confirmation link was sent (or that the mailer's limit was hit, in words)", async () => {
+const signUpTurn = mail.ok ? await mailTurn() : mail;
+const signUpAt = Date.now();
+if (!signUpTurn.ok) {
+  skip("/signup makes the account and says a confirmation link was sent (or that the mailer's limit was hit, in words)", signUpTurn.why);
+  const made = await admin.auth.admin.createUser({ email, password, email_confirm: false, user_metadata: { full_name: `Web ${run}` } });
+  if (made.error) throw new Error(made.error.message);
+  userId = made.data.user.id;
+} else await check("/signup makes the account and says a confirmation link was sent (or that the mailer's limit was hit, in words)", async () => {
   await first.page.goto(`${BASE}/signup`);
   await first.page.fill("#fullName", `Web ${run}`);
   await first.page.fill("#email", email);
@@ -74,6 +95,10 @@ await check("/signup makes the account and says a confirmation link was sent (or
   const { data: users } = await admin.auth.admin.listUsers({ perPage: 1000 });
   userId = users.users.find((u) => u.email === email)?.id ?? data?.id ?? null;
   expect(userId, "no account");
+  const caught = await caughtMail({ to: email, since: signUpAt, subject: "Confirm your email address" });
+  expect(caught, "the page said a confirmation link was sent, and no email was caught for the address in 45 seconds");
+  emailedConfirmation = verifyLink(caught, "signup");
+  expect(emailedConfirmation, "the caught email has no sign-up link through Auth");
 });
 await check("/login before confirming says to confirm the email", async () => {
   await first.page.goto(`${BASE}/login`);
@@ -83,7 +108,18 @@ await check("/login before confirming says to confirm the email", async () => {
   await first.page.waitForTimeout(2500);
   expect(/Confirm your email/.test(await text(first.page)), (await text(first.page)).slice(0, 300));
 });
-await check("the confirmation link, through the callback route, confirms the email and signs in", async () => {
+await check(`the confirmation link (${emailedConfirmation ? "the one in the caught email, opened in the browser that signed up" : "made with the admin API"}), through the callback route, confirms the email and signs in`, async () => {
+  if (emailedConfirmation) {
+    // Auth's link, then the site's callback, then the page the form asked for: a new student's own profile settings.
+    await first.page.goto(emailedConfirmation, { waitUntil: "load" });
+    await first.page.waitForURL((u) => u.origin === BASE && !u.pathname.startsWith("/auth/"), { timeout: 30000 });
+    const at = new URL(first.page.url());
+    expect(at.pathname !== "/login" && !at.searchParams.has("error"), `landed on ${at.pathname}${at.search.slice(0, 120)}`);
+    const { data } = await admin.auth.admin.getUserById(userId);
+    expect(data.user?.email_confirmed_at, "the address is still unconfirmed");
+    console.log(`    (landed on ${at.pathname}${at.search})`);
+    return;
+  }
   const { hashed_token } = await link("magiclink", email, `${BASE}/auth/callback?next=/`);
   await first.page.goto(`${BASE}/auth/callback?token_hash=${hashed_token}&type=magiclink&next=/profile/me`, { waitUntil: "load" });
   await first.page.waitForURL((u) => u.pathname === "/profile/me", { timeout: 30000 });
@@ -104,7 +140,8 @@ await check("/login with the password signs in; a wrong password says they don't
   await page.waitForURL((u) => !u.pathname.endsWith("/login"), { timeout: 30000 });
   await ctx.close();
 });
-await check("/forgot-password, linked from /login, answers the same whether or not the account exists", async () => {
+if (!mail.ok) skip("/forgot-password, linked from /login, answers the same whether or not the account exists", mail.why);
+else await check("/forgot-password, linked from /login, answers the same whether or not the account exists", async () => {
   const { ctx, page } = await fresh();
   await page.goto(`${BASE}/login`);
   await page.getByRole("link", { name: "Forgot password?" }).click();
@@ -117,9 +154,28 @@ await check("/forgot-password, linked from /login, answers the same whether or n
   expect(!/no account|not found|doesn't exist/i.test(body), body.slice(0, 300));
   await ctx.close();
 });
+// The account's own address: Auth sends the reset email, which the sandbox catches.
+let emailedReset = null;
+const resetTurn = mail.ok ? await mailTurn() : mail;
+if (!resetTurn.ok) skip("/forgot-password for the account's own address: the reset email is caught, with Auth's recovery link in it", resetTurn.why);
+else await check("/forgot-password for the account's own address: the reset email is caught, with Auth's recovery link in it", async () => {
+  const { ctx, page } = await fresh();
+  const at = Date.now();
+  await page.goto(`${BASE}/forgot-password`);
+  await page.fill("#email", email);
+  await page.locator("button[type=submit]").first().click();
+  await page.waitForTimeout(3000);
+  const body = await text(page);
+  await ctx.close();
+  expect(/If there's an account for that email/.test(body), body.slice(0, 300));
+  const caught = await caughtMail({ to: email, since: at, subject: "Reset your password" });
+  expect(caught, "no reset email was caught for the address in 45 seconds");
+  emailedReset = verifyLink(caught, "recovery");
+  expect(emailedReset, "the caught email has no recovery link through Auth");
+});
 let recovery = null;
-await check("the recovery link lands on /reset-password with the form, its tokens taken off the address bar", async () => {
-  recovery = (await link("recovery", email, `${BASE}/reset-password`)).action_link;
+await check(`the recovery link (${emailedReset ? "the one in the caught email" : "made with the admin API"}) lands on /reset-password with the form, its tokens taken off the address bar`, async () => {
+  recovery = emailedReset ?? (await link("recovery", email, `${BASE}/reset-password`)).action_link;
   const { ctx, page } = await fresh();
   await page.goto(recovery, { waitUntil: "load" });
   await page.waitForURL((u) => u.pathname === "/reset-password", { timeout: 30000 });
@@ -178,5 +234,5 @@ await check("no request went to production; the account is deleted", async () =>
     if (error) throw new Error(error.message);
   }
 });
-console.log(`${failures ? "✗" : "✓"} website auth and recovery on staging: ${passes} passed, ${failures} failed`);
+console.log(`${failures ? "✗" : "✓"} website auth and recovery on staging: ${passes} passed, ${failures} failed${skips ? `, ${skips} SKIPPED and not verified (they send email: see each)` : ""}`);
 process.exit(failures ? 1 : 0);

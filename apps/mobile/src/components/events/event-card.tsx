@@ -2,7 +2,7 @@ import { memo, useCallback } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Image } from "@/components/image";
 import { useRouter } from "expo-router";
-import { categoryLabel, compactCount, eventWhen, isEventLive, type EventGoing, type EventSummary, type PostEngagement } from "@apartment-book/shared";
+import { categoryLabel, compactCount, eventHost, eventWhen, isEventLive, type EventGoing, type EventSummary, type PostEngagement } from "@apartment-book/shared";
 import { useLike } from "@/components/engagement";
 import { Icon, useBounceOn } from "@/components/icon";
 import { ACTION_WEIGHT } from "@/components/post-bits";
@@ -57,7 +57,9 @@ export function EventGlyph({ category, size, iconSize }: { category: string; siz
 
 /**
  * One event in a list, compact and quick to scan: the picture (or the category's glyph) at the left; the title, when it
- * is on the campus's clock (`withDay` off under a day heading), where, and who is holding it with the category. Under it
+ * is on the campus's clock (`withDay` off under a day heading), where, and who posted it with the category: the
+ * organization (a tap opens it) and under it who runs its account, or the student who posted it (a tap opens their
+ * profile), or the campus calendar (eventHost in packages/shared, migration 82). Under it
  * a row of buttons, as under a post (the owner's brief, 2026-11-25): the heart and the comments with their counts,
  * Share, Going with how many are going (filled once you are), and the bookmark at the right, filled when saved. Like,
  * comments and Going need migration 69 (`engaged`, from useEventEngagement; Share and the bookmark are always there).
@@ -101,8 +103,11 @@ export const EventCard = memo(function EventCard({
   const cancelled = event.status === "cancelled";
   const live = !cancelled && isEventLive(event, now);
   const when = eventWhen(event, timeZone, now, { withDay });
-  const host = event.organization?.name ?? (event.source === "feed" ? "Campus calendar" : null);
-  const verified = event.organization?.verified ?? false;
+  const host = eventHost(event);
+  const verified = host.kind === "organization" && host.verified;
+  // Who runs the organization's account, or the student behind an unofficial event: a second line that opens their profile.
+  const person = host.kind === "organization" ? host.runBy : host.kind === "student" ? host.person : null;
+  const personName = person ? person.full_name || `@${person.username}` : "";
   const open = () => router.push({ pathname: "/events/[id]", params: { id: event.id } } as never);
   return (
     <Pressable onPress={open} accessibilityRole="button" accessibilityLabel={`${event.title}, ${when}${event.location ? `, ${event.location}` : ""}`} style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}>
@@ -128,17 +133,35 @@ export const EventCard = memo(function EventCard({
           </View>
         ) : null}
         <View style={styles.line}>
-          {host ? (
+          {host.kind === "organization" ? (
+            <Pressable onPress={() => router.push(host.path as never)} hitSlop={4} accessibilityRole="link" accessibilityLabel={`${host.name}${verified ? ", verified organization" : ""}`} style={({ pressed }) => [styles.hostLink, pressed && { opacity: 0.6 }]}>
+              <Text style={[styles.meta, styles.host, styles.hostName]} numberOfLines={1}>
+                {host.name}
+              </Text>
+              {verified ? <Icon name="checkmark-circle" sf="checkmark.seal.fill" size={12} color={colors.brand} /> : null}
+            </Pressable>
+          ) : host.kind === "calendar" && event.source !== "student" ? (
             <Text style={[styles.meta, styles.host]} numberOfLines={1}>
-              {host}
+              {host.name}
             </Text>
-          ) : null}
-          {verified ? <Icon name="checkmark-circle" sf="checkmark.seal.fill" size={12} color={colors.brand} accessibilityLabel="Verified organization" /> : null}
+          ) : (
+            <Text style={[styles.meta, styles.host]} numberOfLines={1}>
+              Student event
+            </Text>
+          )}
           <Text style={styles.meta} numberOfLines={1}>
-            {host ? " · " : ""}
+            {" · "}
             {categoryLabel(event.category)}
           </Text>
         </View>
+        {person ? (
+          <Pressable onPress={() => router.push({ pathname: "/profile/[id]", params: { id: person.id } } as never)} hitSlop={4} accessibilityRole="link" accessibilityLabel={`${host.kind === "organization" ? "Run by" : "Posted by"} ${personName}`} style={({ pressed }) => [styles.line, pressed && { opacity: 0.6 }]}>
+            <Text style={styles.meta} numberOfLines={1}>
+              {host.kind === "organization" ? "Run by " : "Posted by "}
+              <Text style={styles.hostName}>{personName}</Text>
+            </Text>
+          </Pressable>
+        ) : null}
       </View>
       </View>
       <View style={styles.actions}>
@@ -203,6 +226,8 @@ const useStyles = makeStyles((colors) => ({
   liveDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.green, marginRight: 2 },
   meta: { ...textStyle.footnote, color: colors.muted, flexShrink: 1 },
   host: { flexShrink: 1 },
+  hostLink: { flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1 },
+  hostName: { fontWeight: "600", color: colors.text },
   pill: { alignSelf: "flex-start", paddingHorizontal: 8, paddingVertical: 2, borderRadius: radius.pill, marginBottom: 2 },
   pillText: { ...textStyle.caption1, fontWeight: "700" },
   pillDanger: { backgroundColor: colors.dangerSoft },

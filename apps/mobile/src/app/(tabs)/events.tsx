@@ -27,14 +27,15 @@ const FLOAT = discoveryBarHeight("messages");
  * Events, the bottom bar's second tab (the owner's sketch, 2026-11-21: Home, Events, Create, Messages, Profile; Explore
  * took the compass in Home's top bar in its place), laid out like Explore: the big "Events" title with Saved at its
  * right, then the same three
- * levels (DiscoveryBar): For you | All events above a pager with Home's sliding underline; one search field (events'
- * titles, words and places) with the filter button beside it; and one row of quick filters that narrow both pages
- * (Today, This week, Weekend: Upcoming is none of them), a removable chip for each event type picked in the sheet, and
- * Clear. The button opens EventFilterSheet (When, any number of event types, and Your interests) and counts the choices
- * in force. Everything comes from the campus's own calendars and its verified clubs, departments and organizations
- * (migration 61); For you ranks it for the person, All events is time order under day headings. The floating "+"
- * publishes an event for an organization the person belongs to. Everyone's events for someone without a campus; the
- * campus's clock for the times (lib/campus-time-zone).
+ * levels (DiscoveryBar): For you | Official | Unofficial above a pager with Home's sliding underline; one search field
+ * (events' titles, words and places) with the filter button beside it; and one row of quick filters that narrow every
+ * page (Today, This week, Weekend: Upcoming is none of them), a removable chip for each event type picked in the sheet,
+ * and Clear. The button opens EventFilterSheet (When, any number of event types, and Your interests) and counts the
+ * choices in force. Official is what the campus's own calendars and its verified clubs, departments and organizations
+ * publish (migration 61); Unofficial is what students post themselves, under their own name (migration 82). For you
+ * ranks the official events for the person; the other two are time order under day headings. The floating "+" posts an
+ * event: the person's own, or one for an organization they belong to. Everyone's events for someone without a campus;
+ * the campus's clock for the times (lib/campus-time-zone).
  */
 export default function EventsScreen() {
   const { colors } = useAppTheme();
@@ -54,7 +55,7 @@ export default function EventsScreen() {
   const ready = useRef(false);
   const initialOffset = useRef({ x: 0, y: 0 });
   const scrollX = useRef(new Animated.Value(0)).current;
-  /** All events is mounted the first time it comes into view, so it does not load until someone looks at it. */
+  /** Official and Unofficial are mounted the first time they come into view, so they do not load until someone looks at them. */
   const [mounted, setMounted] = useState<Set<number>>(() => new Set([0]));
   // The bottom bar collapses to Events' button as the page on screen scrolls on and comes back as it scrolls back, as
   // on Home (lib/tab-bar-collapse.ts); the other page starts with the whole bar.
@@ -182,11 +183,11 @@ export default function EventsScreen() {
         >
           {ORDER.map((s, i) => (
             <View key={s} style={{ width, flex: 1 }}>
-              {!mounted.has(i) ? null : s === "all" ? <AllEventsSection active={section === "all"} onScroll={onPageScroll(i)} {...pageProps} /> : <ForYouEventsSection active={section === "foryou"} onScroll={onPageScroll(i)} {...pageProps} />}
+              {!mounted.has(i) ? null : s === "foryou" ? <ForYouEventsSection active={section === "foryou"} onScroll={onPageScroll(i)} {...pageProps} /> : <AllEventsSection official={s === "official"} active={section === s} onScroll={onPageScroll(i)} {...pageProps} />}
             </View>
           ))}
         </Animated.ScrollView>
-        <Fab href="/events/new" label="Create event" hint="Publish an event for a club, organization or department you belong to" />
+        <Fab href="/events/new" label="Create event" hint="Post your own event, or one for a club, organization or department you belong to" />
       </View>
       <EventFilterSheet
         open={filtersOpen}

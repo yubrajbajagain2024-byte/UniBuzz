@@ -7,6 +7,7 @@ import { Button, Card } from "@/components/ui";
 import { THEME_PREFERENCES } from "@/lib/palette";
 import { useSession } from "@/lib/session";
 import { useAppTheme } from "@/lib/theme-provider";
+import { useIsOrganizationAccount } from "@/lib/organization-account";
 import { useChangeAvatar } from "@/lib/use-change-avatar";
 
 /**
@@ -19,6 +20,8 @@ export default function SettingsScreen() {
   const router = useRouter();
   const { preference } = useAppTheme();
   const avatar = useChangeAvatar({ save: true });
+  // An organization's picture is its organization's (migration 82): changed in Organization details, under Account & Profile.
+  const organization = useIsOrganizationAccount();
 
   useEffect(() => {
     if (!loading && !user) router.replace("/(auth)/login");
@@ -36,11 +39,11 @@ export default function SettingsScreen() {
       <View style={{ marginHorizontal: 16, marginBottom: 28 }}>
         <Card style={{ alignItems: "center" }}>
           <Avatar name={profile?.full_name} url={profile?.avatar_url} size="xl" />
-          <Button title="Change photo" variant="secondary" icon="image-outline" onPress={() => void avatar.change()} loading={avatar.busy} />
+          {organization ? null : <Button title="Change photo" variant="secondary" icon="image-outline" onPress={() => void avatar.change()} loading={avatar.busy} />}
         </Card>
       </View>
       <SettingsSection tiles>
-        <SettingsRow title="Account & Profile" icon={{ name: "person-circle", sf: "person.crop.circle.fill" }} onPress={() => router.push("/settings/account")} accessibilityHint="Your profile, university, major and class year, and your account" />
+        <SettingsRow title="Account & Profile" icon={{ name: "person-circle", sf: "person.crop.circle.fill" }} onPress={() => router.push("/settings/account")} accessibilityHint={organization ? "Your organization's details and your account" : "Your profile, university, major and class year, and your account"} />
         <SettingsRow title="Privacy" icon={{ name: "hand-left", sf: "hand.raised.fill" }} onPress={() => router.push("/settings/privacy")} accessibilityHint="Who can see your classes, saved, liked and listings, and Buzz" />
         <SettingsRow title="Safety & Security" icon={{ name: "shield-checkmark", sf: "checkmark.shield.fill" }} onPress={() => router.push("/settings/safety")} accessibilityHint="Blocked accounts, activity status, account status and reports" />
       </SettingsSection>

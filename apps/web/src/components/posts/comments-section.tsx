@@ -5,11 +5,12 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowUp, Ban, Check, ChevronDown, ChevronUp, Flag, Heart, ListFilter, MoreHorizontal, Reply as ReplyIcon, ThumbsDown, Trash2, X } from "lucide-react";
-import { COMMENT_SORTS, compactCount, getMyCommentVotes, listComments, notifyBlocksChanged, threadComments, timeAgo, type CommentSort, type CommentVote, type PostCommentNode, type PostCommentWithAuthor, type PostTargetType } from "@apartment-book/shared";
+import { COMMENT_SORTS, commentAvailability, compactCount, contentAvailability, getMyCommentVotes, isUnavailable, listComments, notifyBlocksChanged, threadComments, timeAgo, type CommentSort, type CommentVote, type PostCommentNode, type PostCommentWithAuthor, type PostTargetType } from "@apartment-book/shared";
 import { addCommentAction, deleteCommentAction, voteCommentAction } from "@/lib/actions/engagement";
 import { setBlockedAction } from "@/lib/actions/moderation";
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
+import { useViewerAccess } from "@/components/layout/viewer-access";
 import { ReportMenu } from "@/components/common/report-block";
 import { Avatar } from "@/components/ui/avatar";
 
@@ -21,7 +22,7 @@ const LONG_PRESS_SLOP = 8;
 /** The options menu keeps this far from the screen edges. */
 const MENU_MARGIN = 8;
 type Vote = -1 | 0 | 1;
-type VoteResult = { error?: string; vote?: CommentVote };
+type VoteResult = { error?: string; vote?: CommentVote; gone?: boolean };
 /** One vote request in the air per comment; taps made meanwhile are remembered and the last one is sent after it (same as BuzzVote). */
 type Flight = { wanted: Vote; settled: CommentVote; busy: boolean };
 /** The options menu is anchored to a point inside a row (`dx`/`dy` from its corner), so it follows the row when the page scrolls. `opener` gets the focus back when it closes. */
@@ -270,6 +271,7 @@ export function CommentsSection({
   const press = useRef<{ x: number; y: number; timer: ReturnType<typeof setTimeout> } | null>(null);
   const swallowClick = useRef(false);
   const viewerId = currentUser?.id ?? null;
+  const viewer = useViewerAccess();
 
   useEffect(() => {
     if (focusToken > 0) ref.current?.focus();
@@ -360,12 +362,18 @@ export function CommentsSection({
   function submit() {
     const text = body.trim();
     if (!text || pending) return;
+    // An organization that only reads Orbit is told so, and nothing is sent (no comment here is on an event).
+    if (!viewer.orbit) return viewer.tell("orbit");
     const parent = replyTo;
     startTransition(async () => {
       setError(null);
       const result = await addCommentAction(targetType, targetId, text, parent?.id ?? null);
       if (result.error || !result.comment) {
-        setError(result.error ?? "Could not post your comment.");
+        // Refused because what it answers went while the thread was open: the comment being answered (its writer's
+        // account closed), or the post itself. The notice bar says so, and what went leaves the page.
+        if (result.gone === "comment" && parent) viewer.gone("comment", { ref: { type: "comment", id: parent.id } });
+        else if (result.gone) viewer.gone("post", targetType === "post" ? { ref: { type: "post", id: targetId }, authorId: ownerId } : undefined);
+        else setError(result.error ?? "Could not post your comment.");
         return;
       }
       const comment = result.comment;
@@ -380,6 +388,26 @@ export function CommentsSection({
       onCountChange?.(1);
     });
   }
+
+  // The comments of an account that closed while the thread was open leave it, and so does one a vote or a report
+  // found gone (components/layout/content-availability.tsx). As after a block, other people's replies under them stay;
+  // the focus is left where it is (nobody pressed anything).
+  const held = useRef<{ comments: PostCommentWithAuthor[] | null; onCountChange?: (delta: number) => void }>({ comments: null });
+  useEffect(() => {
+    held.current = { comments, onCountChange };
+  });
+  useEffect(
+    () =>
+      contentAvailability.subscribe(() => {
+        const snapshot = contentAvailability.getSnapshot();
+        const gone = new Set((held.current.comments ?? []).filter((c) => isUnavailable(snapshot, commentAvailability(c))).map((c) => c.id));
+        if (gone.size === 0) return;
+        setComments((prev) => (prev ?? []).filter((c) => !gone.has(c.id)));
+        setReplyTo((r) => (r && gone.has(r.id) ? null : r));
+        held.current.onCountChange?.(-gone.size);
+      }),
+    [],
+  );
 
   /**
    * Takes comments out of the list after the server removed them. The focus, handed back to one of their rows when the menu
@@ -488,7 +516,9 @@ export function CommentsSection({
           if (result.error || !result.vote) {
             flight.wanted = flight.settled.myVote;
             applyVote(row.id, flight.settled);
-            setError(result.error ?? "Could not save your vote.");
+            // The comment went while it was on the page (its writer's account closed, or the post's): said so, and it goes.
+            if (result.gone) viewer.gone("comment", { ref: { type: "comment", id: row.id } });
+            else setError(result.error ?? "Could not save your vote.");
             return;
           }
           flight.settled = result.vote;

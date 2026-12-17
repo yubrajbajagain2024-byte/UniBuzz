@@ -1,0 +1,77 @@
+# An open organization account as a student meets it in the app, on staging with migration 82 applied: its Story in the
+# tray and its post on Home, its Reel among the student's liked posts and its post on the profile's Saved tab, its post
+# as a card in a chat, its post on the Saved screen, its Reel, its post's page, and its Story, paused. Run before
+# 08-organization-hidden.yaml, which needs these screens left open, one on top of the other, and again after the
+# organization is shown again: everything is back. The student is signed in already (the dev-login link of
+# `node e2e/organization-hidden.mjs login`), and that tool's `seed` made what is read here.
+#   ORG: the organization's name, ORG_FIRST its first word; ORG_POST_TEXT and REEL_TEXT: the words of its post and its
+#   Reel; ORG_POST and REEL: their ids; ORG_PROFILE: its account's id; CHAT: the chat that holds the card (all printed
+#   by `node e2e/organization-hidden.mjs values`).
+# Run: METRO_PORT=8082 e2e/run.sh e2e/flows/07-organization-shown.yaml -e ORG=… -e ORG_FIRST=… -e ORG_POST_TEXT=… \
+#        -e REEL_TEXT=… -e ORG_POST=… -e REEL=… -e ORG_PROFILE=… -e CHAT=…
+# It sends no email. It writes one row: the student's view of the Story it opens.
+appId: host.exp.Exponent
+---
+- extendedWaitUntil:
+    visible: "Your story"
+    timeout: 120000
+# Home: the tray and the feed. (Its ring reads "…, seen" once this flow has opened the Story in an earlier run.)
+- extendedWaitUntil:
+    visible: "${ORG}'s story(, seen)?"
+    timeout: 30000
+- assertVisible: "Post: ${ORG_POST_TEXT}"
+- assertVisible: "${ORG}'s profile"
+- takeScreenshot: e2e/screenshots/07-home-shown
+# The student's own profile: what they liked, then what they saved. It is left on its Saved tab.
+- tapOn: "Profile, tab, 5 of 5"
+- tapOn:
+    id: "profile-tab-liked"
+- extendedWaitUntil:
+    visible: "Reel: ${REEL_TEXT}.*"
+    timeout: 30000
+- takeScreenshot: e2e/screenshots/07-liked-shown
+- tapOn:
+    id: "profile-tab-saved"
+- extendedWaitUntil:
+    visible: "Post: ${ORG_POST_TEXT}.*"
+    timeout: 30000
+- takeScreenshot: e2e/screenshots/07-profile-saved-shown
+# The chat with its post as a card, then Saved, the Reel and the post's page, each opened on top of the last and left open.
+- openLink: "exp://127.0.0.1:8082/--/messages/${CHAT}"
+- extendedWaitUntil:
+    visible: "View post: ${ORG_POST_TEXT}.*"
+    timeout: 30000
+- takeScreenshot: e2e/screenshots/07-chat-card-shown
+- openLink: "exp://127.0.0.1:8082/--/saved"
+- extendedWaitUntil:
+    visible: "${ORG_POST_TEXT}"
+    timeout: 30000
+- assertVisible: "${ORG} · .*"
+- openLink: "exp://127.0.0.1:8082/--/reels/${REEL}"
+- extendedWaitUntil:
+    visible: "${REEL_TEXT}"
+    timeout: 30000
+- assertVisible: "${ORG}'s profile"
+- openLink: "exp://127.0.0.1:8082/--/posts/${ORG_POST}"
+- extendedWaitUntil:
+    visible: "Post comment"
+    timeout: 30000
+- assertVisible: "${ORG_POST_TEXT}"
+- assertVisible: "Like"
+- assertVisible: "1 comment"
+- takeScreenshot: e2e/screenshots/07-post-shown
+# Its Story on top of them all, paused so that it is still on the screen when the organization is hidden.
+- openLink: "exp://127.0.0.1:8082/--/stories/${ORG_PROFILE}"
+# (By their ids: the Reel's player under this screen has a Pause of its own.)
+- extendedWaitUntil:
+    visible:
+      id: "story-pause"
+    timeout: 30000
+- tapOn:
+    id: "story-pause"
+- extendedWaitUntil:
+    visible:
+      id: "story-play"
+    timeout: 15000
+- assertVisible: "Reply to ${ORG_FIRST}"
+- takeScreenshot: e2e/screenshots/07-story-shown

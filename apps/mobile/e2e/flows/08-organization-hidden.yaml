@@ -1,0 +1,100 @@
+# An organization account hidden by staff while a student's app still has its screens open, on staging with migration
+# 82 applied. Run right after 07-organization-shown.yaml and `node e2e/organization-hidden.mjs hide`, with KEEP_APP=1 so
+# that nothing is reloaded. The database announced the closing once and the app heard it: every screen 07 left open has
+# lost what the organization posted, with no tap, no pull and no second query. This flow only looks, walking back
+# through the screens as they were left: the Story (gone, its viewer closed), the post's page, the Reel, the Saved
+# screen, the chat's card, the profile's Saved and Liked tabs, Home's feed and tray. Then what is opened anew.
+#   ORG, ORG_POST_TEXT, REEL_TEXT, ORG_POST, REEL, ORG_PROFILE: as printed by `node e2e/organization-hidden.mjs values`.
+# Run: KEEP_APP=1 METRO_PORT=8082 e2e/run.sh e2e/flows/08-organization-hidden.yaml -e ORG=… -e ORG_POST_TEXT=… \
+#        -e REEL_TEXT=… -e ORG_POST=… -e REEL=… -e ORG_PROFILE=…
+# It sends no email and writes nothing: `node e2e/organization-hidden.mjs rows` reads as before it.
+# (A screen that missed the announcement, and what its taps are told: 09-organization-missed.yaml.)
+appId: host.exp.Exponent
+---
+# The Story was on top, paused: its page went and, being the last, the viewer closed by itself. Under it the post's
+# page, which says so in the post's place.
+- extendedWaitUntil:
+    visible: "This post is no longer available"
+    timeout: 30000
+- assertNotVisible:
+    id: "story-play"
+- assertNotVisible: "Reply to .*"
+- assertNotVisible: "${ORG_POST_TEXT}"
+- assertNotVisible: "Post comment"
+- takeScreenshot: e2e/screenshots/08-post-left
+# The post's page is a sheet over the Reel: pulled down, the Reel's viewer is under it, without the organization's
+# Reel (it moved on to the next one in the feed, or says there is nothing more).
+- swipe:
+    start: "50%,10%"
+    end: "50%,90%"
+    duration: 400
+- extendedWaitUntil:
+    notVisible: "This post is no longer available"
+    timeout: 15000
+- assertNotVisible: "${REEL_TEXT}"
+- assertNotVisible: "${ORG}'s profile"
+- takeScreenshot: e2e/screenshots/08-reel-left
+# The viewer is left by a swipe from the left edge. The Saved screen under it: without the organization's post, the
+# student's other save still there.
+- swipe:
+    start: "1%,50%"
+    end: "85%,50%"
+    duration: 400
+- extendedWaitUntil:
+    visible: "Looking for a study group.*"
+    timeout: 15000
+- assertVisible: "Saved"
+- assertNotVisible: "${ORG_POST_TEXT}"
+- assertNotVisible: "${ORG} · .*"
+- takeScreenshot: e2e/screenshots/08-saved-left
+# Its back button carries the name of the screen under it: the chat, whose card no longer shows the post.
+- tapOn: "messages/\\[id\\]"
+- extendedWaitUntil:
+    visible: "Post no longer available"
+    timeout: 15000
+- assertNotVisible: "View post: ${ORG_POST_TEXT}.*"
+- assertNotVisible: "${ORG_POST_TEXT}"
+- takeScreenshot: e2e/screenshots/08-chat-card-left
+- tapOn: "Back"
+# The student's profile, left on its Saved tab: the square is gone, the other save is there; and the Liked tab likewise.
+- extendedWaitUntil:
+    visible: "Only you can see your saved posts"
+    timeout: 15000
+- assertNotVisible: "Post: ${ORG_POST_TEXT}.*"
+- assertVisible: "Post: Looking for a study group.*"
+- takeScreenshot: e2e/screenshots/08-profile-saved-left
+- tapOn:
+    id: "profile-tab-liked"
+- extendedWaitUntil:
+    visible: "Only you can see your liked posts"
+    timeout: 15000
+- assertNotVisible: "Reel: ${REEL_TEXT}.*"
+- takeScreenshot: e2e/screenshots/08-liked-left
+# Home as it was left, not pulled down: no card of it in the feed and no Story of it in the tray.
+- tapOn: "Home, tab, 1 of 5"
+- extendedWaitUntil:
+    visible: "Your story"
+    timeout: 30000
+- assertNotVisible: "Post: ${ORG_POST_TEXT}"
+- assertNotVisible: "${ORG}'s story(, seen)?"
+- assertNotVisible: "${ORG}'s profile"
+- takeScreenshot: e2e/screenshots/08-home-left
+# Opened anew, by link: its Reel, its post, its profile, and the Saved screen without its post.
+- openLink: "exp://127.0.0.1:8082/--/reels/${REEL}"
+- extendedWaitUntil:
+    visible: "This post is no longer available"
+    timeout: 30000
+- openLink: "exp://127.0.0.1:8082/--/posts/${ORG_POST}"
+- extendedWaitUntil:
+    visible: "This post is no longer available"
+    timeout: 30000
+- openLink: "exp://127.0.0.1:8082/--/profile/${ORG_PROFILE}"
+- extendedWaitUntil:
+    visible: "Profile not found"
+    timeout: 30000
+- openLink: "exp://127.0.0.1:8082/--/saved"
+- extendedWaitUntil:
+    visible: "Saved"
+    timeout: 30000
+- assertNotVisible: "${ORG_POST_TEXT}"
+- takeScreenshot: e2e/screenshots/08-saved-hidden

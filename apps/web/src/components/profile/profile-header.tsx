@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { BadgeCheck, Plus, UserPlus } from "lucide-react";
-import { compactCount, profileStudyLine, type FollowStats, type ProfileWithUniversity } from "@apartment-book/shared";
+import { compactCount, organizationKindLabel, profileStudyLine, type FollowStats, type ProfileWithUniversity } from "@apartment-book/shared";
 import { cn } from "@/lib/utils";
 import { Avatar } from "@/components/ui/avatar";
 import { buttonClasses } from "@/components/ui/button";
@@ -25,6 +25,13 @@ export type ProfileHeaderProps = {
   /** Likes on everything they posted. */
   likes: number;
   share: ShareProfileTarget;
+  /**
+   * Set on an organization account's profile (migration 82): its line under the name says what it is, its mark means
+   * staff verified the organization (never "verified student"), and its own Edit profile opens its organization's details.
+   */
+  organization?: { kind: string; verified: boolean } | null;
+  /** False when the viewer is an organization account, which answers people but never writes first. */
+  canMessage?: boolean;
 };
 
 /**
@@ -33,9 +40,10 @@ export type ProfileHeaderProps = {
  * button, Following · Followers · Likes, and the buttons (yours: Edit profile, Share profile, Find friends; someone
  * else's: Follow, Message, •••). A line with nothing to say is left out.
  */
-export function ProfileHeader({ profile, handle, isMe, viewerId, blocked, follow, likes, share }: ProfileHeaderProps) {
-  const verifiedDomain = profile.university?.email_domain ?? null;
-  const study = profileStudyLine(profile);
+export function ProfileHeader({ profile, handle, isMe, viewerId, blocked, follow, likes, share, organization = null, canMessage = true }: ProfileHeaderProps) {
+  const verifiedDomain = organization ? null : (profile.university?.email_domain ?? null);
+  const study = organization ? `${organizationKindLabel(organization.kind)}${profile.university?.name ? ` @ ${profile.university.name}` : ""}` : profileStudyLine(profile);
+  const editHref = organization ? "/organization" : "/settings/profile";
 
   return (
     <header className="flex flex-col items-center px-4 pb-5 pt-6 text-center">
@@ -48,7 +56,7 @@ export function ProfileHeader({ profile, handle, isMe, viewerId, blocked, follow
         </div>
         {isMe ? (
           <Link
-            href="/settings/profile"
+            href={editHref}
             aria-label="Change profile photo"
             title="Change profile photo"
             className="absolute bottom-0 right-0 flex h-7 w-7 items-center justify-center rounded-full bg-brand-600 bg-aurora text-white ring-[3px] ring-white hover:brightness-95"
@@ -62,6 +70,7 @@ export function ProfileHeader({ profile, handle, isMe, viewerId, blocked, follow
       <h1 className="mt-3 flex max-w-full items-center justify-center gap-1 text-xl font-bold text-gray-900">
         <span className="min-w-0 break-words">{profile.full_name}</span>
         {verifiedDomain ? <BadgeCheck className="h-5 w-5 shrink-0 text-brand-600" aria-label={`Verified @${verifiedDomain} student`} /> : null}
+        {organization?.verified ? <BadgeCheck className="h-5 w-5 shrink-0 text-brand-600" aria-label="Verified organization" data-testid="organization-verified" /> : null}
       </h1>
       {study ? (
         <p className="mt-0.5 max-w-full break-words text-[15px] font-semibold text-gray-600" data-testid="profile-study">
@@ -93,7 +102,7 @@ export function ProfileHeader({ profile, handle, isMe, viewerId, blocked, follow
       <div className="mt-4 flex w-full max-w-[22rem] items-center gap-2">
         {isMe ? (
           <>
-            <Link href="/settings/profile" className={GREY_BUTTON} data-testid="edit-profile">
+            <Link href={editHref} className={GREY_BUTTON} data-testid="edit-profile">
               Edit profile
             </Link>
             <ShareProfileButton target={share} variant="button" className={GREY_BUTTON} />
@@ -105,7 +114,7 @@ export function ProfileHeader({ profile, handle, isMe, viewerId, blocked, follow
           <>
             {/* Blocking them removed the follows both ways; the page re-renders with the button after an unblock. */}
             {!blocked ? <FollowButton userId={profile.id} initial={follow} signedIn={viewerId !== null} className="min-w-0 flex-1" /> : null}
-            <MessageButton userId={profile.id} currentUserId={viewerId} returnTo={`/profile/${profile.id}`} tone="secondary" className="min-w-0 flex-1" />
+            {canMessage ? <MessageButton userId={profile.id} currentUserId={viewerId} returnTo={`/profile/${profile.id}`} tone="secondary" className="min-w-0 flex-1" /> : null}
             {viewerId ? <ProfileMoreMenu profileId={profile.id} name={profile.full_name} initialBlocked={blocked} /> : null}
           </>
         )}

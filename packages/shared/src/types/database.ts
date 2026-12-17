@@ -1212,9 +1212,9 @@ export type Database = {
         Relationships: [];
       };
       organizations: {
-        Row: { id: string; university_id: string; name: string; kind: string; description: string | null; avatar_url: string | null; website: string | null; verified: boolean; verified_at: string | null; verified_by: string | null; status: string; follower_count: number; created_by: string | null; created_at: string; updated_at: string };
-        Insert: { id?: string; university_id?: string; name: string; kind?: string; description?: string | null; avatar_url?: string | null; website?: string | null; verified?: boolean; verified_at?: string | null; verified_by?: string | null; status?: string; follower_count?: number; created_by?: string | null; created_at?: string; updated_at?: string };
-        Update: { id?: string; university_id?: string; name?: string; kind?: string; description?: string | null; avatar_url?: string | null; website?: string | null; verified?: boolean; verified_at?: string | null; verified_by?: string | null; status?: string; follower_count?: number; created_by?: string | null; created_at?: string; updated_at?: string };
+        Row: { id: string; university_id: string; name: string; kind: string; description: string | null; avatar_url: string | null; website: string | null; verified: boolean; verified_at: string | null; verified_by: string | null; status: string; follower_count: number; created_by: string | null; created_at: string; updated_at: string; account_id: string | null; owner_id: string | null; owner_status: string; owner_invited_at: string | null; owner_invites: number; contact_email: string | null; phone: string | null; address: string | null; hours: Json | null; services: string[] };
+        Insert: { id?: string; university_id?: string; name: string; kind?: string; description?: string | null; avatar_url?: string | null; website?: string | null; verified?: boolean; verified_at?: string | null; verified_by?: string | null; status?: string; follower_count?: number; created_by?: string | null; created_at?: string; updated_at?: string; account_id?: string | null; owner_id?: string | null; owner_status?: string; owner_invited_at?: string | null; owner_invites?: number; contact_email?: string | null; phone?: string | null; address?: string | null; hours?: Json | null; services?: string[] };
+        Update: { id?: string; university_id?: string; name?: string; kind?: string; description?: string | null; avatar_url?: string | null; website?: string | null; verified?: boolean; verified_at?: string | null; verified_by?: string | null; status?: string; follower_count?: number; created_by?: string | null; created_at?: string; updated_at?: string; account_id?: string | null; owner_id?: string | null; owner_status?: string; owner_invited_at?: string | null; owner_invites?: number; contact_email?: string | null; phone?: string | null; address?: string | null; hours?: Json | null; services?: string[] };
         Relationships: [];
       };
       organization_members: {
@@ -1236,9 +1236,9 @@ export type Database = {
         Relationships: [];
       };
       events: {
-        Row: { id: string; university_id: string; organization_id: string | null; feed_id: string | null; external_uid: string | null; title: string; description: string | null; starts_at: string; ends_at: string | null; all_day: boolean; location: string | null; category: string; image_url: string | null; registration_url: string | null; source: string; status: string; save_count: number; click_count: number; created_by: string | null; created_at: string; updated_at: string; tsv: unknown; title_key: string };
-        Insert: { id?: string; university_id?: string; organization_id?: string | null; feed_id?: string | null; external_uid?: string | null; title: string; description?: string | null; starts_at: string; ends_at?: string | null; all_day?: boolean; location?: string | null; category?: string; image_url?: string | null; registration_url?: string | null; source: string; status?: string; save_count?: number; click_count?: number; created_by?: string | null; created_at?: string; updated_at?: string };
-        Update: { id?: string; university_id?: string; organization_id?: string | null; feed_id?: string | null; external_uid?: string | null; title?: string; description?: string | null; starts_at?: string; ends_at?: string | null; all_day?: boolean; location?: string | null; category?: string; image_url?: string | null; registration_url?: string | null; source?: string; status?: string; save_count?: number; click_count?: number; created_by?: string | null; created_at?: string; updated_at?: string };
+        Row: { id: string; university_id: string; organization_id: string | null; feed_id: string | null; external_uid: string | null; title: string; description: string | null; starts_at: string; ends_at: string | null; all_day: boolean; location: string | null; category: string; image_url: string | null; registration_url: string | null; source: string; status: string; save_count: number; click_count: number; created_by: string | null; created_at: string; updated_at: string; tsv: unknown; title_key: string; author_id: string | null };
+        Insert: { id?: string; university_id?: string; organization_id?: string | null; feed_id?: string | null; external_uid?: string | null; title: string; description?: string | null; starts_at: string; ends_at?: string | null; all_day?: boolean; location?: string | null; category?: string; image_url?: string | null; registration_url?: string | null; source: string; status?: string; save_count?: number; click_count?: number; created_by?: string | null; created_at?: string; updated_at?: string; author_id?: string | null };
+        Update: { id?: string; university_id?: string; organization_id?: string | null; feed_id?: string | null; external_uid?: string | null; title?: string; description?: string | null; starts_at?: string; ends_at?: string | null; all_day?: boolean; location?: string | null; category?: string; image_url?: string | null; registration_url?: string | null; source?: string; status?: string; save_count?: number; click_count?: number; created_by?: string | null; created_at?: string; updated_at?: string; author_id?: string | null };
         Relationships: [];
       };
       event_saves: {
@@ -2169,6 +2169,30 @@ export type Database = {
       record_event_click: {
         Args: { p_event: string; p_kind?: string };
         Returns: undefined;
+      };
+      organization_account_open: {
+        Args: Record<string, never>;
+        Returns: Json;
+      };
+      organization_account_save: {
+        Args: { p: Json };
+        Returns: string;
+      };
+      organization_account_set_owner: {
+        Args: { p_username: string };
+        Returns: Json;
+      };
+      organization_owner_respond: {
+        Args: { p_org: string; p_accept: boolean };
+        Returns: Json;
+      };
+      organization_handovers_mine: {
+        Args: Record<string, never>;
+        Returns: Json;
+      };
+      organization_handover_respond: {
+        Args: { p_org: string; p_accept: boolean };
+        Returns: Json;
       };
       start_listing_inquiry: {
         Args: { p_target_type: string; p_target_id: string };

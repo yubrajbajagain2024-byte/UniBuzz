@@ -3,14 +3,16 @@ import Image from "@/components/ui/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, BadgeCheck, CalendarDays, ExternalLink, MapPin } from "lucide-react";
-import { ORGANIZATION_KINDS, categoryLabel, eventPath, eventWhen, getEvent, getSavedEventIds, getUniversityTimeZone, listFollowedOrganizationIds, organizationPath } from "@apartment-book/shared";
+import { categoryLabel, eventPath, eventWhen, getEvent, getSavedEventIds, getUniversityTimeZone, listFollowedOrganizationIds, organizationKindLabel, organizationPath } from "@apartment-book/shared";
 import { getCurrentUser } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { requestNow } from "@/lib/utils";
 import { Avatar } from "@/components/ui/avatar";
 import { buttonClasses } from "@/components/ui/button";
 import { ShareButton } from "@/components/common/share-button";
+import { EventDelete, EventReport } from "@/components/events/event-actions";
 import { CATEGORY_ICONS, EventStatusPill, isStorageImage } from "@/components/events/event-card";
+import { EventHostLine } from "@/components/events/event-host";
 import { CountedLink, EventOpenTracker } from "@/components/events/event-open-tracker";
 import { EventSaveButton } from "@/components/events/event-save-button";
 import { OrganizationFollowButton } from "@/components/events/organization-follow-button";
@@ -37,8 +39,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 /**
- * One event: its picture, when and where on the campus's clock, who is behind it (with Follow), the words, and the
- * actions: Register (or the calendar's own page), Save and Share. The database decides who sees it: a pending or
+ * One event: its picture, when and where on the campus's clock, who posted it (the organization, with Follow and the
+ * person who runs its account, or the student), the words, and the actions: Register (or the calendar's own page),
+ * Save, Share, Report, and Delete for whoever posted it. The database decides who sees it: a pending or
  * hidden event answers "not found" to everyone but the organization's members and staff.
  */
 export default async function EventPage({ params }: Props) {
@@ -57,7 +60,10 @@ export default async function EventPage({ params }: Props) {
   const when = eventWhen(event, timeZone ?? DEFAULT_TIME_ZONE, nowMs);
   const Icon = CATEGORY_ICONS[event.category] ?? CalendarDays;
   const org = event.organization;
-  const kindLabel = org ? (ORGANIZATION_KINDS.find((k) => k.value === org.kind)?.label ?? "Organization") : null;
+  const kindLabel = org ? organizationKindLabel(org.kind) : null;
+  // The student who posted it, or the organization account it belongs to, may delete it; anyone else may report it.
+  const mine = Boolean(user && (event.author_id === user.id || org?.account_id === user.id));
+  const runBy = org && (org.owner_status === undefined || org.owner_status === "accepted") ? (org.owner ?? null) : null;
   const mapsHref = event.location ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(event.location)}` : null;
 
   return (
@@ -120,25 +126,41 @@ export default async function EventPage({ params }: Props) {
           ) : null}
           <EventSaveButton eventId={event.id} saved={savedIds.has(event.id)} signedIn={signedIn} withLabel />
           <ShareButton path={eventPath(event.id)} title={event.title} />
+          {mine ? <EventDelete eventId={event.id} /> : null}
         </div>
       </div>
 
       {org ? (
-        <div className="flex items-center gap-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-gray-200">
-          <Link href={organizationPath(org.id)} className="shrink-0">
-            <Avatar name={org.name} src={org.avatar_url} size="lg" />
-          </Link>
-          <div className="min-w-0 flex-1">
-            <Link href={organizationPath(org.id)} className="flex items-center gap-1 font-semibold text-gray-900 hover:underline">
-              <span className="truncate">{org.name}</span>
-              {org.verified ? <BadgeCheck className="h-4 w-4 shrink-0 text-brand-600" aria-label="Verified" /> : null}
+        <div className="flex flex-col gap-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-gray-200" data-testid="event-organization">
+          <div className="flex items-center gap-3">
+            <Link href={organizationPath(org.id)} className="shrink-0">
+              <Avatar name={org.name} src={org.avatar_url} size="lg" />
             </Link>
-            <p className="text-xs text-gray-500">{kindLabel}</p>
+            <div className="min-w-0 flex-1">
+              <Link href={organizationPath(org.id)} className="flex items-center gap-1 font-semibold text-gray-900 hover:underline">
+                <span className="truncate">{org.name}</span>
+                {org.verified ? <BadgeCheck className="h-4 w-4 shrink-0 text-brand-600" aria-label="Verified" /> : null}
+              </Link>
+              <p className="text-xs text-gray-500">{kindLabel}</p>
+            </div>
+            <OrganizationFollowButton organizationId={org.id} following={followedIds.has(org.id)} signedIn={signedIn} />
           </div>
-          <OrganizationFollowButton organizationId={org.id} following={followedIds.has(org.id)} signedIn={signedIn} />
+          {runBy ? (
+            <Link href={`/profile/${runBy.id}`} className="flex items-center gap-2.5 border-t border-gray-100 pt-3 text-sm text-gray-700 hover:text-gray-900" data-testid="event-run-by">
+              <Avatar name={runBy.full_name} src={runBy.avatar_url} size="sm" />
+              <span className="min-w-0 truncate">
+                Account run by <span className="font-semibold text-gray-900">{runBy.full_name || `@${runBy.username}`}</span> <span className="text-gray-500">@{runBy.username}</span>
+              </span>
+            </Link>
+          ) : null}
+        </div>
+      ) : event.source === "student" && event.author ? (
+        <div className="rounded-2xl bg-white p-3 shadow-sm ring-1 ring-gray-200">
+          <EventHostLine event={event} size="page" />
+          <p className="px-1 pt-1 text-xs text-gray-500">A student&apos;s own event: not checked by the university.</p>
         </div>
       ) : (
-        <p className="px-1 text-xs text-gray-500">From the campus calendar.</p>
+        <p className="px-1 text-xs text-gray-500">{event.source === "student" ? "A student's own event: not checked by the university." : "From the campus calendar."}</p>
       )}
 
       {event.description ? (
@@ -147,6 +169,8 @@ export default async function EventPage({ params }: Props) {
           <p className="whitespace-pre-line break-words text-[15px] leading-relaxed text-gray-800">{event.description}</p>
         </section>
       ) : null}
+
+      {signedIn && !mine && event.source !== "feed" ? <EventReport eventId={event.id} /> : null}
     </div>
   );
 }

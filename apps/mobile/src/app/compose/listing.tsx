@@ -20,6 +20,8 @@ import { LISTING_WORDS, listingAudienceOf, stepErrors, type ListingErrors } from
 import { useSession } from "@/lib/session";
 import { listingPlace, useListingPrivacyAvailable, useListingUploads, useVerifiedCampus } from "@/lib/use-listing-compose";
 import { makeStyles, useAppTheme } from "@/lib/theme-provider";
+import { NoExploreNotice } from "@/components/organization/no-explore-notice";
+import { useIsOrganizationAccount } from "@/lib/organization-account";
 
 const TITLE_MAX = 120;
 const ABOUT_MAX = 4000;
@@ -32,7 +34,7 @@ type Open = "audience" | "identity" | "gallery" | null;
  * and Next. The pictures start uploading here, each to where it belongs (an anonymous listing's to the folder with no
  * names in it). Next checks the title and the description with the listing rules, field by field, under the field.
  */
-export default function ListingDetailsScreen() {
+function ListingDetailsContent() {
   const router = useRouter();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
@@ -249,3 +251,10 @@ const useStyles = makeStyles((colors) => ({
   note: { fontSize: 13, lineHeight: 18, color: colors.muted, paddingHorizontal: 16, paddingTop: 2, paddingBottom: 10 },
   bar: { flexDirection: "row", gap: 10, paddingHorizontal: 16, paddingTop: 10, backgroundColor: colors.bg },
 }));
+
+/** Organization accounts have no Explore (migration 82; the database refuses them too): they get a notice here, students the screen above. */
+export default function ListingDetailsScreen() {
+  const organization = useIsOrganizationAccount();
+  if (organization) return <NoExploreNotice />;
+  return <ListingDetailsContent />;
+}
