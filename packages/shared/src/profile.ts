@@ -119,14 +119,28 @@ export function classYear(year: number | null | undefined): string | null {
 }
 
 /**
+ * How a professor is named to other people: the account's university address is confirmed, the role is only what the
+ * person said at sign-up (students and staff share a domain), so it is never shown as if UniBuzz had checked it. It
+ * lives here, not with the flow's other words, because this module imports nothing at run time (its tests load it bare).
+ */
+export const PROFESSOR_LABEL = "Professor (self-reported)";
+
+/**
  * The line under a profile's name: major, class year and university, "CS ’28 @ Texas State University". Whatever is
  * missing drops out ("CS @ Texas State University", "Class of ’28 @ Texas State University", "CS ’28"); null with none.
+ * A professor (migration 84) has a department and no class year: "Professor (self-reported), Computer Science @ Texas
+ * State University", the department as they wrote it and the role marked as their own word (PROFESSOR_LABEL).
  */
-export function profileStudyLine(profile: { program?: string | null; graduation_year?: number | null; university?: { name: string } | null }): string | null {
+export function profileStudyLine(profile: { program?: string | null; graduation_year?: number | null; academic_role?: string | null; university?: { name: string } | null }): string | null {
+  const school = profile.university?.name?.trim() || "";
+  if (profile.academic_role === "professor") {
+    const department = (profile.program ?? "").replace(/\s+/g, " ").trim();
+    const title = department ? `${PROFESSOR_LABEL}, ${department}` : PROFESSOR_LABEL;
+    return school ? `${title} @ ${school}` : title;
+  }
   const major = majorAbbreviation(profile.program);
   const year = classYear(profile.graduation_year);
   const study = major ? [major, year].filter(Boolean).join(" ") : year ? `Class of ${year}` : "";
-  const school = profile.university?.name?.trim() || "";
   if (study && school) return `${study} @ ${school}`;
   return study || school || null;
 }

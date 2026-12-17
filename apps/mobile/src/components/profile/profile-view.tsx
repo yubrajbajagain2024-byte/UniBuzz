@@ -5,10 +5,13 @@ import { useFocusEffect, useNavigation, useRouter } from "expo-router";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
+  backgroundLine,
   blockUser,
   getFollowStats,
+  getMyBackground,
   getOrCreateDirectConversation,
   getOrganizationWithOwner,
+  getShownBackground,
   isOrganizationRole,
   getProfile,
   getProfileSectionAccess,
@@ -31,6 +34,7 @@ import {
   setPostPinned,
   sectionVisibilityOf,
   setProfileVisibility,
+  shownBackgroundOf,
   unblockUser,
   type FollowStats,
   type ProfileClass,
@@ -790,6 +794,10 @@ export function ProfileView({ userId, topBar = false }: { userId: string; topBar
   const organizationProfile = isOrganizationRole(profile?.role);
   const viewerIsOrganization = useIsOrganizationAccount();
   const organizationQ = useQuery(() => (organizationProfile ? getOrganizationWithOwner(supabase, { accountId: userId }).catch(() => null) : Promise.resolve(null)), [userId, organizationProfile]);
+  // The hometown and high school their owner chose to show (migration 84). The database answers nothing for a field
+  // kept to suggestions only; your own profile shows what other people see, not what you kept to suggestions.
+  const backgroundQ = useQuery(() => (own ? getMyBackground(supabase).then(shownBackgroundOf) : getShownBackground(supabase, userId)).catch(() => null), [userId, viewerId, own]);
+  const background = organizationProfile ? null : backgroundLine(backgroundQ.data);
   const withoutExplore = organizationProfile || viewerIsOrganization;
 
   const access = own ? OWNER_ACCESS : accessQ.data;
@@ -1194,9 +1202,10 @@ export function ProfileView({ userId, topBar = false }: { userId: string; topBar
           onAccount={own && topBar ? onAccount : undefined}
           actions={actions}
           extra={organizationPanel}
+          background={background}
         />
       ) : null,
-    [profile, own, topBar, followStats, likes, postCount, topInset, onOpenFollows, onShare, onChangePhoto, changingPhoto, onAccount, actions, organizationProfile, organizationPanel],
+    [profile, own, topBar, followStats, likes, postCount, topInset, onOpenFollows, onShare, onChangePhoto, changingPhoto, onAccount, actions, organizationProfile, organizationPanel, background],
   );
 
   // The round buttons floating over the cover (and over the bar once the cover has gone). Your own tab (the owner's

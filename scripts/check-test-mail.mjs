@@ -46,8 +46,8 @@ const PAGES = [
   [/["'`][^"'`\n]*\/forgot-password\b/, "the Forgot password page"],
   [/#new-email\b/, "the change-of-address field"],
 ];
-/** A button in the app that sends one. */
-const TAPS = [/tapOn:\s*["']?(Send reset link|Create account|Sign up|Send code|Resend)/i];
+/** A button in the app that sends one: by its words, or by its id where the screen's title says the same (sign-up's). */
+const TAPS = [/tapOn:\s*["']?(Send reset link|Create account|Sign up|Send code|Resend)/i, /\bid:\s*["']?signup-create\b/];
 
 const files = [];
 const walk = (dir) => {

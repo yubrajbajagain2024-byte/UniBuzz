@@ -742,6 +742,23 @@ node e2e/recovery-account.mjs delete "$EMAIL"           # log out in the app fir
 The link reaches the form only with the session as its query: Expo Router drops what follows a native link's `#`
 before a screen sees it. No email leads to the app's reset screen today; the app asks for a link to the website's page.
 
+The sign-up flow (migration 84) has two flows and a helper, on staging only, with migration 84 applied there, the
+"Confirm signup" email printing its code (`node scripts/signup-code-email.mjs`) and staging's mail caught by the
+sandbox (each run of 10 sends one email). iOS puts two sheets of its own over these screens, and the flows answer
+both: "Use Strong Password?" when the password field is focused (Maestro cannot see it, and it takes what is typed;
+flow 10 taps its X where it sits on the iPhone 16e, so another model needs that point changed), and "Save Password?"
+over the code screen (declined, "Not Now", by whichever flow meets it):
+
+```bash
+cd apps/mobile                                          # SUPABASE_ACCESS_TOKEN, STAGING_SUPABASE_REF, MAILTRAP_API_TOKEN and MAILTRAP_SANDBOX_ID in the environment; Metro on 8082 with staging's keys
+EMAIL="$(node e2e/signup-flow-account.mjs seed)"        # a classmate with the same major, two people from the same hometown, two catalog courses, two organizations; prints the address to sign up with; no email
+METRO_PORT=8082 e2e/run.sh e2e/flows/10-signup-account.yaml -e EMAIL="$EMAIL" -e PASSWORD=…   # student or professor → the account, the university named from the address → "Enter your code"
+CODE="$(node e2e/signup-flow-account.mjs code "$EMAIL")"   # the code in the caught email
+KEEP_APP=1 METRO_PORT=8082 e2e/run.sh e2e/flows/11-signup-steps.yaml -e CODE="$CODE" -e YEAR=…   # the code, then major and class year (YEAR: this year + 4), a course from the catalog, hometown shown and high school kept, a bio, people and organizations with why, Home's prompt
+node e2e/signup-flow-account.mjs state "$EMAIL"         # what the database holds for the account: it only looks
+node e2e/signup-flow-account.mjs delete "$EMAIL"        # log out in the app first; the account and everything the seed made
+```
+
 An organization account hidden while the app has its screens open has three flows, a helper and a driver, on staging
 only, with migration 82 applied there and the organization left open by the website's walk
 (`STOP_AFTER="it likes a student's post and comments on it" … node apps/web/e2e/organization-accounts.mjs`):

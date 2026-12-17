@@ -48,7 +48,7 @@ apps/web/src/
                    events, organizations, profile, notifications, saved, search, settings, deals,
                    two-factor, and admin/ (staff console: queue, rules, users, appeals, audit,
                    metrics, events)
-  app/(auth)/      login, signup     app/auth/  auth callbacks     app/business/  the portal
+  app/(auth)/      login, signup     app/welcome/  sign-up's steps     app/auth/  auth callbacks     app/business/  the portal
   app/api/         buzz (moderated writes), video (Mux uploads + webhooks), geocode, events/sync
                    (the feed sync, run by Vercel Cron and the console)
   app/             also privacy, terms, guidelines, design, sitemap, robots, manifest

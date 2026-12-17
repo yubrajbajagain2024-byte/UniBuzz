@@ -1,0 +1,119 @@
+# The sign-up flow in the app (migration 84), second half, on the code screen 10-signup-account.yaml left open: the
+# emailed code, then the steps: major and class year, a course picked from the catalog, hometown and high school with
+# their choices, a bio, people and organizations to follow with why, and Home's prompt for what was skipped (the photo).
+#   CODE: `node e2e/signup-flow-account.mjs code <address>`. YEAR: the class year the seed used (this year + 4).
+# Run: KEEP_APP=1 METRO_PORT=8082 e2e/run.sh e2e/flows/11-signup-steps.yaml -e CODE=… -e YEAR=…
+# It sends no email. What it saved: `node e2e/signup-flow-account.mjs state <address>`.
+appId: host.exp.Exponent
+---
+# iOS offers to keep the new password over the code screen ("Save Password?"): declined, a test account's stays out of
+# the Simulator's keychain.
+- runFlow:
+    when:
+      visible: "Not Now"
+    commands:
+      - tapOn: "Not Now"
+- extendedWaitUntil:
+    visible: "Enter your code"
+    timeout: 30000
+- tapOn:
+    id: "signup-code"
+# Emptied first, so the flow can be run again on the same screen. The number pad has no key that closes it, and
+# "Confirm" stays above it.
+- eraseText: 10
+- inputText: ${CODE}
+- tapOn: "Confirm"
+# Confirmed and signed in: the flow takes Home's place until it is finished.
+- extendedWaitUntil:
+    visible: "Step 3 of 6"
+    timeout: 60000
+- assertVisible: "Finish later"
+- takeScreenshot: e2e/screenshots/11-academic
+- tapOn:
+    id: "welcome-program"
+- inputText: "Marine Geochemistry"
+# The keyboard is closed by a tap on the step's heading: Maestro's own "hide keyboard" fails on these screens.
+- tapOn: "What are you studying?"
+- tapOn: ${YEAR}
+- tapOn: "Continue"
+- extendedWaitUntil:
+    visible: "Step 4 of 6"
+    timeout: 30000
+# Step 4: a term, and a course from the university's catalog.
+- assertVisible: ".*this term"
+- assertVisible: ".*next term"
+- tapOn:
+    id: "welcome-course-search"
+- inputText: "MGEO33"
+- extendedWaitUntil:
+    visible: "Ocean Chemistry"
+    timeout: 20000
+- tapOn: "Your courses"
+- tapOn: "Add MGEO 3358"
+- extendedWaitUntil:
+    visible: "Remove MGEO 3358"
+    timeout: 20000
+- takeScreenshot: e2e/screenshots/11-courses
+- tapOn: "Continue"
+- extendedWaitUntil:
+    visible: "Step 5 of 6"
+    timeout: 30000
+# Step 5: both start as suggestions only; the hometown is switched on, the high school is left.
+- assertVisible: ".*Suggestions only"
+- tapOn:
+    id: "welcome-hometown"
+- inputText: "Austin, TX"
+- tapOn: "Where are you from?"
+# A chip with an icon reads "show, Show on my profile" to Maestro, which matches the whole label.
+- tapOn:
+    text: ".*Show on my profile"
+    index: 0
+- tapOn:
+    id: "welcome-high-school"
+- inputText: "Westlake High School"
+- tapOn: "Where are you from?"
+- takeScreenshot: e2e/screenshots/11-background
+- tapOn: "Continue"
+- extendedWaitUntil:
+    visible: "Step 6 of 6"
+    timeout: 30000
+# Step 6: a bio; the photo is left for later.
+- assertVisible: ".*Add a photo"
+- tapOn:
+    id: "welcome-bio"
+- inputText: "Here for the tide tables."
+- tapOn: "Finish your profile"
+- tapOn: "Continue"
+# After sign-up: people, the classmate with the same major first, each with why.
+- extendedWaitUntil:
+    visible: "Class of ${YEAR} · B.S. in Marine Geochemistry"
+    timeout: 30000
+- assertVisible: "From Austin, Texas"
+- takeScreenshot: e2e/screenshots/11-people
+- tapOn:
+    text: "Follow"
+    index: 0
+- scrollUntilVisible:
+    element: "Continue"
+    direction: DOWN
+- tapOn: "Continue"
+- extendedWaitUntil:
+    visible: ".*Matches your major: Marine Geochemistry"
+    timeout: 30000
+- assertVisible: ".*For the Class of ${YEAR}"
+- takeScreenshot: e2e/screenshots/11-organizations
+- scrollUntilVisible:
+    element:
+      id: "welcome-finish"
+    direction: DOWN
+- tapOn:
+    id: "welcome-finish"
+# Home, with the prompt for what was skipped.
+- extendedWaitUntil:
+    visible:
+      id: "finish-profile"
+    timeout: 60000
+- assertVisible: "Finish your profile"
+# The bio was written in step 6: only the photo is asked for.
+- assertVisible: "Add a photo so people on your campus can find you."
+- takeScreenshot: e2e/screenshots/11-home-prompt

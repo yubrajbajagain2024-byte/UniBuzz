@@ -80,6 +80,8 @@ export type ProfileSettingsPatch = {
   avatarUrl?: string | null;
   program?: string | null;
   graduationYear?: number | null;
+  /** The year a student started (migration 84). */
+  startYear?: number | null;
   universityId?: string | null;
   notifyNearbyListings?: boolean;
   classesVisibility?: ProfileVisibility;
@@ -96,6 +98,7 @@ const PATCH_COLUMNS: Record<keyof ProfileSettingsPatch, string> = {
   avatarUrl: "avatar_url",
   program: "program",
   graduationYear: "graduation_year",
+  startYear: "start_year",
   universityId: "university_id",
   notifyNearbyListings: "notify_nearby_listings",
   classesVisibility: "classes_visibility",

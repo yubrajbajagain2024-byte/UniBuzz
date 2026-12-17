@@ -27,6 +27,8 @@ export type Database = {
           geog: unknown | null;
           /** Migration 61: the campus's IANA time zone, for its calendars' local times. Missing on a database before it. */
           timezone: string;
+          /** Migration 84: 'semester' (Fall, Spring, Summer) or 'trimester' (with Winter). Missing on a database before it. */
+          term_system: string;
           created_at: string;
         };
         Insert: {
@@ -52,6 +54,42 @@ export type Database = {
           created_at?: string;
         };
         Relationships: [];
+      };
+      /** Migration 84: a university's courses, picked (not typed) when a class is added. Read-only for the API. */
+      course_catalog: {
+        Row: {
+          id: string;
+          university_id: string;
+          code: string;
+          title: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          university_id: string;
+          code: string;
+          title: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          university_id?: string;
+          code?: string;
+          title?: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "course_catalog_university_id_fkey";
+            columns: ["university_id"];
+            isOneToOne: false;
+            referencedRelation: "universities";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       profile_classes: {
         Row: {
@@ -176,6 +214,12 @@ export type Database = {
           listings_visibility: string;
           /** Migration 39: student | business_owner | business_staff | admin. Set only by the database (see roleOf()). */
           role: string;
+          /** Migration 84: 'student' or 'professor', what the member says they are (never a permission). Missing on a database before it. */
+          academic_role: string;
+          /** Migration 84: the year a student started, beside graduation_year (the class year). */
+          start_year: number | null;
+          /** Migration 84: when the sign-up flow was finished; null while the apps still send the member to it. Missing on a database before it. */
+          onboarded_at: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -196,6 +240,9 @@ export type Database = {
           liked_visibility?: string;
           listings_visibility?: string;
           role?: string;
+          academic_role?: string;
+          start_year?: number | null;
+          onboarded_at?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -216,6 +263,9 @@ export type Database = {
           liked_visibility?: string;
           listings_visibility?: string;
           role?: string;
+          academic_role?: string;
+          start_year?: number | null;
+          onboarded_at?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -2304,6 +2354,59 @@ export type Database = {
       allowed_email_domains: {
         Args: Record<PropertyKey, never>;
         Returns: string[];
+      };
+      // Migration 84: the sign-up flow. Hometown and high school are read and written through functions only.
+      my_background: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      set_background: {
+        Args: { p_high_school: string | null; p_hometown: string | null; p_high_school_visible?: boolean; p_hometown_visible?: boolean };
+        Returns: Json;
+      };
+      shown_background: {
+        Args: { p_user: string };
+        Returns: Json;
+      };
+      set_academic_role: {
+        Args: { p_role: string };
+        Returns: string;
+      };
+      finish_onboarding: {
+        Args: Record<PropertyKey, never>;
+        Returns: string;
+      };
+      onboarding_state: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      course_catalog_search: {
+        Args: { p_q?: string; p_limit?: number };
+        Returns: Database["public"]["Tables"]["course_catalog"]["Row"][];
+      };
+      people_to_follow: {
+        Args: { p_limit?: number };
+        Returns: {
+          id: string;
+          full_name: string;
+          avatar_url: string | null;
+          username: string;
+          academic_role: string;
+          program: string | null;
+          graduation_year: number | null;
+          same_class: boolean;
+          same_major: boolean;
+          shared_courses: number;
+          course_codes: string[];
+          same_high_school: boolean;
+          high_school: string | null;
+          same_hometown: boolean;
+          hometown: string | null;
+        }[];
+      };
+      organizations_to_follow: {
+        Args: { p_limit?: number };
+        Returns: { id: string; name: string; kind: string; description: string | null; avatar_url: string | null; verified: boolean; follower_count: number; reason: string | null }[];
       };
       request_university: {
         Args: { p_name: string; p_city?: string | null; p_country?: string | null; p_note?: string | null };

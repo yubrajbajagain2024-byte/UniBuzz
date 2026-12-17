@@ -14,6 +14,9 @@ const SIGNED_IN_ONLY = "migrations/20261213000000_signed_in_only.sql";
 // rollbacks run newest first, as on production.
 const ORGANIZATIONS = "migrations/20261216000000_organization_accounts.sql";
 const ORGANIZATIONS_ROLLBACK = "rollbacks/20261216000000_organization_accounts.down.sql";
+// Migration 84 (the sign-up flow) asks 82's explore_side_ok() in the course catalog's policy, so it goes before 82 does.
+const SIGN_UP_FLOW = "migrations/20261218000000_signup_flow.sql";
+const SIGN_UP_FLOW_ROLLBACK = "rollbacks/20261218000000_signup_flow.down.sql";
 
 const { db, mk, as, asAnon } = await boot();
 const one = async (p) => (await p).rows[0];
@@ -150,6 +153,7 @@ await expectOk("the rollback is refused while migration 82's organization hours 
 });
 
 await expectOk("the rollback removes the column, the check and its functions; the migration then applies again", async () => {
+  await db.exec(read(SIGN_UP_FLOW_ROLLBACK));
   await db.exec(read(ORGANIZATIONS_ROLLBACK));
   await db.exec(read(ROLLBACK));
   const col = await db.query("select 1 from information_schema.columns where table_schema = 'public' and table_name = 'businesses' and column_name = 'hours'");
@@ -160,6 +164,7 @@ await expectOk("the rollback removes the column, the check and its functions; th
   await db.exec(read(MIGRATION));
   await db.exec(read(SIGNED_IN_ONLY));
   await db.exec(read(ORGANIZATIONS));
+  await db.exec(read(SIGN_UP_FLOW));
   await mustChange(() => setHours(owner, HOURS));
 });
 

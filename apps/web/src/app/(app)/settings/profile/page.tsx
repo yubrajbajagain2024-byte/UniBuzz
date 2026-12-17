@@ -11,6 +11,15 @@ import { BuzzSettingsLinks } from "@/components/buzz/settings-links";
 
 export const metadata: Metadata = { title: "Profile settings" };
 
+/** The flow's steps a person comes back to from Settings (WELCOME_STEPS; the bio and photo are on this page already). */
+const MORE_ABOUT_YOU = [
+  { href: "/welcome/academic", label: "Major, class year and the year you started" },
+  { href: "/welcome/courses", label: "Courses this term and next" },
+  { href: "/welcome/background", label: "Hometown and high school, and who sees them" },
+  { href: "/welcome/people", label: "People to follow" },
+  { href: "/welcome/organizations", label: "Organizations to follow" },
+] as const;
+
 export default async function ProfileSettingsPage({
   searchParams,
 }: {
@@ -52,6 +61,23 @@ export default async function ProfileSettingsPage({
         </p>
       </div>
       <ProfileForm profile={profile} universities={universities} welcome={welcome} />
+      {/* The sign-up flow's steps stay open afterwards (migration 84): each is its own page under /welcome. Hometown and
+          high school are set only there, with the choice of showing each on the profile or keeping it to suggestions. */}
+      {welcome ? null : (
+        <nav className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-gray-200" aria-label="More about you" data-testid="settings-welcome-steps">
+          <h2 className="text-lg font-semibold">More about you</h2>
+          <p className="mt-1 text-sm text-gray-600">What you skipped when you signed up, and the suggestions that come from it.</p>
+          <ul className="mt-3 flex flex-col gap-2 text-sm font-semibold text-brand-700">
+            {MORE_ABOUT_YOU.map((link) => (
+              <li key={link.href}>
+                <Link href={link.href} className="hover:underline">
+                  {link.label}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      )}
       {welcome ? null : <BuzzSettingsLinks />}
       <RequestUniversityForm requests={requests} />
       <DeleteAccount />

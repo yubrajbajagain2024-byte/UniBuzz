@@ -66,6 +66,14 @@ migration's production status is in [docs/migrations.md](../docs/migrations.md).
   the API can call starts with `buzz_v2_me()` or `buzz_v2_viewer()`, and a new server write with
   `buzz_v2_assert_writer()`; they refuse accounts that are not students' (`buzz_v2_account_ok()`), and
   `tests/buzz-students.test.mjs` fails on a Buzz function that asks neither.
+- **Hometown and high school are personal (migration 84).** They live in `profile_background`, closed to the API:
+  the person reads and writes their own through `my_background()` / `set_background()`, and another person gets only
+  what its owner switched on, through `shown_background()`. A function that uses another person's hidden one to rank or match
+  (`people_to_follow()`) must never return it, or anything that names it: it hands back
+  only what the caller may already see of the other person (a shown field; a class's code only when
+  `can_view_profile_section(…, 'classes')`). `course_catalog` is read by student-side accounts and written by no API
+  role (`course_catalog_import()`, internal). `profiles.academic_role` (student or professor) is a label the person
+  gives at sign-up, never a permission: no policy or function may grant anything by it.
 - **Since migration 22, `profiles` and `notifications` are granted column by column.** A migration
   that adds a column to either must also
   `grant select (that_column) on public.<table> to authenticated` (not `anon`, since 79), or the API cannot read it
@@ -148,7 +156,10 @@ Supabase's `auth` and `storage` schemas.
   photo through the apps' own upload code, nothing signed out (`--restore`); `admin-e2e-accounts.mjs`, the staging staff
   admin, staff moderator and student for CampConnect Admin's browser check (`create`, `env`, `qr`, `delete`);
   `buzz-students.mjs`, migration 83 the same way: what a business account reaches in Buzz before it and after
-  (`--restore`); `organization-accounts.mjs`, migration 82 the same way, on top of 83 when staging has it
+  (`--restore`); `signup-flow.mjs`, migration 84 the same way (staging needs 83, then 82, applied first: it refuses without them): one student signed up with the emailed code (while
+  staging's mail is caught and its "Confirm signup" email prints the code: `scripts/signup-code-email.mjs`), the steps,
+  the catalog, hometown and high school shown and kept, people and organizations to follow with why (`--restore`; roll
+  84 back before 82, whose `explore_side_ok()` its catalog policy asks); `organization-accounts.mjs`, migration 82 the same way, on top of 83 when staging has it
   (apply 83 alone first to rehearse production's order, and roll it back afterwards): an organization from sign-up
   to an open account, Orbit by its address and the address kept, what it posted read through the apps' queries open
   and closed, a hand-over by its two people and by staff, Buzz refused (`--restore`); `organization-e2e-accounts.mjs`, the staging accounts for the website's

@@ -1,7 +1,7 @@
 import { type ReactNode } from "react";
 import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import type { Ionicons } from "@expo/vector-icons";
-import { classYear, compactCount, type FollowStats, type ProfileWithUniversity } from "@apartment-book/shared";
+import { classYear, compactCount, isProfessor, PROFESSOR_LABEL, type FollowStats, type ProfileWithUniversity } from "@apartment-book/shared";
 import { Avatar } from "@/components/avatar";
 import { auroraGradient, radius, space, textStyle } from "@/lib/theme";
 import { makeStyles, useColors } from "@/lib/theme-provider";
@@ -118,6 +118,7 @@ export function ProfileHeader({
   onAccount,
   actions,
   extra,
+  background,
 }: {
   profile: ProfileWithUniversity;
   own: boolean;
@@ -133,15 +134,24 @@ export function ProfileHeader({
   onAccount?: () => void;
   actions: ReactNode;
   extra?: ReactNode;
+  /**
+   * "From Austin, TX · Westlake High School": the hometown and high school this person chose to show (migration 84).
+   * Both are for suggestions only until their owner turns one on, so most profiles have no such line.
+   */
+  background?: string | null;
 }) {
   const styles = useStyles();
   const colors = useColors();
   const handle = profileHandle(profile);
   const school = profile.university?.name?.trim() || null;
-  const major = profile.program?.trim() || null;
-  const year = classYear(profile.graduation_year);
+  // A professor (migration 84) has a department and no class year: "Professor (self-reported) · Computer Science". The
+  // role is the person's own word, and is shown as that (PROFESSOR_LABEL).
+  const professor = isProfessor(profile);
+  const field = profile.program?.trim() || null;
+  const major = professor ? [PROFESSOR_LABEL, field].filter(Boolean).join(" \u00b7 ") : field;
+  const year = professor ? null : classYear(profile.graduation_year);
   // Read out as one line: "Texas State University, Computer Science, class of 2028".
-  const spoken = [school, major, year ? `class of ${profile.graduation_year}` : null].filter(Boolean).join(", ");
+  const spoken = [school, professor ? PROFESSOR_LABEL : null, field, year ? `class of ${profile.graduation_year}` : null].filter(Boolean).join(", ");
   // No fade-in: every profile tab draws its own copy of this header, and a copy appearing mid-swipe must match the others at once.
   const photo = <Avatar transition={0} name={profile.full_name} url={profile.avatar_url} size={AVATAR_PHOTO} userId={own ? undefined : profile.id} online={own ? false : undefined} />;
   const name = (
@@ -218,6 +228,11 @@ export function ProfileHeader({
         ) : null}
 
         {profile.bio ? <Text style={styles.bio}>{profile.bio}</Text> : null}
+        {background ? (
+          <Text style={styles.background} numberOfLines={2}>
+            {background}
+          </Text>
+        ) : null}
         {extra}
 
         <View style={styles.stats}>
@@ -288,6 +303,7 @@ const useStyles = makeStyles((colors) => ({
   studyDot: { color: colors.faint },
   studyYear: { fontWeight: "600", color: colors.text },
   bio: { marginTop: 10, fontSize: 15, lineHeight: 21, color: colors.text },
+  background: { marginTop: 6, fontSize: 14, lineHeight: 19, color: colors.muted },
   // The card with the numbers: a soft panel with four columns.
   stats: { marginTop: 14, flexDirection: "row", alignItems: "center", paddingVertical: 12, paddingHorizontal: 4, borderRadius: 18, backgroundColor: colors.panel },
   stat: { flex: 1, alignItems: "center", gap: 1, paddingHorizontal: 2 },

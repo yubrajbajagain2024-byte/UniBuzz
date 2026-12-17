@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Tabs } from "expo-router";
+import { Redirect, Tabs } from "expo-router";
 import { StyleSheet, UIManager, View, type ColorValue } from "react-native";
 import type { SFSymbol } from "expo-symbols";
 import { Avatar } from "@/components/avatar";
@@ -139,6 +139,10 @@ export default function TabsLayout() {
   // Until then, and while that is still being read, it sees its own screen (what is waiting, its details, Log out), so
   // no student screen shows first; the database refuses a closed account the student side whatever is on screen.
   if (organization.isOrganization && !organization.state?.open) return <OrganizationAccountPanel closed />;
+  // A new student or professor finishes the sign-up flow first (migration 84; app/welcome.tsx): null means it is still
+  // open, and "Finish later" there closes it. An account from before the flow carries a date, and a database without
+  // the column answers undefined, so neither is sent away.
+  if (profile && !organization.isOrganization && profile.onboarded_at === null) return <Redirect href={"/welcome" as never} />;
   // The header's own shadow barely shows on black, so in dark a hairline marks its edge. Light keeps its shadow.
   const headerStyle = isDark ? { backgroundColor: colors.bar, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border } : { backgroundColor: colors.bar };
   return (

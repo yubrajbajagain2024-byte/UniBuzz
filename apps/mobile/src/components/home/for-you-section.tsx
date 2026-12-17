@@ -20,6 +20,7 @@ import { CaughtUp } from "./caught-up";
 import { InstaPost } from "./insta-post";
 import { StoriesTray } from "./stories-tray";
 import { OrbitReadOnlyNote } from "@/components/organization/orbit-read-only-note";
+import { FinishProfilePrompt } from "@/components/welcome/finish-profile-prompt";
 import { useAccountAccess } from "@/lib/account-access";
 import { useAvailability } from "@/lib/content-availability";
 import { SponsoredCard } from "@/components/ads/sponsored-card";
@@ -314,6 +315,8 @@ export function ForYouSection({ active, topInset, onScroll }: { active: boolean;
           <View>
             {/* Stories under the tabs, as on Instagram's home: they scroll away with the feed. */}
             <StoriesTray active={active} />
+            {/* Someone who skipped a step of the sign-up flow is asked here to finish their profile (migration 84). */}
+            <FinishProfilePrompt />
             {reading ? <OrbitReadOnlyNote /> : null}
             {error && items.length > 0 ? (
               <View style={styles.banner}>

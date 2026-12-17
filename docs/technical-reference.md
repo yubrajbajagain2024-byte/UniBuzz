@@ -297,6 +297,79 @@ reported like posts (`'event'` in the report types) and a removed one is hidden;
 for a calendar's in the feed sync. Organizations students made before keep working, their first owner shown as the
 person who runs them.
 
+## The sign-up flow (migration 84; on no project as of 2026-12-17)
+
+Sign-up for students and professors is a short flow, the same on the website and in the app. Its steps, their order
+and every word are in `packages/shared/src/onboarding.ts`; its reads and writes in
+`packages/shared/src/queries/onboarding.ts`; the database's part is migration 84
+(`supabase/migrations/20261218000000_signup_flow.sql`). Organizations and businesses keep their own forms.
+
+| Step | Website | App | What it saves |
+| --- | --- | --- | --- |
+| 1. Role | `/signup` | `(auth)/signup.tsx` | nothing yet: student or professor travels with the account |
+| 2. Account, then the code | `/signup?role=student\|professor` | the same screen | `auth.signUp` with `first_name`, `last_name`, `full_name`, `academic_role` as metadata; `handle_new_user()` makes the profile |
+| 3. Academic | `/welcome/academic` | `welcome.tsx` | `profiles.program`, `graduation_year`, `start_year` (a professor: the department only) |
+| 4. Courses | `/welcome/courses` | 〃 | `profile_classes` rows, picked from `course_catalog` |
+| 5. Background | `/welcome/background` | 〃 | `profile_background` through `set_background()` |
+| 6. Profile | `/welcome/profile` | 〃 | `profiles.avatar_url`, `bio` |
+| People to follow | `/welcome/people` | 〃 | follows, as anywhere |
+| Organizations to follow | `/welcome/organizations` | 〃 | `organization_follows`, then `finish_onboarding()` |
+
+- **Required:** the role, a first and a last name, a university email and a password. Every step after the account
+  has Skip, and "Finish later" on any of them closes the flow.
+- **The university is never typed.** `universityForEmail()` matches the address's domain against `universities`
+  (readable signed out) and the form shows "Your university: …"; the database attaches it (`university_for_email()`),
+  and the `auth.users` trigger refuses a domain that is not listed, as before.
+- **The code.** Where the project confirms addresses, `signUpMember()` answers `confirm` and the form asks for the code
+  from the email; `confirmSignUp()` enters it (`verifyOtp`, type `email`), which confirms the address and signs the
+  person in. "Send a new code" is `auth.resend`. **The project's "Confirm signup" email must print `{{ .Token }}`**
+  (`node scripts/signup-code-email.mjs` reports it; `--apply` adds it above the link). The email's link still
+  confirms by itself and lands on `/auth/callback?next=/welcome`. A project that does not confirm addresses signs the
+  person in at once and the flow goes straight on.
+- **Student or professor** is `profiles.academic_role`, a label and not a permission (`profiles.role` is `student`
+  for both). The person may change it while the flow is open (`set_academic_role()`; the academic step offers it, for
+  an account made with Google, which carries no form); afterwards only the database owner can. A professor reads
+  "Professor (self-reported), Computer Science @ Texas State University" (`profileStudyLine()`): the role is the
+  person's own word, nothing verifies it, and every place that names it to other people takes `PROFESSOR_LABEL`. The
+  website's check mark on such a profile is labelled "Verified @domain email" (the confirmed address, the one thing
+  that was checked).
+- **Open or finished.** `profiles.onboarded_at` is null while the flow is open: the website's `(app)` layout and the
+  app's tabs layout then send the account to the flow. `finish_onboarding()` stamps it once, by "Finish later" or the
+  last step. Only an account that came through the flow starts open (its metadata names a role, or it signed in with a
+  provider); accounts that existed when 84 ran, and accounts made with the Admin API, start finished. The apps compare
+  with `=== null`, so a database from before 84 (no such column) sends nobody anywhere.
+- **What was skipped.** `onboarding_state()` lists the steps left empty (no major, or for a student no class year; no
+  class in a term that has not ended; no hometown and no high school; no bio or no photo). `finishProfilePrompt()`
+  turns that into Home's "Finish your profile" card with the first empty step to open; given the person's own
+  profile, a step with two parts is asked for by its empty half alone ("a photo" for someone who wrote a bio); putting it away is remembered
+  on the device for 14 days (`localStorage` on the website, AsyncStorage in the app). The steps stay reachable from
+  Settings ("More about you").
+- **Courses.** The terms offered are the university's own (`universities.term_system`: three for a semester school,
+  four with Winter for a trimester school; `courseTerms()`), this term first. `course_catalog_search()` searches the
+  caller's own university's catalog by code or title; a pick writes the catalog's code and title into
+  `profile_classes`. A university with an empty catalog gets a box for the code, checked by `classCodeProblem()`.
+  `node scripts/import-course-catalog.mjs <file> --domain <email domain> [--apply] [--replace]` loads a JSON or CSV
+  course list through `course_catalog_import()`, which no API role can call.
+- **Hometown and high school** live in `profile_background`, closed to the API. `my_background()` and
+  `set_background()` are the owner's; each field has its own switch, "Suggestions only" (the default) or "Show on my
+  profile". `shown_background(user)` hands anyone else only the fields switched on (nothing to someone blocked, or to
+  a business account), and that is the "From Austin, TX · Westlake High School" line on a profile; your own profile
+  shows what other people see.
+- **People to follow** (`people_to_follow()`): people at the caller's university they do not follow, not blocked
+  either way, confirmed and not suspended, ranked by same class year, then same major (`major_key()` reads
+  "B.S. in Computer Science" and "computer science" as one), then shared courses in terms that have not ended, then
+  same high school, then same hometown; then by the number of shared courses, people who follow the caller, people
+  with a photo, the newest. **It returns only what the caller may already see:** a high school or hometown is named
+  only when its owner shows it; course codes only when the caller may open that person's Classes, otherwise the count,
+  and "Only me" classes are not counted; the rank is not returned. `followReason()` puts a row into words
+  ("Class of 2028 · Computer Science", "CS 3358, MATH 2471", "Professor (self-reported) · Computer Science"), and says
+  "At Texas State University" for someone who shares nothing that may be named.
+- **Organizations to follow** (`organizations_to_follow()`, run as the caller, so the organizations' own read rules
+  apply): the campus's organizations the caller does not follow, those whose name or description matches the major
+  first (departments and the university before clubs), then the class year ("Class of 2028"), then the hometown (its
+  city, state or country, never a word of the university's own name or city), then the high school, then the rest by
+  verified, followers and name. `organizationReason()` says why from the caller's own details.
+
 ## Business portal
 
 Since migrations 49 and 50 (UniBuzz Business v2: team roles, posts, the Ads Manager, Sponsored ads, business profiles,

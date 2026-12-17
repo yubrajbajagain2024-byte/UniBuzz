@@ -25,6 +25,7 @@ import {
   STAFF_ROLE_VALUES,
 } from "../constants";
 import { PASSWORD_MAX, PASSWORD_MIN } from "../auth";
+import { ACADEMIC_ROLES } from "../onboarding";
 import { businessHoursSchema } from "./hours";
 import {
   formBoolean,
@@ -69,6 +70,39 @@ export function createSignUpSchema(allowedDomains: string[]) {
 }
 export const signUpSchema = createSignUpSchema([]);
 export type SignUpInput = z.infer<typeof signUpSchema>;
+
+/**
+ * The account step of the sign-up flow (migration 84): who is signing up (a student or a professor), a first and a
+ * last name, the university email and a password. The same domain rule as createSignUpSchema.
+ */
+export function createAccountSchema(allowedDomains: string[]) {
+  const base = createSignUpSchema(allowedDomains);
+  return z.object({
+    role: z.enum(ACADEMIC_ROLES, { error: "Choose student or professor" }),
+    firstName: z.string().trim().min(1, "Enter your first name").max(40),
+    lastName: z.string().trim().min(1, "Enter your last name").max(40),
+    email: base.shape.email,
+    password: base.shape.password,
+  });
+}
+export type AccountInput = z.infer<ReturnType<typeof createAccountSchema>>;
+
+/** The studies step: all optional. academicProblem() (onboarding.ts) holds the rules between the two years. */
+export const academicSchema = z.object({
+  program: optionalText(120),
+  graduationYear: optionalNumber({ min: 2000, max: 2100, int: true }),
+  startYear: optionalNumber({ min: 1950, max: 2100, int: true }),
+});
+export type AcademicInput = z.infer<typeof academicSchema>;
+
+/** The background step: both optional, each with its own "show on my profile" switch (off: suggestions only). */
+export const backgroundSchema = z.object({
+  highSchool: optionalText(120),
+  hometown: optionalText(120),
+  highSchoolVisible: formBoolean,
+  hometownVisible: formBoolean,
+});
+export type BackgroundInput = z.infer<typeof backgroundSchema>;
 
 /** "Forgot password?": an email, tidied as the sign-in form tidies it. */
 export const resetRequestSchema = z.object({ email: z.string().trim().toLowerCase().pipe(z.email({ error: "Enter a valid email address" })) });

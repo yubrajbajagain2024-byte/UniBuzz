@@ -1,0 +1,71 @@
+# The sign-up flow in the app (migration 84), first half, signed out: student or professor, then the account with the
+# university named from the address, then the app's own request for the confirmation email. Against a project whose
+# dev server the simulator is pointed at (the staging one: never production). The second half, the code from that
+# email and the steps after it, is 11-signup-steps.yaml.
+#   EMAIL: the address `node e2e/signup-flow-account.mjs seed` printed. PASSWORD: eight characters or more.
+# Run: METRO_PORT=8082 e2e/run.sh e2e/flows/10-signup-account.yaml -e EMAIL=… -e PASSWORD=…
+# "Create account" makes Auth send an email to EMAIL, so run.sh runs this flow only while staging's mail is caught by a
+# sandbox, after the sandbox's turn (scripts/mail-sandbox.mjs; the line below is what it looks for).
+# sends-email
+appId: host.exp.Exponent
+---
+- openLink: "exp://127.0.0.1:8082/--/signup"
+- extendedWaitUntil:
+    visible: "Join UniBuzz"
+    timeout: 120000
+# Step 1: the role comes first, and an organization has its own way in.
+- assertVisible: "Step 1 of 6"
+- assertVisible: "Register an organization"
+# A run's first tap is sometimes dropped: it is spent on the heading.
+- tapOn: "Join UniBuzz"
+- tapOn:
+    id: "signup-role-student"
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible: "Create your account"
+    timeout: 30000
+- assertVisible: "Step 2 of 6"
+# Step 2: the name in two parts, the address, and the university read from it (never typed).
+- tapOn: "Maya"
+- inputText: "Wren"
+- tapOn: "Torres"
+- inputText: "Walker"
+- tapOn: "you@txstate.edu"
+- inputText: ${EMAIL}
+- hideKeyboard
+- extendedWaitUntil:
+    visible:
+      id: "signup-university"
+    timeout: 15000
+# The line is one element to a screen reader and to Maestro: "Your university: <its name>".
+- assertVisible: "Your university: .*"
+- takeScreenshot: e2e/screenshots/10-signup-university
+- tapOn: "At least 8 characters"
+# For a new password iOS puts its own offer over the keyboard ("Use Strong Password?"): a system sheet Maestro cannot
+# see, which takes what is typed. Its X is at this point on the iPhone 16e, once the sheet has finished rising; the
+# second tap is on the field again, sheet or no sheet.
+- waitForAnimationToEnd
+- tapOn:
+    point: "353,476"
+- waitForAnimationToEnd
+- tapOn: "At least 8 characters"
+- inputText: ${PASSWORD}
+# The field stays above the keyboard while it is typed in.
+- assertVisible: "Show password"
+- takeScreenshot: e2e/screenshots/10-signup-password
+- hideKeyboard
+# By its id: the screen's title says "Create account" too.
+- tapOn:
+    id: "signup-create"
+# Sent, or the mailer's limit, said in the app's own words. iOS offers to keep the new password over that screen
+# ("Save Password?"), at once or a moment later: declined here when it is already up, and by the next flow otherwise.
+- extendedWaitUntil:
+    visible: "Enter your code|Too many tries|Not Now"
+    timeout: 30000
+- runFlow:
+    when:
+      visible: "Not Now"
+    commands:
+      - tapOn: "Not Now"
+- assertVisible: "Enter your code|Too many tries"
+- takeScreenshot: e2e/screenshots/10-signup-code

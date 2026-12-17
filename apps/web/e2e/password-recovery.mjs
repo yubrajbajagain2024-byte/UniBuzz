@@ -71,13 +71,15 @@ const first = await fresh();
 const signUpTurn = mail.ok ? await mailTurn() : mail;
 const signUpAt = Date.now();
 if (!signUpTurn.ok) {
-  skip("/signup makes the account and says a confirmation link was sent (or that the mailer's limit was hit, in words)", signUpTurn.why);
+  skip("/signup makes the account and says a code was sent (or that the mailer's limit was hit, in words)", signUpTurn.why);
   const made = await admin.auth.admin.createUser({ email, password, email_confirm: false, user_metadata: { full_name: `Web ${run}` } });
   if (made.error) throw new Error(made.error.message);
   userId = made.data.user.id;
-} else await check("/signup makes the account and says a confirmation link was sent (or that the mailer's limit was hit, in words)", async () => {
-  await first.page.goto(`${BASE}/signup`);
-  await first.page.fill("#fullName", `Web ${run}`);
+} else await check("/signup makes the account and says a code was sent (or that the mailer's limit was hit, in words)", async () => {
+  // The sign-up flow (migration 84): step 1 asks student or professor, step 2 makes the account, then asks for the code.
+  await first.page.goto(`${BASE}/signup?role=student`);
+  await first.page.fill("#firstName", "Web");
+  await first.page.fill("#lastName", String(run));
   await first.page.fill("#email", email);
   await first.page.fill("#password", password);
   await first.page.locator("button[type=submit]").first().click();
@@ -90,13 +92,13 @@ if (!signUpTurn.ok) {
     userId = made.data.user.id;
     return;
   }
-  expect(/sent a confirmation link/.test(body), body.slice(0, 300));
+  expect(/sent a code to your email/.test(body), body.slice(0, 300));
   const { data } = await admin.from("profiles").select("id").eq("full_name", `Web ${run}`).maybeSingle();
   const { data: users } = await admin.auth.admin.listUsers({ perPage: 1000 });
   userId = users.users.find((u) => u.email === email)?.id ?? data?.id ?? null;
   expect(userId, "no account");
   const caught = await caughtMail({ to: email, since: signUpAt, subject: "Confirm your email address" });
-  expect(caught, "the page said a confirmation link was sent, and no email was caught for the address in 45 seconds");
+  expect(caught, "the page said a code was sent, and no email was caught for the address in 45 seconds");
   emailedConfirmation = verifyLink(caught, "signup");
   expect(emailedConfirmation, "the caught email has no sign-up link through Auth");
 });
@@ -110,7 +112,7 @@ await check("/login before confirming says to confirm the email", async () => {
 });
 await check(`the confirmation link (${emailedConfirmation ? "the one in the caught email, opened in the browser that signed up" : "made with the admin API"}), through the callback route, confirms the email and signs in`, async () => {
   if (emailedConfirmation) {
-    // Auth's link, then the site's callback, then the page the form asked for: a new student's own profile settings.
+    // Auth's link, then the site's callback, then the page the form asked for: the sign-up flow's next step (/welcome).
     await first.page.goto(emailedConfirmation, { waitUntil: "load" });
     await first.page.waitForURL((u) => u.origin === BASE && !u.pathname.startsWith("/auth/"), { timeout: 30000 });
     const at = new URL(first.page.url());

@@ -189,7 +189,8 @@ for (const live of [false, true]) {
     check(JSON.stringify(await asVal(BOB, "select public.buzz_v2_feed()")).includes(thread.id), "Bob lost the feed");
   });
   await expectOk(t("83 first and 82 on top give the schema the file order gives (82, then 83)"), async () => {
-    const reference = await boot({ live });
+    // The file order up to 83 itself: later migrations (84, the sign-up flow) are not part of this comparison.
+    const reference = await boot({ upTo: MIGRATION.split("/").pop(), live });
     const changed = diffCatalogs(await catalog(async (q) => (await reference.db.query(q)).rows), await catalog(async (q) => (await db.query(q)).rows));
     await reference.db.close();
     check(changed.length === 0, changed.join("; "));

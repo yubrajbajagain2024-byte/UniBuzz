@@ -27,17 +27,18 @@ appId: host.exp.Exponent
 - assertVisible: "Privacy"
 - assertVisible: "Terms"
 - takeScreenshot: e2e/screenshots/00-login
-# The password starts hidden; the eye shows it, and the eye with a slash hides it again.
-- tapOn: "Password"
+# The password starts hidden; the eye shows it, and the eye with a slash hides it again. The field is found by its
+# placeholder (a tap on the word "Password" lands on the label), and Maestro reads a filled field by its placeholder
+# only, never by what was typed (first run with Maestro, 2026-12-17): the picture shows the password, the eye's label
+# is what is asserted.
+- tapOn: "••••••••"
 - inputText: "Secret-123"
 - assertVisible: "Show password"
 - tapOn: "Show password"
 - assertVisible: "Hide password"
-- assertVisible: "Secret-123"
 - takeScreenshot: e2e/screenshots/00-login-password-shown
 - tapOn: "Hide password"
 - assertVisible: "Show password"
-- assertNotVisible: "Secret-123"
 # A link into the app (a notification, a shared post) lands on Log in while signed out.
 - openLink: "exp://127.0.0.1:8081/--/notifications"
 - extendedWaitUntil:
@@ -45,9 +46,17 @@ appId: host.exp.Exponent
     timeout: 30000
 - assertNotVisible: "Create, .*"
 - tapOn: "New here? Create an account"
+# The sign-up flow (migration 84): first student or professor, then the account.
+- extendedWaitUntil:
+    visible: "Join UniBuzz"
+    timeout: 30000
+- assertVisible: "Register an organization"
+- tapOn:
+    id: "signup-role-student"
 - extendedWaitUntil:
     visible: "Create your account"
     timeout: 30000
+- assertVisible: "Step 2 of 6"
 - assertVisible: "Show password"
 - assertVisible: "Help & Support"
 - takeScreenshot: e2e/screenshots/00-signup
