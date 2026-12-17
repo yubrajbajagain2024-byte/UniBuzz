@@ -19,7 +19,8 @@ src/app/…         buzz, messages, posts, reels, apartments, roommates, marketp
                   (an event, saved, interests, new, edit; the For you | Official | Unofficial screen is the tab),
                   organizations (page, new, edit, members), organization (an organization account's own
                   screen: its details, its owner or handing over, its sign-in email, what it waits for), (auth)/forgot-password,
-                  reset-password (a recovery link that opens the app; Change password)
+                  reset-password (a recovery link that opens the app; Change password), welcome (the sign-up
+                  flow's steps after the account: the tabs send a new student or professor there, migration 84)
 src/lib/          app-only helpers: calls.ts, home-scope.ts, stories-store.ts, event-saves-store.ts,
                   organization-follows-store.ts, campus-time-zone.ts, supabase.ts, dev-overrides.ts, …
 e2e/              Maestro flows (flows/*.yaml, run.sh), seed and lifecycle scripts
@@ -137,6 +138,9 @@ Why each exists: [docs/decisions.md](../../docs/decisions.md).
   and both links from `node e2e/recovery-account.mjs`; the commands are in README.md, "The Maestro flows". Maestro needs
   Java 17 (`JAVA_HOME`); `METRO_PORT` names a dev server that is not on 8081. Log out in the app before deleting the
   account, and remove the run's folder under `~/.maestro/tests/`: it keeps the link.
+- The sign-up flow in the app: flows 10 (it sends one email: staging's mail must be caught) then 11 on the screen 10
+  left open (`KEEP_APP=1`), with the people, courses and organizations from `node e2e/signup-flow-account.mjs`
+  (`seed`, `code`, `state`, `delete`); staging needs migration 84 and a "Confirm signup" email that prints its code.
 - A hidden organization in the app: flows 07 (shown) and 08 (hidden, on the screens 07 left open: `KEEP_APP=1` keeps
   `run.sh` from relaunching), with `node e2e/organization-hidden.mjs` (`seed`, `values`, `login`, `hide`, `show`, `rows`);
   `e2e/organization-missed.sh` runs flow 09 for a screen that missed the closing (`hide --unannounced`), one tap a run.

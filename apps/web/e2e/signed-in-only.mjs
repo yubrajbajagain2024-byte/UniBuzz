@@ -111,7 +111,8 @@ try {
   });
 
   console.log("Password fields");
-  for (const p of ["/login", "/signup", "/business/login", "/business/signup"]) {
+  // Sign-up's password is on the flow's account step (migration 84); /signup alone asks student or professor first.
+  for (const p of ["/login", "/signup?role=student", "/business/login", "/business/signup"]) {
     await step(`${p}: hidden at first, the eye shows it and hides it again`, async () => {
       await page.goto(BASE + p);
       const input = page.locator("input#password");

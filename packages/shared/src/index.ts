@@ -14,6 +14,7 @@ export * from "./calls";
 export * from "./snaps";
 export * from "./activity";
 export * from "./profile";
+export * from "./onboarding";
 export * from "./campus";
 export * from "./business";
 export * from "./account-access";

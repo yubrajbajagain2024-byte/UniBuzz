@@ -27,7 +27,7 @@ export default function StudySettingsScreen() {
   const typedYear = parseGraduationYear(year);
   const dirty = profile !== null && ((program.trim() || null) !== (profile.program ?? null) || (Number.isNaN(typedYear) ? true : typedYear !== (profile.graduation_year ?? null)));
   const leaveSaved = useDiscardGuard(dirty && !busy);
-  const preview = profileStudyLine({ program, graduation_year: Number.isNaN(typedYear) ? null : typedYear, university: profile?.university ?? null });
+  const preview = profileStudyLine({ program, graduation_year: Number.isNaN(typedYear) ? null : typedYear, university: profile?.university ?? null, academic_role: profile?.academic_role });
 
   async function onSave() {
     if (!profile || busy) return;

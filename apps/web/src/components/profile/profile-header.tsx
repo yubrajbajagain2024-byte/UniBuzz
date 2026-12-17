@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { BadgeCheck, Plus, UserPlus } from "lucide-react";
-import { compactCount, organizationKindLabel, profileStudyLine, type FollowStats, type ProfileWithUniversity } from "@apartment-book/shared";
+import { backgroundLine, compactCount, organizationKindLabel, profileStudyLine, type FollowStats, type ProfileWithUniversity, type ShownBackground } from "@apartment-book/shared";
 import { cn } from "@/lib/utils";
 import { Avatar } from "@/components/ui/avatar";
 import { buttonClasses } from "@/components/ui/button";
@@ -14,7 +14,8 @@ const GREY_BUTTON = buttonClasses({ variant: "secondary", className: "min-w-0 fl
 const GREY_SQUARE = buttonClasses({ variant: "secondary", size: "icon" });
 
 export type ProfileHeaderProps = {
-  profile: Pick<ProfileWithUniversity, "id" | "full_name" | "avatar_url" | "bio" | "program" | "graduation_year" | "university">;
+  profile: Pick<ProfileWithUniversity, "id" | "full_name" | "avatar_url" | "bio" | "program" | "graduation_year" | "university"> &
+    Partial<Pick<ProfileWithUniversity, "academic_role">>;
   /** The @handle without the @; null while the profile has none. */
   handle: string | null;
   isMe: boolean;
@@ -32,6 +33,11 @@ export type ProfileHeaderProps = {
   organization?: { kind: string; verified: boolean } | null;
   /** False when the viewer is an organization account, which answers people but never writes first. */
   canMessage?: boolean;
+  /**
+   * The hometown and high school this person chose to show on their profile (migration 84). Both are "suggestions
+   * only" until their owner turns one on, so most profiles have neither and the line is left out.
+   */
+  background?: ShownBackground | null;
 };
 
 /**
@@ -40,7 +46,8 @@ export type ProfileHeaderProps = {
  * button, Following · Followers · Likes, and the buttons (yours: Edit profile, Share profile, Find friends; someone
  * else's: Follow, Message, •••). A line with nothing to say is left out.
  */
-export function ProfileHeader({ profile, handle, isMe, viewerId, blocked, follow, likes, share, organization = null, canMessage = true }: ProfileHeaderProps) {
+export function ProfileHeader({ profile, handle, isMe, viewerId, blocked, follow, likes, share, organization = null, canMessage = true, background = null }: ProfileHeaderProps) {
+  const from = organization || !background ? null : backgroundLine(background);
   const verifiedDomain = organization ? null : (profile.university?.email_domain ?? null);
   const study = organization ? `${organizationKindLabel(organization.kind)}${profile.university?.name ? ` @ ${profile.university.name}` : ""}` : profileStudyLine(profile);
   const editHref = organization ? "/organization" : "/settings/profile";
@@ -80,6 +87,11 @@ export function ProfileHeader({ profile, handle, isMe, viewerId, blocked, follow
       {profile.bio ? (
         <p className="mt-1.5 max-w-md whitespace-pre-line break-words text-sm text-gray-900" data-testid="profile-bio">
           {profile.bio}
+        </p>
+      ) : null}
+      {from ? (
+        <p className="mt-1 max-w-full break-words text-sm text-gray-500" data-testid="profile-background">
+          {from}
         </p>
       ) : null}
       <div className="mt-1.5 flex max-w-full items-center justify-center gap-0.5 text-sm text-gray-500">

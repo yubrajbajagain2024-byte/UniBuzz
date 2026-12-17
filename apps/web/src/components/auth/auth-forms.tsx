@@ -3,13 +3,13 @@
 import { useActionState } from "react";
 import Link from "next/link";
 import { SIGN_IN_COPY, signInEmailHint } from "@apartment-book/shared";
-import { requestPasswordResetAction, signInAction, signInWithGoogleAction, signUpAction } from "@/lib/actions/auth";
+import { requestPasswordResetAction, signInAction, signInWithGoogleAction } from "@/lib/actions/auth";
 import { Button } from "@/components/ui/button";
 import { Field, FormMessage } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
 
-function GoogleButton({ next }: { next: string }) {
+export function GoogleButton({ next }: { next: string }) {
   return (
     <form action={signInWithGoogleAction}>
       <input type="hidden" name="next" value={next} />
@@ -23,18 +23,12 @@ function GoogleButton({ next }: { next: string }) {
   );
 }
 
-function Divider() {
+export function Divider() {
   return (
     <div className="flex items-center gap-3 text-xs uppercase text-gray-500">
       <span className="h-px flex-1 bg-gray-200" /> or <span className="h-px flex-1 bg-gray-200" />
     </div>
   );
-}
-
-/** Sign-up's student form only: Log in and Forgot password serve organizations too (`signInEmailHint`). */
-function domainHint(domains: string[]): string | undefined {
-  if (domains.length === 0) return undefined;
-  return domains.length === 1 ? `Use your @${domains[0]} email address.` : `Use your university email (${domains.map((d) => `@${d}`).join(", ")}).`;
 }
 
 export function LoginForm({ next, initialError, domains = [] }: { next: string; initialError?: string; domains?: string[] }) {
@@ -73,53 +67,6 @@ export function LoginForm({ next, initialError, domains = [] }: { next: string; 
         New here?{" "}
         <Link href={`/signup?next=${encodeURIComponent(next)}`} className="font-semibold text-brand-600 hover:underline">
           Create an account
-        </Link>
-      </p>
-    </div>
-  );
-}
-
-export function SignupForm({ next, domains = [] }: { next: string; domains?: string[] }) {
-  const [state, action, pending] = useActionState(signUpAction, null);
-
-  if (state?.success) {
-    return (
-      <div className="flex flex-col gap-4">
-        <FormMessage success={state.success} />
-        <p className="text-center text-sm text-gray-600">
-          Already confirmed?{" "}
-          <Link href="/login" className="font-semibold text-brand-600 hover:underline">
-            Log in
-          </Link>
-        </p>
-      </div>
-    );
-  }
-
-  return (
-    <div className="flex flex-col gap-4">
-      <form action={action} className="flex flex-col gap-4">
-        <input type="hidden" name="next" value={next} />
-        <FormMessage error={state?.error} />
-        <Field label="Full name" htmlFor="fullName" error={state?.fieldErrors?.fullName}>
-          <Input id="fullName" name="fullName" autoComplete="name" required defaultValue={state?.values?.fullName} />
-        </Field>
-        <Field label="University email" htmlFor="email" error={state?.fieldErrors?.email} hint={domainHint(domains) ?? "Use your university email if you have one."}>
-          <Input id="email" name="email" type="email" autoComplete="email" required defaultValue={state?.values?.email} placeholder={domains[0] ? `you@${domains[0]}` : undefined} />
-        </Field>
-        <Field label="Password" htmlFor="password" error={state?.fieldErrors?.password} hint="At least 8 characters.">
-          <PasswordInput id="password" name="password" autoComplete="new-password" required minLength={8} />
-        </Field>
-        <Button type="submit" size="lg" loading={pending}>
-          Create account
-        </Button>
-      </form>
-      <Divider />
-      <GoogleButton next={next} />
-      <p className="text-center text-sm text-gray-600">
-        Already have an account?{" "}
-        <Link href={`/login?next=${encodeURIComponent(next)}`} className="font-semibold text-brand-600 hover:underline">
-          Log in
         </Link>
       </p>
     </div>

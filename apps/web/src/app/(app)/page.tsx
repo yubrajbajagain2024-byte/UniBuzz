@@ -1,10 +1,25 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ACCESS_NOTICES, accessNoticeKey, accountAccess, DEFAULT_HOME_SECTION, exploreNoticeBody, HOME_SECTIONS, ORGANIZATION_ORBIT_READ_ONLY, usesBuzz, type HomeSection } from "@apartment-book/shared";
+import {
+  ACCESS_NOTICES,
+  accessNoticeKey,
+  accountAccess,
+  DEFAULT_HOME_SECTION,
+  exploreNoticeBody,
+  finishProfilePrompt,
+  getOnboardingState,
+  HOME_SECTIONS,
+  isOrganizationRole,
+  ONBOARDING_DONE,
+  ORGANIZATION_ORBIT_READ_ONLY,
+  usesBuzz,
+  type HomeSection,
+} from "@apartment-book/shared";
 import { getCurrentProfile, getCurrentUser, getOrganizationAccountState, ORGANIZATION_ACCOUNT_PATH } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { cn, firstParam } from "@/lib/utils";
+import { FinishProfilePrompt } from "@/components/welcome/finish-profile-prompt";
 import { HomeTabs } from "@/components/home/home-tabs";
 import { HomeSwipe } from "@/components/home/home-swipe";
 import { ForYouFeed } from "@/components/home/for-you-feed";
@@ -48,6 +63,12 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   const access = accountAccess(profile?.role, account?.orbit);
   const asked = accessNoticeKey(firstParam(params.notice));
   const notice = asked && asked !== "orbit" && !access[asked] ? asked : null;
+  // Someone who skipped a step of the sign-up flow is asked once on Home to finish their profile (migration 84), with
+  // the step to open; the prompt can be put away. An organization account has no such steps.
+  const prompt =
+    section === DEFAULT_HOME_SECTION && profile && !isOrganizationRole(profile.role)
+      ? finishProfilePrompt(await getOnboardingState(supabase).catch(() => ONBOARDING_DONE))
+      : null;
 
   return (
     <div className="-mt-4 flex w-full flex-col gap-1 sm:mt-0 sm:gap-4">
@@ -57,6 +78,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           <span className="font-semibold text-gray-900">{ACCESS_NOTICES[notice].title}.</span> {notice === "explore" ? exploreNoticeBody(access.orbit) : ACCESS_NOTICES[notice].body}
         </p>
       ) : null}
+      {prompt && profile ? <FinishProfilePrompt userId={profile.id} title={prompt.title} body={prompt.body} href={`/welcome/${prompt.step}`} /> : null}
       {reading ? (
         <p className="mx-auto w-full max-w-[500px] rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900" data-testid="orbit-read-only">
           {ORGANIZATION_ORBIT_READ_ONLY}{" "}

@@ -54,6 +54,19 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
 
 ## Open work, in priority order
 
+- **The sign-up flow for students and professors** (2026-12-17; branch `signup-flow`, **a pull request open, not
+  merged; migration 84 on no project**; [branches/signup-flow.md](branches/signup-flow.md) has what is built, what was
+  checked and the release steps). Sign-up becomes role → account (the university shown from the email's domain, the
+  address confirmed by a code) → studies → courses from the university's catalog → hometown and high school
+  (suggestions only unless shown) → profile, each later step skippable, then people and organizations to follow with
+  the reason for each; whoever skips a step gets "Finish your profile" on Home. Built on the website and in the app,
+  **typechecked, linted, built and tested offline (every database suite, the shared units); the website's new pages
+  and the app's screens were seen signed out and on sample data; nothing has run on a real project**, so there has
+  been no sign-up with a real code and no signed-in walk yet. The staging checks for that are written and wait for a
+  staging token. Waiting on the owner: that token, then 84 on production, the "Confirm signup" email printing its
+  code (one Auth setting per project), a course list for Texas State, and three open decisions (professors and Buzz;
+  "2 shared courses" shown for friends-only classes; professors being self-declared).
+
 - **A published event that was not under Events** (2026-12-17; branch `events-appear-after-publishing`, **merged as
   PR #156 on 2026-12-17 on the owner's word**, which deployed both sites, and the app's update went to the testers'
   builds the same hour; the website, the app and `packages/shared`, no migration; [history.md](history.md)). The
@@ -507,6 +520,9 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
 
 | Item | Where it is written up |
 | --- | --- |
+| The sign-up flow (migration 84, not live as of 2026-12-17) confirms an address by an emailed code: a project whose "Confirm signup" email prints no `{{ .Token }}` leaves the code step with nothing to enter (the email's link still confirms). Neither staging's nor production's template has been read | [branches/signup-flow.md](branches/signup-flow.md); `scripts/signup-code-email.mjs` |
+| Texas State's course catalog is not loaded and has no source file yet: until it is, the sign-up flow's course step takes typed codes, and "shared courses" match only on codes typed the same way | [branches/signup-flow.md](branches/signup-flow.md); `scripts/import-course-catalog.mjs` |
+| A professor's account is self-declared (students and staff share `@txstate.edu`) and opens everything a student's does, Buzz included, as of migration 84 | [branches/signup-flow.md](branches/signup-flow.md), "Open decisions" |
 | `db:setup` token mode resets the production auth Site URL to localhost by default | [supabase/CLAUDE.md](../supabase/CLAUDE.md) |
 | Supabase CLI history empty on production; `supabase db push` would re-run everything | `supabase/applied-outside-repo/README.md` |
 | Calls are paused and hidden for the launch (operating costs, 2026-11-02); switching them on also needs an Apple Developer Program membership (USD 99/yr), and the native ring (CallKit/PushKit, Android full-screen intent) is not built. Since migration 66 went live (2026-11-05) the database refuses new calls too; switching calls on takes its rollback as well as a build with `EXPO_PUBLIC_CALLS_ENABLED=1` | README §"Calls"; "Calls hidden for the launch" above |

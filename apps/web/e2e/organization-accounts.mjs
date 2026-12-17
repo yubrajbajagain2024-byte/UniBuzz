@@ -124,7 +124,7 @@ const errorScreen = async (page) => /Something went wrong|Application error|Unha
 console.log(`Organization accounts in a browser: ${BASE} against staging (accounts of run ${S.run})`);
 
 // --- Signed out: the form -----------------------------------------------------------------------------------------------------
-await check("the sign-up page offers Student or Organization, and the organization's form asks for its details and its owner", async () => {
+await check("the sign-up page offers an organization its own form, which asks for its details and its owner", async () => {
   const page = await as("nobody");
   await open(page, "/signup");
   await tid(page, "signup-kind").getByRole("link", { name: "Organization" }).click();

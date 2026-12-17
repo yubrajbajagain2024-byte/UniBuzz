@@ -1,7 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { authErrorMessage, createSignUpSchema, flattenZodError, getAllowedEmailDomains, newPasswordSchema, organizationSignUpMetadata, organizationSignUpSchema, PASSWORD_CHANGED, requestPasswordReset, RESET_REQUESTED, resetPasswordUrl, resetRequestSchema, setNewPassword, signInSchema, type FieldErrors } from "@apartment-book/shared";
+import { authErrorMessage, flattenZodError, getAllowedEmailDomains, newPasswordSchema, organizationSignUpMetadata, organizationSignUpSchema, PASSWORD_CHANGED, requestPasswordReset, RESET_REQUESTED, resetPasswordUrl, resetRequestSchema, setNewPassword, signInSchema, type FieldErrors } from "@apartment-book/shared";
 import { getSiteUrl } from "@/lib/env";
 import { createRecoveryClient } from "@/lib/supabase/recovery";
 import { createClient } from "@/lib/supabase/server";
@@ -29,39 +29,6 @@ export async function friendlyAuthError(message: string): Promise<string> {
     return "Only verified university email addresses can join. Please use your @txstate.edu email.";
   }
   return authErrorMessage(message);
-}
-
-export async function signUpAction(_prev: AuthState, formData: FormData): Promise<AuthState> {
-  const values = stringValues(formData, ["fullName", "email"]);
-  const supabase = await createClient();
-  const domains = await getAllowedEmailDomains(supabase).catch(() => [] as string[]);
-  const parsed = createSignUpSchema(domains).safeParse(formToObject(formData));
-  if (!parsed.success) {
-    return { error: "Please fix the highlighted fields.", fieldErrors: flattenZodError(parsed.error).fieldErrors, values };
-  }
-  const next = safeNextPath(String(formData.get("next") ?? ""), "/settings/profile?welcome=1");
-  const { data, error } = await supabase.auth.signUp({
-    email: parsed.data.email,
-    password: parsed.data.password,
-    options: {
-      data: { full_name: parsed.data.fullName },
-      emailRedirectTo: `${getSiteUrl()}/auth/callback?next=${encodeURIComponent(next)}`,
-    },
-  });
-
-  if (error) return { error: await friendlyAuthError(error.message), values };
-
-  // When email confirmation is on, Supabase returns a user with no identities
-  // for an address that is already registered.
-  if (data.user && data.user.identities && data.user.identities.length === 0) {
-    return { error: "An account with this email already exists. Try logging in instead.", values };
-  }
-
-  if (data.session) redirect(next);
-
-  return {
-    success: `We sent a confirmation link to ${parsed.data.email}. Open it to activate your account.`,
-  };
 }
 
 /**

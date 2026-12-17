@@ -26,6 +26,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     if (!account?.open) redirect(ORGANIZATION_ACCOUNT_PATH);
     orbit = account.orbit === true;
   }
+  // A new student or professor finishes the sign-up flow first (migration 84): the steps after the account are at
+  // /welcome, outside this layout. Null means the flow is still open; "Finish later" there closes it. An account from
+  // before the flow carries a date, and a database without the column answers undefined, so neither is sent away.
+  if (profile && !isOrganizationRole(profile.role) && profile.onboarded_at === null) redirect("/welcome");
   const userId = profile?.id ?? null;
   const me = profile ? { id: profile.id, full_name: profile.full_name, avatar_url: profile.avatar_url, show_active_status: profile.show_active_status } : null;
   return (

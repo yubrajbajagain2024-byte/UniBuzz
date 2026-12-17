@@ -8,7 +8,9 @@ import {
   getOrganizationWithOwner,
   getProfile,
   getProfileSectionAccess,
+  getMyBackground,
   getProfileStats,
+  getShownBackground,
   groupClassesByTerm,
   isBlocked,
   isOrganizationRole,
@@ -28,6 +30,7 @@ import {
   OWNER_SECTION_ACCESS,
   pickableTerms,
   PROFILE_SECTIONS,
+  shownBackgroundOf,
   tileFromListing,
   visibilityLabel,
   type Client,
@@ -159,7 +162,7 @@ export default async function ProfilePage({ params, searchParams }: Props) {
   const visibility = sectionVisibility(profile);
   const postKind = tab === "posts" ? "post" : tab === "reels" ? "reel" : null;
 
-  const [blocked, follow, stats, classes, listings, postTab, organization, viewer] = await Promise.all([
+  const [blocked, follow, stats, classes, listings, postTab, organization, viewer, background] = await Promise.all([
     user && !isMe ? isBlocked(supabase, user.id, profile.id).catch(() => false) : Promise.resolve(false),
     getFollowStats(supabase, profile.id).catch(() => NO_FOLLOW_STATS),
     getProfileStats(supabase, profile.id).catch(() => NO_PROFILE_STATS),
@@ -171,6 +174,14 @@ export default async function ProfilePage({ params, searchParams }: Props) {
     // The organization behind the account, with the person who answers for it; null when it cannot be read.
     isOrganization ? getOrganizationWithOwner(supabase, { accountId: profile.id }).catch(() => null) : Promise.resolve(null),
     user && !isMe ? getCurrentProfile() : Promise.resolve(null),
+    // The hometown and high school their owner chose to show (migration 84); the database answers nothing for a field
+    // kept to suggestions only, and nothing at all to someone blocked. Your own profile shows what other people see,
+    // not what you kept to suggestions.
+    isOrganization
+      ? Promise.resolve(null)
+      : isMe
+        ? getMyBackground(supabase).then(shownBackgroundOf, () => null)
+        : getShownBackground(supabase, profile.id).catch(() => null),
   ]);
   const listTab = tab === "saved" || tab === "liked" ? await loadListGrid(supabase, profile.id, tab, access ? access[tab] : null) : null;
 
@@ -270,6 +281,7 @@ export default async function ProfilePage({ params, searchParams }: Props) {
           share={share}
           organization={isOrganization ? { kind: organization?.kind ?? "organization", verified: organization?.verified === true } : null}
           canMessage={!isOrganizationRole(viewer?.role)}
+          background={background}
         />
         {organization ? <OrganizationInfo organization={organization} nowMs={requestNow()} className="mx-auto w-full max-w-md px-4 pb-5" /> : null}
 

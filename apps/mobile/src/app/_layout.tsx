@@ -113,6 +113,9 @@ function ThemedStack() {
         {/* Signed in: everything else. */}
         <Stack.Protected guard={signedIn} redirectTo="/login">
           <Stack.Screen name="(tabs)" options={{ headerShown: false, contentStyle: content }} />
+          {/* The sign-up flow's steps after the account (migration 84): the tabs send a new student or professor here
+              until they finish it or choose "Finish later"; the screen sets its own title, Back and close button. */}
+          <Stack.Screen name="welcome" options={{ title: "Welcome" }} />
           <Stack.Screen name="apartments/[id]" options={{ title: "Apartment" }} />
           <Stack.Screen name="roommates/[id]" options={{ title: "Roommate post" }} />
           <Stack.Screen name="marketplace/[id]" options={{ title: "Item" }} />
