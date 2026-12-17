@@ -54,6 +54,27 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
 
 ## Open work, in priority order
 
+- **Organization approvals, found from Users** (2026-12-17; branch `organization-approvals-in-users`, PR open, **not
+  merged, so not on production**; the staff app and `packages/shared` only, no migration). The owner signed an
+  organization up on production after the release and found no way to review or approve it from the portal's Users
+  page. What was true: the review existed (Support → Requests, and Content → Organizations), but nothing under Users
+  said an account was an organization's or led to its review, and on the review row Verify stays off, with only a
+  tooltip, until the organization's address is confirmed and the owner it named has accepted (the owner's rule of
+  2026-12-15, kept: the database refuses Verify before that). **The branch:** the Users page marks an organization's
+  account (`Organization`, and where its registration stands), shows a notice and a tab **Organization approvals** with
+  the count (to `/organizations?show=awaiting`), an organization account's own page carries the review row and its
+  buttons, every row that is not approved says whose move it is in words (`organizationReviewStep()`), Support lists
+  the ones staff can decide now first, and the account and the owner on a row link to their pages under Users
+  ([technical-reference.md](technical-reference.md), "Finding a registration from Users"). **Checked:** the units, a
+  new offline database suite that holds the words to what the database takes at each stage, `npm run check`, and the
+  new pieces drawn on a local build with made-up rows, desktop and phone ([testing.md](testing.md)). **Not checked:**
+  the pages in a browser against a database (staging's saved token answered 401 on 2026-12-17, and no session may sign
+  in to production's portal); production's rows were not read, so where the owner's organization stands is not known
+  from here. **Open:** the owner's merge (it deploys both sites), then his own look at the portal on production.
+  **Left for later:** an account whose sign-up could not keep its details (a name already taken on its campus) has no
+  organization yet and shows under Users unmarked until it logs in and finishes them (marking it needs the role from
+  `admin_users_list`, a migration); the marks come from the first 200 organizations the database lists, the unapproved
+  first; the website's `/admin` console still shows only the tooltip.
 - **Organization accounts and students' events: released on 2026-12-17** (migration 82 at 09:10 UTC, Auth's mail through Resend at 09:13, PR #150 merged at 09:16 with both sites deployed, the app's update to the testers' builds at 09:20; [history.md](history.md)). **Open after the release:** the owner's two looks with real mailboxes (an email of Auth's arriving from `noreply@unibuzz.win`; an organization's change of address with both codes), which no session can make; a DMARC record for `unibuzz.win`; Resend's free plan of 100 emails a day before a larger launch; Android, a physical device and VoiceOver. The branch is retired ([history.md](history.md)). No organization account existed on production when the release ended. What follows is the record up to the release. The owner's brief of 2026-12-15; branch `organization-accounts`,
   PR #150: written for the database, the website, the app and both staff views; offline suites and a staging
   rehearsal pass, the rehearsal with the two rules the owner set on 2026-12-16 (a hand-over needs the owner in place

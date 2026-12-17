@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, BadgeCheck, Building2, Inbox, Scale } from "lucide-react";
+import { organizationReviewStep } from "@apartment-book/shared";
 import { requireStaff, hasRole } from "@/lib/admin";
 import { fetchBusinessOpsOverview, fetchConsoleOrganizations, fetchQueueCounts, hasBusinessRole, maybeDeployed } from "@/lib/console/server";
 import { plural } from "@/lib/utils";
@@ -16,29 +17,42 @@ import { SectionTabs } from "@/components/shell/section-tabs";
 export const metadata: Metadata = { title: "Support" };
 
 /**
- * What people are waiting on the team for: organizations asking to be verified (their events stay pending until
- * then), organizations handing their account to someone else (staff agree in place of an owner who cannot be
- * reached), businesses asking to be reviewed (admins, under Business), and appeals (Moderation). There is no ticket
- * system: a student reaches the team through reports and appeals, a business through its application and its ads.
+ * What people are waiting on the team for: organizations asking to be verified (an organization that signed up for
+ * its own account, whose account stays closed until then, and one a student made, whose events stay pending; those
+ * staff can decide now come first, and each row says whose move it is), organizations handing their account to
+ * someone else (staff agree in place of an owner who cannot be reached), businesses asking to be reviewed (admins,
+ * under Business), and appeals (Moderation). There is no ticket system: a student reaches the team through reports
+ * and appeals, a business through its application and its ads.
  */
 export default async function SupportPage() {
   const access = await requireStaff("/support", { permission: "support.view" });
   const admin = hasRole(access, "admin");
-  const [organizations, handovers, counts, business] = await Promise.all([
+  const [asking, handovers, counts, business] = await Promise.all([
     maybeDeployed(fetchConsoleOrganizations({ verified: false, status: "active" })),
     // A database without migration 82 ignores the filter and lists every organization: only those naming someone count.
     maybeDeployed(fetchConsoleOrganizations({ handover: true })).then((list) => (list ?? []).filter((o) => o.next_owner_username)),
     maybeDeployed(fetchQueueCounts()),
     admin && (await hasBusinessRole()) ? maybeDeployed(fetchBusinessOpsOverview()) : Promise.resolve(null),
   ]);
+  // Those staff can decide now first; the rest wait for the organization or the owner it named (the sort keeps the
+  // database's order, newest first, inside each group).
+  const ready = (o: NonNullable<typeof asking>[number]) => organizationReviewStep(o).state === "decide";
+  const organizations = asking ? [...asking].sort((a, b) => Number(ready(b)) - Number(ready(a))) : null;
+  const readyCount = organizations?.filter(ready).length ?? 0;
 
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader title="Support" description="Requests waiting on the team. Organizations are verified here; businesses under Business; appeals under Moderation." />
+      <PageHeader title="Support" description="Requests waiting on the team. Organizations that signed up are approved (verified) or declined here; businesses under Business; appeals under Moderation." />
       <SectionTabs section="support" counts={{ "/support": organizations?.length ?? null, "/appeals": counts?.appeals ?? null }} />
 
       <div className="grid gap-3 sm:grid-cols-3">
-        <StatCard label="Organizations awaiting verification" value={organizations?.length ?? "–"} hint="their events stay pending until then" icon={BadgeCheck} tone={organizations?.length ? "amber" : "green"} />
+        <StatCard
+          label="Organizations awaiting verification"
+          value={organizations?.length ?? "–"}
+          hint={organizations?.length ? `${readyCount} ready for your decision · ${organizations.length - readyCount} waiting on the organization or its owner` : "their account and events stay closed until then"}
+          icon={BadgeCheck}
+          tone={readyCount ? "amber" : organizations?.length ? "brand" : "green"}
+        />
         <StatCard label="Open appeals" value={counts?.appeals ?? "–"} hint="against sanctions" href="/appeals" icon={Scale} tone={counts?.appeals ? "amber" : "green"} />
         {business ? (
           <StatCard label="Businesses awaiting review" value={business.businesses.pending} hint={`${plural(business.ads.inReview, "ad")} in review`} href="/business/advertisers?status=pending" icon={Building2} tone={business.businesses.pending ? "amber" : "green"} />
@@ -88,7 +102,7 @@ export default async function SupportPage() {
           </CardBody>
         ) : organizations.length === 0 ? (
           <CardBody>
-            <EmptyBox icon={Inbox} title="No organization is waiting." description="A student who creates an organization in the app lands here until a staff member verifies it." />
+            <EmptyBox icon={Inbox} title="No organization is waiting." description="An organization that signs up for its own account, or one a student creates in the app, lands here until a staff member verifies it." />
           </CardBody>
         ) : (
           <ul className="divide-y divide-gray-100">

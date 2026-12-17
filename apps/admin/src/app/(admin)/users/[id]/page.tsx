@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, ExternalLink } from "lucide-react";
+import { ArrowLeft, ArrowRight, ExternalLink } from "lucide-react";
 import { formatDate, getUserDetail, type UserDetail } from "@apartment-book/shared";
-import { canModerateUser, requireStaff } from "@/lib/admin";
+import { canModerateUser, getStaffPermissions, requireStaff } from "@/lib/admin";
+import { fetchOrganizationOfAccount } from "@/lib/console/server";
 import { siteUrlFor } from "@/lib/site-links";
 import { createClient } from "@/lib/supabase/server";
 import { errorMessage, firstParam, isUuid } from "@/lib/utils";
@@ -11,6 +12,7 @@ import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { Time } from "@/components/common/time";
+import { OrganizationRow } from "@/components/content/organization-row";
 import { RoleBadge } from "@/components/staff/role-badge";
 import { LiftForm, SuspendForm } from "@/components/users/restriction-forms";
 import { PageHeader } from "@/components/shell/page-header";
@@ -48,6 +50,10 @@ export default async function UserPage({ params, searchParams }: Props) {
   const mayModerate = canModerateUser(access, { userId: user.userId, staffRole: user.staffRole });
   const isMe = user.userId === access.userId;
   const profileUrl = siteUrlFor("profile", user.userId);
+  // An organization's own sign-in (migration 82): its registration is reviewed here too, with the same row and
+  // buttons as Support and Organizations, so that staff who open the account find its approval without knowing
+  // where else to look. Organizations are the Content area's (no role may open Users without it today).
+  const organization = (await getStaffPermissions()).includes("content.view") ? await fetchOrganizationOfAccount(user.userId, user.fullName) : null;
 
   return (
     <div className="flex flex-col gap-4">
@@ -78,6 +84,7 @@ export default async function UserPage({ params, searchParams }: Props) {
                   <span className="text-lg font-semibold text-gray-900">{name}</span>
                   {isMe ? <span className="text-xs font-medium text-gray-500">(you)</span> : null}
                   {user.staffRole ? <RoleBadge role={user.staffRole} /> : null}
+                  {organization ? <Badge tone="purple">Organization</Badge> : null}
                   {active ? <Badge tone="red">Suspended</Badge> : null}
                 </div>
                 {user.bio ? <p className="mt-2 whitespace-pre-wrap text-sm text-gray-700">{user.bio}</p> : null}
@@ -102,6 +109,24 @@ export default async function UserPage({ params, searchParams }: Props) {
               </div>
             </CardBody>
           </Card>
+
+          {organization ? (
+            <Card data-testid="account-organization">
+              <CardHeader className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <CardTitle className="text-base">Organization registration</CardTitle>
+                  <p className="text-xs text-gray-600">This account is an organization&apos;s own sign-in. Verify approves the organization and opens the account; Hide declines it. Suspending the account is separate.</p>
+                </div>
+                <Link href="/organizations?show=awaiting" prefetch={false} className="inline-flex shrink-0 items-center gap-1 text-sm font-semibold text-brand-600 hover:underline">
+                  All approvals
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </Link>
+              </CardHeader>
+              <ul>
+                <OrganizationRow o={organization} />
+              </ul>
+            </Card>
+          ) : null}
 
           <Card>
             <CardHeader>

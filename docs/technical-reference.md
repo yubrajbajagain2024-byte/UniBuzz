@@ -191,6 +191,24 @@ asks for the `content.view` permission and the second factor like every page the
 and writes the audit log with the note typed beside the button. Hide and Unverify ask first when the account is open
 to students, since its content leaves the app at once.
 
+**Finding a registration from Users.** An organization that signs up is an account among the people, and the people's
+functions (`admin_users_list`, `admin_user_get`) say nothing of what it is, so the portal ties the two itself with
+`events_console_organizations` (`apps/admin/src/lib/console/server.ts`): the Users page marks each account that is an
+organization's own sign-in (`Organization`, and where its registration stands), counts the organizations not approved
+yet in a notice and on the tab **Organization approvals** (both lead to `/organizations?show=awaiting`, which a campus
+admin may open too), and an organization account's own page (`/users/<id>`) carries the same row and buttons as
+Support and Organizations. The account is found by its profile's name, which is its organization's
+(`organizations_sync_profile()`). A failed read of the organizations never fails a Users page: it is logged and the
+marks are left out. **Whose move it is** is worded in one place, `organizationReviewStep()`
+(`packages/shared/src/account-access.ts`), and drawn on every row that is not approved: staff decide ("Ready for your
+decision") exactly when the database takes Verify, which for an organization with its own account is once its address
+is confirmed and the owner it named has accepted; before that the row says who it waits for (the organization to
+confirm its email or to name an owner, or the named person to accept) and the Verify button stays off.
+`supabase/tests/organization-approvals.test.mjs` holds those words to the database at each stage. Known and left: an
+account whose sign-up could not keep its details (a name already taken on the campus) has no organization yet, so it
+shows among the people unmarked until it logs in and finishes them; marking it needs the role from
+`admin_users_list`, a migration.
+
 **What an open organization account is.** A student-side account with a student's profile layout, whose name, picture
 and about are its organization's (edited in Organization details, kept in step by the database). Its profile adds a
 panel: type, verified mark, "Run by" the owner, website, contact email, phone, location, hours and services. It has no
@@ -610,14 +628,14 @@ tab or a page is one table, `lib/permissions.ts` (default deny): the sidebar and
 | Section | Pages | Reads and writes |
 | --- | --- | --- |
 | Dashboard `/` | KPIs, alerts (failing media jobs, failing feeds, staff without a second factor, the last owner, an ad over 48 h in review), pending decisions (reports, auto-hidden items, appeals, organizations, businesses, ads) | migrations 16, 41 (`console_queue_counts`), 61 (`events_console_counts`), 63 (`console_business_overview`, admins with the business role), 64 |
-| Users `/users` | Accounts, Suspensions, Verification (`?filter=unverified`: email unconfirmed or campus unset; migration 65), Staff accounts | `admin_users_list` |
+| Users `/users` | Accounts (an organization's own account marked, with where its registration stands, and reviewed on its page), Suspensions, Verification (`?filter=unverified`: email unconfirmed or campus unset; migration 65), Organization approvals (a tab to `/organizations?show=awaiting`, with the count), Staff accounts | `admin_users_list`, `admin_user_get`; `events_console_organizations` for the marks (migration 82) |
 | Moderation | Reports `/reports`, Appeals `/appeals` (blind review: `console_appeals`, `console_decide_appeal`; never one's own action; suspensions and bans for admins), Automatic hiding `/flagged` | migrations 15, 16, 41, 64 |
-| Content | Hidden content `/content`, Events `/events` (hide, cancel, restore: `events_console_events`, `events_console_set_event`) | migrations 16, 61 |
+| Content | Hidden content `/content`, Events `/events` (hide, cancel, restore: `events_console_events`, `events_console_set_event`), Organizations `/organizations` (every organization by standing; Verify or Unverify, Hide or Restore) | migrations 16, 61, 82 |
 | Universities `/universities` | Requests: students' requests for missing universities (waiting, added or linked, declined); approve (never with an email domain), link to a listed university, decline, with the reply the student reads; owners and admins | migration 70 (`console_university_requests`, `console_decide_university_request`) |
 | Business & Ads `/business` | unchanged (its own tabs) | migration 63 and Business v2 |
 | Analytics `/analytics` | unchanged (Platform = growth and engagement, Ads, Revenue) | migration 63 |
 | Operations | Media jobs `/media`, System health `/operations/health` (`console_system_health`, migration 65), Email `/operations/email` (whether invitations can be sent, the invitations and their emails) | CampConnect Admin's media and staff functions, migration 65 |
-| Support | Requests `/support` (organizations awaiting verification: `events_console_organizations`, `events_console_set_organization`; businesses and appeals counted), Appeals, Issues `/support/issues` (failing media jobs, calendar feeds failing to sync) | migrations 15, 61, 63 |
+| Support | Requests `/support` (organizations awaiting verification, those staff can decide now first: `events_console_organizations`, `events_console_set_organization`; businesses and appeals counted), Appeals, Issues `/support/issues` (failing media jobs, calendar feeds failing to sync) | migrations 15, 61, 63 |
 | Administration | Staff `/staff`, Audit log `/audit`, Security `/security`, Settings `/settings` (admins: the Buzz rule packs through `console_rule_packs` / `console_set_rule_pack`; the sign-up domains, read-only; where the rest lives) | migrations 14, 15, 41 |
 
 **Audit log** (`/audit`, migration 71): `console_audit_feed()` merges the team's log (`staff_audit_log`), Trust &
