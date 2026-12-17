@@ -617,6 +617,19 @@ as $$
   end;
 $$;
 
+do $$
+declare
+  t text;
+begin
+  foreach t in array array['post_likes', 'post_comments', 'post_comment_votes', 'saved_listings', 'post_views',
+                           'story_likes', 'story_views', 'reports', 'follows', 'messages'] loop
+    if to_regclass('public.' || t) is not null then
+      execute format('drop trigger if exists %I on public.%I', t || '_block_hidden_organization', t);
+    end if;
+  end loop;
+end $$;
+drop function if exists public.block_hidden_organization_writes();
+drop function if exists public.organization_target_visible(text, uuid);
 drop policy if exists feed_posts_organization_scope on public.feed_posts;
 drop policy if exists post_comments_organization_scope on public.post_comments;
 do $$

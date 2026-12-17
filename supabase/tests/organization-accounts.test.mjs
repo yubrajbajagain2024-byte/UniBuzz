@@ -691,6 +691,66 @@ for (const live of [false, true]) {
     check((await readsOf(CAT)) === "111111" && (await readsOf(BOB)) === "111111", `${await readsOf(CAT)} ${await readsOf(BOB)}`);
     check((await asVal(CAT, "select count(*)::int from public.post_comments where target_id = $1", [POST])) === 2, "Bob's post does not show both comments");
   });
+
+  // --- …and takes what a student sends it, only while it shows ------------------------------------------------------
+  // Every write a screen that kept an id can still send once the account has closed: the hidden rows must take none
+  // (block_hidden_organization_writes()). Open, each is accepted, which is what proves the refusals below are the
+  // closing's and not a malformed row's. Bob's comment under its post, and what Bob gave it, are for the checks of
+  // what stays a student's own.
+  const bobOnOrg = (await as(BOB, () => one(db.query("insert into public.post_comments (user_id, target_type, target_id, body) values ($1, 'post', $2, 'I will be there') returning id", [BOB, orgPost])))).id;
+  const chat = await asVal(CAT, "select public.get_or_create_direct_conversation($1)", [BOB]);
+  const card = (type, id) => JSON.stringify({ target_type: type, target_id: id, kind: type === "story" ? "story" : "post", path: `${type === "story" ? "/stories/" : "/posts/"}${id}`, title: null, caption: "Robot night", image_url: null, author: { id: ORG, name: "Robotics Club", avatar_url: null } });
+  const writes = (who) => [
+    ["a like of its post", "not available", () => db.query("insert into public.post_likes (target_type, target_id, user_id) values ('post', $1, $2)", [orgPost, who])],
+    ["a like of its Reel", "not available", () => db.query("insert into public.post_likes (target_type, target_id, user_id) values ('post', $1, $2)", [orgReel, who])],
+    ["a comment on its post", "not available", () => db.query("insert into public.post_comments (user_id, target_type, target_id, body) values ($2, 'post', $1, 'Still on?')", [orgPost, who])],
+    ["a save of its post", "not available", () => db.query("insert into public.saved_listings (user_id, target_type, target_id) values ($2, 'post', $1)", [orgPost, who])],
+    ["a reply to its comment under a student's post", "answering is gone", () => db.query("insert into public.post_comments (user_id, target_type, target_id, parent_id, body) values ($3, 'post', $1, $2, 'When?')", [POST, orgComment, who])],
+    ["a vote on its comment", "Comment not found", () => db.query("select * from public.post_comment_vote($1, 1)", [orgComment])],
+    ["a vote on a student's comment under its post", "Comment not found", () => db.query("select * from public.post_comment_vote($1, 1)", [bobOnOrg])],
+    ["a like of its Story", "", () => db.query("insert into public.story_likes (story_id, user_id) values ($1, $2)", [orgStory, who])],
+    ["a follow of the account", "account is not available", () => db.query("insert into public.follows (follower_id, followee_id) values ($2, $1)", [ORG, who])],
+    ["a card of its post sent into a chat", "not available", () => db.query("insert into public.messages (conversation_id, sender_id, content, shared_post) values ($1, $2, '', $3::jsonb)", [chat, who, card("post", orgPost)])],
+    ["a card of its Story sent into a chat", "story is no longer available", () => db.query("insert into public.messages (conversation_id, sender_id, content, shared_post) values ($1, $2, '', $3::jsonb)", [chat, who, card("story", orgStory)])],
+  ];
+  const ALL_WRITES = writes(CAT).map(([name]) => name);
+  /** The writes `who` gets through, by name. */
+  const accepted = async (who, claims = {}) => {
+    const out = [];
+    for (const [name, , fn] of writes(who)) { try { await as(who, fn, claims); out.push(name); } catch { /* refused */ } }
+    return out;
+  };
+  /** The views of its post and its Story that count for `who`: asked for, then read as the database's owner. */
+  const viewsOf = async (who) => {
+    await asVal(who, "select public.record_view('post', $1, null)", [orgPost]);
+    await asVal(who, "select public.mark_story_seen($1)", [orgStory]);
+    return `${await val("select count(*)::int from public.post_views where target_id = $1 and viewer_id = $2", [orgPost, who])}${await val("select count(*)::int from public.story_views where story_id = $1 and viewer_id = $2", [orgStory, who])}`;
+  };
+  /** What `who` sent it, taken away again by the database's owner, so each round starts from nothing. */
+  const wipe = async (who) => {
+    await db.query("delete from public.post_likes where user_id = $1 and target_id = any($2::uuid[])", [who, [orgPost, orgReel]]);
+    await db.query("delete from public.post_comments where user_id = $1 and (target_id = $2 or parent_id = $3)", [who, orgPost, orgComment]);
+    await db.query("delete from public.saved_listings where user_id = $1 and target_id = $2", [who, orgPost]);
+    await db.query("delete from public.post_comment_votes where user_id = $1 and comment_id = any($2::uuid[])", [who, [orgComment, bobOnOrg]]);
+    await db.query("delete from public.story_likes where user_id = $1 and story_id = $2", [who, orgStory]);
+    await db.query("delete from public.follows where follower_id = $1 and followee_id = $2", [who, ORG]);
+    await db.query("delete from public.messages where sender_id = $1 and conversation_id = $2 and shared_post is not null", [who, chat]);
+    await db.query("delete from public.post_views where viewer_id = $1 and target_id = $2", [who, orgPost]);
+    await db.query("delete from public.story_views where viewer_id = $1 and story_id = $2", [who, orgStory]);
+  };
+  const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+  await expectOk(t("open, it takes a student's like, comment, save, reply, vote, Story like, follow and card, and their views count"), async () => {
+    const got = await accepted(CAT);
+    check(same(got, ALL_WRITES), `refused while open: ${ALL_WRITES.filter((n) => !got.includes(n)).join("; ")}`);
+    check((await viewsOf(CAT)) === "11", `the views: ${await viewsOf(CAT)}`);
+    await wipe(CAT);
+  });
+  // What Bob gave it while it was open, and his report of its Reel: his to take back, and staff's to answer, later.
+  await as(BOB, () => db.query("insert into public.post_likes (target_type, target_id, user_id) values ('post', $1, $2)", [orgPost, BOB]));
+  await as(BOB, () => db.query("insert into public.saved_listings (user_id, target_type, target_id) values ($2, 'post', $1)", [orgPost, BOB]));
+  await as(BOB, () => db.query("insert into public.follows (follower_id, followee_id) values ($2, $1)", [ORG, BOB]));
+  await as(BOB, () => db.query("insert into public.reports (reporter_id, target_type, target_id, reason) values ($1, 'post', $2, 'spam')", [BOB, orgReel]));
+
   await expectOk(t("staff hide the organization: what it posted goes with its profile, for students; its owner and staff still read it"), async () => {
     await asVal(ADMIN, "select public.events_console_set_organization($1, null, 'hidden')", [org.id], MFA);
     check((await asVal(CAT, "select count(*)::int from public.profiles where id = $1", [ORG])) === 0, "its profile still shows");
@@ -705,9 +765,17 @@ for (const live of [false, true]) {
     const orphanStories = await asVal(CAT, "select count(*)::int from public.stories s where not exists (select 1 from public.profiles p where p.id = s.author_id)");
     check(orphans === 0 && orphanComments === 0 && orphanStories === 0, `rows whose author a student cannot read: ${orphans} posts, ${orphanComments} comments, ${orphanStories} Stories`);
   });
+  await expectOk(t("…and hidden, it takes nothing new from a student: none of the writes, and no view counts"), async () => {
+    const got = await accepted(CAT);
+    check(got.length === 0, `accepted while hidden: ${got.join("; ")}`);
+    check((await viewsOf(CAT)) === "00", `the views: ${await viewsOf(CAT)}`);
+  });
   await expectOk(t("…and it all comes back when staff show the organization again"), async () => {
     await asVal(ADMIN, "select public.events_console_set_organization($1, null, 'active')", [org.id], MFA);
     check((await readsOf(CAT)) === "111111", await readsOf(CAT));
+    const got = await accepted(CAT);
+    check(same(got, ALL_WRITES), `still refused: ${ALL_WRITES.filter((n) => !got.includes(n)).join("; ")}`);
+    await wipe(CAT);
   });
   await expectOk(t("a student's own posts, comments, Stories and Liked list are not this rule's"), async () => {
     check((await val("select bool_and(public.organization_author_visible(id)) from public.profiles where role <> 'organization'")) === true, "an account that is no organization's was hidden");
@@ -730,6 +798,69 @@ for (const live of [false, true]) {
   await expectOk(t("…and what it posted closes with it: no post, comment or Story of its reaches a student, nor its name under a post"), async () => {
     check((await readsOf(CAT)) === "000000" && (await readsOf(BOB)) === "000000", `a student still reads: ${await readsOf(CAT)} ${await readsOf(BOB)}`);
     check((await readsOf(ANN)) === "111111" && (await readsOf(ADMIN, MFA)) === "111111", `the person it named or staff do not: ${await readsOf(ANN)} ${await readsOf(ADMIN, MFA)}`);
+  });
+  for (const [name, message, fn] of writes(CAT)) {
+    await expectError(t(`…and takes nothing new: ${name} is refused`), () => as(CAT, fn), message);
+  }
+  await expectOk(t("…nor does a view of its post or its Story count, and nothing was written"), async () => {
+    check((await viewsOf(CAT)) === "00", `the views: ${await viewsOf(CAT)}`);
+    const left = await val(`select (select count(*) from public.post_likes where user_id = $1 and target_id = any($2::uuid[]))
+      + (select count(*) from public.post_comments where user_id = $1 and (target_id = $3 or parent_id = $4))
+      + (select count(*) from public.saved_listings where user_id = $1 and target_id = $3)
+      + (select count(*) from public.post_comment_votes where user_id = $1)
+      + (select count(*) from public.story_likes where user_id = $1)
+      + (select count(*) from public.follows where follower_id = $1 and followee_id = $5)
+      + (select count(*) from public.messages where sender_id = $1 and shared_post is not null)`, [CAT, [orgPost, orgReel], orgPost, orgComment, ORG]);
+    check(Number(left) === 0, `${left} rows were written`);
+  });
+  for (const [what, type, id] of [["its post", "post", orgPost], ["its comment", "comment", orgComment], ["its Story", "story", orgStory], ["a student's comment under its post", "comment", bobOnOrg]]) {
+    await expectTs(t(`…and a report of ${what} is refused in Trust & Safety's own words`),
+      () => as(CAT, () => db.query("insert into public.reports (reporter_id, target_type, target_id, reason) values ($1, $2, $3, 'spam')", [CAT, type, id])), "not_found");
+  }
+  await expectOk(t("…while a student's own post takes all of it as before, and a report of it reaches staff"), async () => {
+    const mine = (await as(CAT, () => one(db.query("insert into public.post_comments (user_id, target_type, target_id, parent_id, body) values ($1, 'post', $2, $3, 'Me too') returning id", [CAT, POST, COMMENT])))).id;
+    await as(CAT, () => db.query("insert into public.post_likes (target_type, target_id, user_id) values ('post', $1, $2)", [POST, CAT]));
+    await as(CAT, () => db.query("insert into public.saved_listings (user_id, target_type, target_id) values ($2, 'post', $1)", [POST, CAT]));
+    await asVal(CAT, "select count(*) from public.post_comment_vote($1, 1)", [COMMENT]);
+    await as(CAT, () => db.query("insert into public.follows (follower_id, followee_id) values ($1, $2)", [CAT, ANN]));
+    await as(CAT, () => db.query("insert into public.messages (conversation_id, sender_id, content, shared_post) values ($1, $2, '', $3::jsonb)", [chat, CAT, card("post", POST)]));
+    await asVal(CAT, "select public.record_view('post', $1, null)", [POST]);
+    await as(CAT, () => db.query("insert into public.reports (reporter_id, target_type, target_id, reason) values ($1, 'post', $2, 'spam')", [CAT, POST]));
+    check((await val("select count(*)::int from public.post_views where target_id = $1 and viewer_id = $2", [POST, CAT])) === 1, "the view of a student's post did not count");
+    check((await val("select queue_id is not null from public.reports where reporter_id = $1 and target_type = 'post' and target_id = $2", [CAT, POST])) === true, "the report did not reach the queue");
+    await db.query("delete from public.post_comments where id = $1", [mine]);
+    await db.query("delete from public.post_likes where user_id = $1 and target_id = $2", [CAT, POST]);
+    await db.query("delete from public.saved_listings where user_id = $1 and target_id = $2", [CAT, POST]);
+    await db.query("delete from public.post_comment_votes where user_id = $1 and comment_id = $2", [CAT, COMMENT]);
+    await db.query("delete from public.follows where follower_id = $1 and followee_id = $2", [CAT, ANN]);
+    await db.query("delete from public.messages where sender_id = $1 and conversation_id = $2 and shared_post is not null", [CAT, chat]);
+  });
+  await expectOk(t("…and the person it named and staff, who still read it, are not refused: moderation goes on"), async () => {
+    await as(ANN, () => db.query("insert into public.post_likes (target_type, target_id, user_id) values ('post', $1, $2)", [orgPost, ANN]));
+    await as(ADMIN, () => db.query("insert into public.reports (reporter_id, target_type, target_id, reason) values ($1, 'post', $2, 'spam')", [ADMIN, orgPost]), MFA);
+    check((await val("select queue_id is not null from public.reports where reporter_id = $1 and target_id = $2", [ADMIN, orgPost])) === true, "staff's report did not reach the queue");
+    // Bob's report of its Reel, made while it was open, is still staff's to answer.
+    check((await val("select status from public.reports where reporter_id = $1 and target_id = $2", [BOB, orgReel])) === "open", "the earlier report went with the closing");
+    await db.query("delete from public.post_likes where user_id = $1 and target_id = $2", [ANN, orgPost]);
+  });
+  await expectOk(t("…and what a student gave it before is theirs to take back: the like, the save, the follow, their own comment under its post"), async () => {
+    await as(BOB, () => db.query("delete from public.post_likes where user_id = $1 and target_id = $2", [BOB, orgPost]));
+    await as(BOB, () => db.query("delete from public.saved_listings where user_id = $1 and target_id = $2", [BOB, orgPost]));
+    await as(BOB, () => db.query("delete from public.follows where follower_id = $1 and followee_id = $2", [BOB, ORG]));
+    const left = await val(`select (select count(*) from public.post_likes where user_id = $1 and target_id = $2) + (select count(*) from public.saved_listings where user_id = $1 and target_id = $2)
+      + (select count(*) from public.follows where follower_id = $1 and followee_id = $3)`, [BOB, orgPost, ORG]);
+    check(Number(left) === 0, `${left} of Bob's rows could not be taken back`);
+    check((await val("select count(*)::int from public.post_comments where id = $1", [bobOnOrg])) === 1, "Bob's comment went with the closing");
+  });
+  await expectOk(t("…by a trigger on each table that takes an interaction, and by two functions no API role may call"), async () => {
+    const tables = ["post_likes", "post_comments", "post_comment_votes", "saved_listings", "post_views", "story_likes", "story_views", "reports", "follows", "messages"];
+    const have = (await db.query("select c.relname from pg_trigger g join pg_class c on c.oid = g.tgrelid join pg_proc f on f.oid = g.tgfoid where f.proname = 'block_hidden_organization_writes' and g.tgname = c.relname || '_block_hidden_organization' order by 1")).rows.map((r) => r.relname);
+    check(same(have, [...tables].sort()), `the triggers: ${have.join(", ")}`);
+    for (const f of ["public.organization_target_visible(text, uuid)", "public.block_hidden_organization_writes()"]) {
+      for (const role of ["anon", "authenticated", "public"]) {
+        check((await val("select has_function_privilege($1, $2, 'execute')", [role, f])) === false, `${role} may call ${f}`);
+      }
+    }
   });
   const had = await val("select conversation_id from public.conversation_members where user_id = $1 limit 1", [ORG]);
   await expectError(t("…and writes no message in a conversation it had"), () => as(ORG, () => db.query("insert into public.messages (conversation_id, sender_id, content) values ($1, $2, 'Still here.')", [had, ORG])));
@@ -761,6 +892,12 @@ for (const live of [false, true]) {
     check((await readsOf(CAT)) === "111111" && (await readsOf(BOB)) === "111111", `${await readsOf(CAT)} ${await readsOf(BOB)}`);
     check((await val("select status from public.events where id = $1", [orgEvent.id])) === "scheduled", "its event still waits");
     check((await asVal(CAT, "select count(*)::int from public.profiles where id = $1", [ORG])) === 1, "its profile is still hidden");
+  });
+  await expectOk(t("…and open again it takes a student's like, comment, save, reply, vote, Story like, follow and card again"), async () => {
+    const got = await accepted(CAT);
+    check(same(got, ALL_WRITES), `still refused: ${ALL_WRITES.filter((n) => !got.includes(n)).join("; ")}`);
+    check((await viewsOf(CAT)) === "11", `the views: ${await viewsOf(CAT)}`);
+    await wipe(CAT);
   });
 
   // --- An owner whose account is gone ---------------------------------------------------------------------------------

@@ -17,7 +17,9 @@
 --   * Until an organization is verified, active and has its owner, its account is as closed on the student side as a
 --     business account (student_side_ok()), and its profile shows to itself, its owner and staff alone. An account
 --     that was open and is closed again takes what it posted with it: its posts, Reels, Stories and comments show
---     where its profile does (organization_author_visible()), and come back with it.
+--     where its profile does (organization_author_visible()), and come back with it. Hidden, they take nothing new
+--     either: no like, comment, reply, vote, save, view, report, card in a chat or follow from a person who may not
+--     read them (block_hidden_organization_writes()).
 --   * An approved organization uses the feed, posts, Stories, Reels, Events and its profile like a student. It is
 --     refused the listings (apartments, roommate posts, the Marketplace, saved listings), classes and course chats;
 --     it never opens a conversation (it answers people who wrote first) and joins no group.
@@ -50,7 +52,8 @@
 -- Adds: the role; organizations.account_id, owner_id, owner_status, owner_invited_at, owner_invites, contact_email,
 -- phone, address, hours, services and the kind 'university'; events.author_id; organization_account_closed(),
 -- organization_profile_visible(), organization_author_visible() and its policies on feed_posts, post_comments and
--- stories, explore_side_ok(), organization_owner_eligible(); the API's organization_account_open(),
+-- stories, organization_target_visible(), block_hidden_organization_writes() and its triggers, explore_side_ok(),
+-- organization_owner_eligible(); the API's organization_account_open(),
 -- organization_account_save(), organization_account_set_owner() and organization_owner_respond(); ts_event_snapshot();
 -- the lockouts' triggers and policies (block_organization_explore_writes(), block_organization_saved_listings(),
 -- conversations_block_organization(), conversation_members_skip_organization(), organizations_account_scope);
@@ -308,6 +311,125 @@ as $$
     ), false)
   end;
 $$;
+
+-- What a closed organization posted takes nothing new. The read rule above hides the rows; it does not refuse a write
+-- aimed at one by a person who still holds its id (a screen opened before the account closed, an old link, a call
+-- to the API), and the older checks (can_see_feed_post(), CampConnect Admin's target_visible()) run with the
+-- definer's rights and know nothing of this rule. So every table that holds an interaction asks, as the row is
+-- written, whether its writer may read what the row points at.
+--
+-- Whether the caller may read the post, the comment or the Story a row points at, as far as the organization rule
+-- goes; a comment also needs the post it stands under. Any other type, and a row that is gone, is not this rule's
+-- to answer. Internal: the triggers below ask it.
+create or replace function public.organization_target_visible(p_type text, p_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select case p_type
+    when 'post' then coalesce((
+      select public.organization_author_visible(f.author_id) from public.feed_posts f where f.id = p_id), true)
+    when 'comment' then coalesce((
+      select public.organization_author_visible(c.user_id)
+        and (c.target_type <> 'post' or coalesce((
+          select public.organization_author_visible(f.author_id) from public.feed_posts f where f.id = c.target_id), true))
+      from public.post_comments c where c.id = p_id), true)
+    when 'story' then coalesce((
+      select public.organization_author_visible(s.author_id) from public.stories s where s.id = p_id), true)
+    else true
+  end;
+$$;
+revoke all on function public.organization_target_visible(text, uuid) from public, anon, authenticated;
+
+-- What is refused: a like, a comment, a save or a view of the hidden post; a reply to the hidden comment, or to anyone's
+-- comment under the hidden post, and a vote on either; a like or a view of the hidden Story; a report of the post, the
+-- comment or the Story; a card of the post or the Story sent into a chat (guard_message_story_card() would write the
+-- account's name and picture into it with the definer's rights); and a follow of the hidden account. The account,
+-- the person it named and staff read all of it, so they pass and moderation goes on; a write aimed at anything else
+-- passes untouched; taking a like, a save, a vote or a follow back is a delete and is never refused; a report of the
+-- account's profile or of a message it sent, which its reader still holds, is left to Trust & Safety as before. A
+-- view is dropped without a word, as post_views_check_post() drops the view of a post its viewer may not see; a
+-- report is refused in Trust & Safety's own words; the rest in the sentences the older checks use. The inner tests
+-- sit in their own IFs, since the tables' columns differ.
+create or replace function public.block_hidden_organization_writes()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_ok boolean := true;
+  v_what text := 'This post is not available.';
+  v_id text;
+begin
+  -- Nobody is signed in behind the write (the database's owner, the server's own): no screen that kept an id.
+  if auth.uid() is null then
+    return new;
+  end if;
+  if tg_table_name in ('post_likes', 'saved_listings', 'post_views') then
+    v_ok := public.organization_target_visible(new.target_type, new.target_id);
+  elsif tg_table_name = 'post_comments' then
+    v_ok := public.organization_target_visible(new.target_type, new.target_id);
+    if v_ok and new.parent_id is not null then
+      v_ok := public.organization_target_visible('comment', new.parent_id);
+      v_what := 'The comment you are answering is gone';
+    end if;
+  elsif tg_table_name = 'post_comment_votes' then
+    v_ok := public.organization_target_visible('comment', new.comment_id);
+    v_what := 'Comment not found';
+  elsif tg_table_name in ('story_likes', 'story_views') then
+    v_ok := public.organization_target_visible('story', new.story_id);
+    v_what := 'This story is no longer available.';
+  elsif tg_table_name = 'follows' then
+    v_ok := public.organization_author_visible(new.followee_id);
+    v_what := 'This account is not available.';
+  elsif tg_table_name = 'reports' then
+    if not public.organization_target_visible(new.target_type, new.target_id) then
+      perform public.ts_fail_for(new.target_type, 'not_found', 'That content isn''t available.');
+    end if;
+  elsif tg_table_name = 'messages' then
+    if new.shared_post is null or jsonb_typeof(new.shared_post) <> 'object' then
+      return new;
+    end if;
+    if tg_op = 'UPDATE' and new.shared_post is not distinct from old.shared_post then
+      return new;
+    end if;
+    v_id := new.shared_post ->> 'target_id';
+    if v_id is null or v_id !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+      -- Malformed: messages_shared_post_check refuses it.
+      return new;
+    end if;
+    v_ok := public.organization_target_visible(new.shared_post ->> 'target_type', v_id::uuid);
+    if new.shared_post ->> 'target_type' = 'story' then
+      v_what := 'This story is no longer available.';
+    end if;
+  end if;
+  if coalesce(v_ok, false) then
+    return new;
+  end if;
+  if tg_table_name in ('post_views', 'story_views') then
+    return null;
+  end if;
+  raise exception '%', v_what using errcode = '42501';
+end;
+$$;
+revoke all on function public.block_hidden_organization_writes() from public, anon, authenticated;
+
+do $$
+declare
+  t text;
+begin
+  foreach t in array array['post_likes', 'post_comments', 'post_comment_votes', 'saved_listings', 'post_views',
+                           'story_likes', 'story_views', 'reports', 'follows', 'messages'] loop
+    if to_regclass('public.' || t) is not null then
+      execute format('drop trigger if exists %I on public.%I', t || '_block_hidden_organization', t);
+      execute format('create trigger %I before insert%s on public.%I for each row execute function public.block_hidden_organization_writes()',
+                     t || '_block_hidden_organization', case when t = 'messages' then ' or update of shared_post' else '' end, t);
+    end if;
+  end loop;
+end $$;
 
 -- The caller is not an organization account: the test of everything an organization is kept out of (the listings and
 -- classes). Tells the caller only about themselves.
