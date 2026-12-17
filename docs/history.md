@@ -544,3 +544,36 @@ its file in `branches/`.
   `f3d5f767` on runtime `cfe89d97…`, the runtimes of the testers' builds (`fingerprint:compare` matched the iPhone
   build `02f69997` and the Android builds `0f72ddb9`, `acb51221` and `d3fb7af7`). Published with PR #142's packages
   installed on the Mac, as the update before it; PR #142 itself was not touched. Not looked at on a tester's phone.
+- **2026-12-17 23:26 UTC:** migration 84 (`20261218000000_signup_flow.sql`, the sign-up flow) applied on production
+  with the owner's approval of the whole release, alone, after a full backup
+  (`~/CampConnect-backups/2026-12-17-before-migration-84/`, 222 checksums recomputed equal) and ahead of PR #158's
+  merge; at 23:27 UTC production's "Confirm signup" email was given its code, above the link it already had
+  (`scripts/signup-code-email.mjs --apply`), so the code step has something to enter and an older build of the app
+  still confirms by the link. The reads before and after: [migrations.md](migrations.md), row 84. No rollback.
+- **2026-12-17 23:30 UTC:** PR #158 (`signup-flow`; Sunil, written by an AI session) merged on that approval (merge
+  `626413f`), deploying the website and the Master Admin Portal: Vercel reported the website's build done at 23:31
+  UTC and the portal's at 23:32 UTC. Signed out, the website's `/signup` drew the role step, `?role=student` the
+  account step, `/privacy` its two new paragraphs, `/welcome` went to Log in, and the portal's Log in answered 200.
+  No account was signed up on production. What it brought: sign-up for students and professors as a short flow
+  (role; the account, with the university named from the address and the address confirmed by an emailed code;
+  major or department and class year; courses for a term, picked from the university's catalog; hometown and high
+  school, each for suggestions only unless its owner shows it; bio and photo), every step after the account
+  skippable with a "Finish your profile" prompt on Home for what was left, then people to follow ranked by what is
+  shared (class year, major, courses, high school, hometown) and organizations to follow, each with why. A
+  professor's role is the person's own word and is shown as "Professor (self-reported)"; what a hidden hometown or
+  high school is used for is said in the step and in the Privacy policy ([decisions.md](decisions.md)). Tests:
+  `signup-flow.test.mjs` (both orders) and the rest of `db:test` (81 suites), the shared units (392), and on staging
+  before the merge, with 83 and 82 applied there first and everything put back after, the API suite (13 of 13), the
+  website in a browser (12 of 12, with the older password-recovery and signed-in-only walks) and the app's two flows
+  on the simulator ([testing.md](testing.md)). **Outstanding: the course catalog.** Texas State's list has no source
+  file yet; a typed course code stands in and is not the finished catalog ([status.md](status.md)). The branch was
+  retired with the merge; its staging helpers (`supabase/tests/staging/signup-flow.mjs`,
+  `apps/web/e2e/signup-flow.mjs`, the app's flows 10 and 11 with `e2e/signup-flow-account.mjs`) stay for the next
+  change to the flow.
+- **2026-12-17 23:35 UTC:** the app's update "Sign-up as a short flow for students and professors, with people and
+  organizations to follow (PR #158)" published to the `preview` channel from the owner's Mac at `626413f`, by the
+  same approval: iOS group `3c87f920` on runtime `13d1b42f…`, Android group `2633151a` on runtime `cfe89d97…`, the
+  runtimes of the testers' builds (`fingerprint:compare` matched the iPhone build `02f69997` and the Android builds
+  `0f72ddb9`, `acb51221` and `d3fb7af7`); both bundles name production's project alone. Published with PR #142's
+  packages installed on the Mac, as the updates before it; PR #142 itself was not touched. Not looked at on a
+  tester's phone.
