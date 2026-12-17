@@ -535,6 +535,10 @@ which what was tapped leaves (`src/lib/content-availability.ts`).
 The owner's brief of 2026-12-17: finish the original requirements without widening them, reuse the results already
 recorded, prepare every production step, and ask once for the whole release instead of once a step. Until that
 approval nothing below touches production, `main` or the testers' apps; PR #150 stays a draft and PR #142 as it is.
+**Approved by the owner on 2026-12-17 (about 09:00 UTC): every step below, in this order, without a further ask per
+step, stopping only for a failed check, a missing credential or a security risk. Not started as of that hour:** the
+Mac held no Resend API key, and the only production token on it was the spent one of 2026-12-16, which no session
+uses. Every step needs the fresh token, so none has run.
 No blocker is known. Nothing was run again for this section except `npm run check`, a local bundle of the app and
 read-only looks (public DNS, EAS's lists, GitHub).
 
@@ -1237,8 +1241,8 @@ All on 2026-12-16, on the tree as it was then (`main` at `5b18ff1`, with migrati
    sign-up through the website's and the app's forms can be watched going through, which staging's mailer limit
    prevented on 2026-12-16.
 6. **The release, on one approval (the owner's brief of 2026-12-17):** "The release" above has the steps, what
-   each checks and what only the owner can supply (a Resend API key, a fresh production token). Asked for on
-   2026-12-17; not given as of this writing.
+   each checks and what only the owner can supply (a Resend API key, a fresh production token). Approved on
+   2026-12-17, about 09:00 UTC; waiting for those two credentials, nothing run.
 7. Android and a real device, VoiceOver included: no session has looked at either. A device is also where the Story's
    heart can be tapped for its refusal ("Known gaps").
 8. With step 6's production step, read-only and first: whether production's Realtime has `realtime.send()` and takes
