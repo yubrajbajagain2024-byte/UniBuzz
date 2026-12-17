@@ -8,6 +8,7 @@ import { CheckRow, FormSection, Segmented } from "@/components/form";
 import { Icon } from "@/components/icon";
 import { MediaPicker } from "@/components/photo-picker";
 import { Button, Chip, Field, Loading } from "@/components/ui";
+import { emitEventsChanged } from "@/lib/events-changed";
 import { alertWithHaptic, hapticSuccess } from "@/lib/haptics";
 import { errorText, useQuery } from "@/lib/hooks";
 import { useSession } from "@/lib/session";
@@ -90,7 +91,8 @@ const MYSELF = "me";
  * the limit; a member can post for their organization instead (official, pending until staff verify the
  * organization); an organization account always posts as its organization, with nothing to choose. An event never
  * changes hands, so editing shows who posted it without a choice. The database stamps the campus, the author, the
- * source and the status; this checks the input with eventFormSchema and shows the first problem. An all-day event
+ * source and the status; this checks the input with eventFormSchema and shows the first problem, and tells the Events
+ * lists once the database took it (lib/events-changed.ts). An all-day event
  * starts at the phone's midnight of its day and ends the morning after its last day (iCalendar's way, which the sync
  * shares).
  */
@@ -154,10 +156,14 @@ export function EventForm({ event, initialOrganizationId }: { event?: EventSumma
     try {
       if (event) {
         await updateEvent(supabase, event.id, parsed.data);
+        // The Events lists under this screen read it again: a new time moves it to another day.
+        emitEventsChanged();
         hapticSuccess();
         router.back();
       } else {
         const created = await createEvent(supabase, parsed.data);
+        // …and a new event is in them on the way back, without a pull or a restart.
+        emitEventsChanged();
         hapticSuccess();
         router.replace({ pathname: "/events/[id]", params: { id: created.id } } as never);
       }

@@ -16,6 +16,7 @@ import { useCampusTimeZone } from "@/lib/campus-time-zone";
 import { shareEvent, useEventEngagementReady, useGoing } from "@/lib/event-engagement";
 import { useOpenProfile } from "@/lib/open-profile";
 import { savedEvents } from "@/lib/event-saves-store";
+import { emitEventsChanged } from "@/lib/events-changed";
 import { alertWithHaptic, hapticSuccess } from "@/lib/haptics";
 import { errorText, useQuery } from "@/lib/hooks";
 import { rowKey } from "@/lib/query-cache";
@@ -164,6 +165,8 @@ export default function EventScreen() {
         cancelled: next,
       });
       event.setData(updated);
+      // The Events lists show it cancelled, or scheduled again, on the way back.
+      emitEventsChanged();
       hapticSuccess();
     } catch (err) {
       alertWithHaptic("error", "Could not update", errorText(err));
@@ -194,6 +197,8 @@ export default function EventScreen() {
           setBusy(true);
           try {
             await deleteEvent(supabase, e as EventSummary, user?.id ?? null);
+            // …and no longer list it.
+            emitEventsChanged();
             router.back();
           } catch (err) {
             alertWithHaptic("error", "Could not delete", errorText(err));

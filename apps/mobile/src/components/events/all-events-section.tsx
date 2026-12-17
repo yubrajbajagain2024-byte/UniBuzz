@@ -1,9 +1,10 @@
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { RefreshControl, Text, View, type FlatList } from "react-native";
 import { EVENTS_PAGE_SIZE, eventDateRange, groupEventsByDay, listEvents, type EventSummary } from "@apartment-book/shared";
 import { ErrorBanner, Loading, useAppearingCells } from "@/components/ui";
 import { AnimatedFlatList, listInset } from "@/lib/collapsing-header";
 import { savedEvents } from "@/lib/event-saves-store";
+import { onEventsChanged } from "@/lib/events-changed";
 import { refreshWithHaptic } from "@/lib/haptics";
 import { useFeed, useKeepRows } from "@/lib/hooks";
 import { useSession } from "@/lib/session";
@@ -22,7 +23,8 @@ type Row = { type: "day"; key: string; label: string } | { type: "event"; key: s
  * one heading per day on the campus's clock, a page at a time from the database (the bar's date pill, the event types
  * picked in the filter sheet and the search narrow it). `official` picks the page: the campus's calendars and its
  * organizations, or the events students posted themselves (migration 82). The rows on screen stay while a new filter
- * loads, so the page never blinks white.
+ * loads, so the page never blinks white. An event published, edited or taken down on another screen is read again at
+ * once (lib/events-changed.ts), so it is under its day on the way back.
  */
 export function AllEventsSection({ official, active, topInset, onScroll, universityId, timeZone, q, dateFilter, categories }: EventsPageProps & { official: boolean }) {
   const colors = useColors();
@@ -39,6 +41,8 @@ export function AllEventsSection({ official, active, topInset, onScroll, univers
     [official, universityId, timeZone, q, dateFilter, categories],
   );
   useKeepRows("event", feed.items);
+  const refreshFeed = feed.refresh;
+  useEffect(() => onEventsChanged(refreshFeed), [refreshFeed]);
   const inset = useMemo(() => listInset(topInset), [topInset]);
   const listRef = useRef<FlatList<Row>>(null);
   const appearCells = useAppearingCells();

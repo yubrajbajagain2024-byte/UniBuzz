@@ -114,7 +114,22 @@ deterministic: a picked interest (+3), the categories the person keeps saving an
 organization (+4), how soon it is (+3 tonight, half of that in a week), how many others saved or opened it, a picture, a
 verified organization; a cancellation counts against. Among the first five rows one organization does not take a third
 row in a row while something else scores within a point. The pills always apply on top. (Signed out, before
-migration 79, time and popularity alone; since 79 nobody signed out reaches Events.)
+migration 79, time and popularity alone; since 79 nobody signed out reaches Events.) **What it ranks** (since
+2026-12-17; official events only before): every upcoming event of the campus the reader may see, a student's own
+included. `listForYouEvents` asks for the 200 soonest official events and, on its own, for up to 200 of what
+organizations and students posted: one list by time filled up with the calendars' events of the coming days, so an
+organization's event a few weeks out never reached the ranking, not even for its followers. `forYouEvents` ranks the
+two together and keeps the 200 best, which is as many as a page's likes, comments and Going are read for.
+
+**Upcoming, and a new event.** A list holds what is not over: an event with an end until it ends; one without for two
+hours from its start, an all-day one for its day (`eventEndMs`). The lists' query asks the database for exactly that
+(`listEvents`, with `unendedEventStarts`); until 2026-12-17 it asked only for events starting later or ending later,
+so an event without an end left every list the moment it started while its own page said "Happening now", and an
+all-day event posted for today without an end was never listed. The website's pages are server-rendered and its
+actions revalidate `/events`, so a new event is there on the next visit. The app's three lists stay mounted under the
+screens that write an event: the form and an event's own page tell them (`apps/mobile/src/lib/events-changed.ts`) and
+they read their first page again at once; before, a list read the database when it first opened and on a pull, so a
+new event was in none of them until the app was restarted.
 
 **Staff.** `/admin/events` in the Trust & Safety console: the counts, the feeds (status of the last sync, its error, Sync
 now, add, edit, delete), the organizations (verify, unverify, hide, restore, with a note) and the events (hide, cancel,
@@ -273,7 +288,7 @@ people. An agreement is for the person named: naming someone else starts over. O
 staff ending it all leave in place), apart from `organizations.owner_invited_at`, the clock of the owner's first
 invitation; the account can take one back until it has happened.
 
-**Events.** Three tabs: **For you** (ranked, official events only), **Official** (the campus calendars and verified
+**Events.** Three tabs: **For you** (ranked; official and students' events together since 2026-12-17, official only before), **Official** (the campus calendars and verified
 organizations) and **Unofficial** (students' own). Any verified student may post an event of their own
 (`events.source = 'student'`, `author_id`): it shows at once on their campus, at most five a day; an organization
 account's event is its organization's. Every card and page says who posted it (`eventHost` in

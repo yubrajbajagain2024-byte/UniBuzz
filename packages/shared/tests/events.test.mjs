@@ -1,5 +1,6 @@
 // Unit tests for the Events tab's pure parts (src/events.ts): the category guessed from a calendar's words, the date
-// pills' ranges on the campus's clock, the one-line "when", the day groups, and the For you ranking. Run: npm run test:shared
+// pills' ranges on the campus's clock, the one-line "when", the day groups, the For you ranking, and what the lists ask
+// the database for (src/queries/events.ts, against a client that records the request). Run: npm run test:shared
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
@@ -18,7 +19,8 @@ register(
   import.meta.url,
 );
 
-const { categoryFromText, eventDateRange, eventWhen, groupEventsByDay, rankEvents, eventScore, affinityFrom, isEventOver, dayLabel } = await import("../src/events.ts");
+const { categoryFromText, eventDateRange, eventWhen, groupEventsByDay, rankEvents, forYouEvents, unendedEventStarts, eventScore, affinityFrom, isEventOver, dayLabel } = await import("../src/events.ts");
+const { FOR_YOU_EVENTS_POOL } = await import("../src/constants.ts");
 
 const TZ = "America/Chicago";
 const T = (iso) => Date.parse(iso);
@@ -124,4 +126,162 @@ test("an Events write on a database without migration 61 says so plainly; any ot
   await assert.rejects(setEventInterests(clientFailingWith(missing), "u1", ["career"]), (e) => e instanceof Error && e.message === EVENTS_NOT_READY);
   const denied = { code: "42501", message: "permission denied for table event_interests" };
   await assert.rejects(setEventInterests(clientFailingWith(denied), "u1", ["career"]), (e) => e === denied);
+});
+
+// --- What the lists ask the database for ----------------------------------------------------------------------------
+
+/**
+ * A Supabase client that records each list request (the filters, in order) and answers it with `answer(request)`.
+ * Only what listEvents uses: from().select() and the chain of filters, awaited at the end.
+ */
+function recordingClient(answer = () => []) {
+  const requests = [];
+  const client = {
+    from(table) {
+      const request = { table, calls: [] };
+      requests.push(request);
+      const chain = new Proxy(
+        {},
+        {
+          get(_t, method) {
+            if (method === "then") return (resolve, reject) => Promise.resolve({ data: answer(request), error: null }).then(resolve, reject);
+            return (...args) => {
+              request.calls.push([method, ...args]);
+              return chain;
+            };
+          },
+        },
+      );
+      return chain;
+    },
+  };
+  return { client, requests };
+}
+const callsOf = (request, method) => request.calls.filter(([m]) => m === method).map(([, ...args]) => args);
+
+/**
+ * PostgREST's reading of an `or=(…)` filter, for the part listEvents writes: conditions `column.operator.value`
+ * separated by commas, and `and(…)` groups of them. Returns whether a row passes.
+ */
+function passesOr(filter, row) {
+  const split = (text) => {
+    const parts = [];
+    let depth = 0;
+    let from = 0;
+    for (let i = 0; i < text.length; i++) {
+      if (text[i] === "(") depth++;
+      else if (text[i] === ")") depth--;
+      else if (text[i] === "," && depth === 0) {
+        parts.push(text.slice(from, i));
+        from = i + 1;
+      }
+    }
+    parts.push(text.slice(from));
+    return parts;
+  };
+  const one = (term) => {
+    if (term.startsWith("and(") && term.endsWith(")")) return split(term.slice(4, -1)).every(one);
+    const [, column, operator, value] = /^([a-z_]+)\.([a-z]+)\.(.*)$/.exec(term);
+    const cell = row[column];
+    if (operator === "is") return value === "null" ? cell === null : cell === (value === "true");
+    if (cell === null) return false;
+    if (operator === "gte") return Date.parse(cell) >= Date.parse(value);
+    if (operator === "gt") return Date.parse(cell) > Date.parse(value);
+    throw new Error(`unexpected operator ${operator}`);
+  };
+  return split(filter).some(one);
+}
+
+test("unendedEventStarts: the lists' rule for an event without an end is isEventOver's, to the millisecond", () => {
+  const { timed, allDay } = unendedEventStarts(NOW);
+  const at = (ms, extra) => ev(new Date(ms).toISOString(), extra);
+  assert.equal(isEventOver(at(timed), NOW), true);
+  assert.equal(isEventOver(at(timed + 1), NOW), false);
+  assert.equal(isEventOver(at(allDay, { all_day: true }), NOW), true);
+  assert.equal(isEventOver(at(allDay + 1, { all_day: true }), NOW), false);
+});
+
+test("listEvents: from now on means everything not over, an event without an end included while it is on (an all-day one its whole day)", async () => {
+  const { listEvents } = await import("../src/queries/events.ts");
+  const { client, requests } = recordingClient();
+  const from = new Date(NOW).toISOString();
+  await listEvents(client, { universityId: "tx", from, to: new Date(NOW + 366 * 86400_000).toISOString() });
+  const [[filter]] = callsOf(requests[0], "or");
+  // The two conditions the lists always had come first, unchanged.
+  assert.ok(filter.startsWith(`starts_at.gte.${from},ends_at.gte.${from},`), filter);
+  const hours = (h) => new Date(NOW + h * 3600_000).toISOString();
+  const rows = [
+    // [what, row, listed]
+    ["starts in an hour, no end", { starts_at: hours(1), ends_at: null, all_day: false }, true],
+    ["started an hour ago, no end: on for two hours", { starts_at: hours(-1), ends_at: null, all_day: false }, true],
+    ["started three hours ago, no end", { starts_at: hours(-3), ends_at: null, all_day: false }, false],
+    ["all day today, posted without an end (midnight on the campus's clock, ten hours ago)", { starts_at: hours(-10), ends_at: null, all_day: true }, true],
+    ["all day yesterday, no end", { starts_at: hours(-34), ends_at: null, all_day: true }, false],
+    ["started yesterday, ends tonight", { starts_at: hours(-20), ends_at: hours(8), all_day: false }, true],
+    ["ended an hour ago", { starts_at: hours(-3), ends_at: hours(-1), all_day: false }, false],
+    ["all day today with its end, the morning after", { starts_at: hours(-10), ends_at: hours(14), all_day: true }, true],
+    ["all day, three days, ended yesterday", { starts_at: hours(-90), ends_at: hours(-18), all_day: true }, false],
+  ];
+  for (const [what, row, listed] of rows) {
+    assert.equal(passesOr(filter, row), listed, what);
+    // …which is exactly what the pages call over (isEventOver), so no page drops a row the database sent, or misses one.
+    assert.equal(!isEventOver(row, NOW), listed, `${what}: isEventOver`);
+  }
+});
+
+test("listEvents: official, unofficial and posted pick by source; without a date no date is asked", async () => {
+  const { listEvents } = await import("../src/queries/events.ts");
+  const { client, requests } = recordingClient();
+  await listEvents(client, { official: true });
+  await listEvents(client, { official: false });
+  await listEvents(client, { posted: true });
+  await listEvents(client, {});
+  assert.deepEqual(callsOf(requests[0], "neq"), [["source", "student"]]);
+  assert.deepEqual(callsOf(requests[1], "eq"), [["source", "student"]]);
+  assert.deepEqual(callsOf(requests[2], "neq"), [["source", "feed"]]);
+  assert.deepEqual([callsOf(requests[3], "neq"), callsOf(requests[3], "eq"), callsOf(requests[3], "or")], [[], [], []]);
+});
+
+test("listForYouEvents: the soonest official events and, asked on their own, what people posted, each event once, with the page's filters", async () => {
+  const { listForYouEvents } = await import("../src/queries/events.ts");
+  const row = (id, source) => ({ ...ev("2026-11-06T01:00:00Z"), id, source });
+  // 200 calendar events fill the official list; the organization's and the student's events start after them.
+  const calendar = Array.from({ length: FOR_YOU_EVENTS_POOL }, (_, i) => row(`feed-${i}`, "feed"));
+  const club = row("club-late", "organization");
+  const student = row("student-late", "student");
+  const { client, requests } = recordingClient((request) => (callsOf(request, "neq").some(([, value]) => value === "feed") ? [club, student] : calendar));
+  const pool = await listForYouEvents(client, { universityId: "tx", from: new Date(NOW).toISOString(), categories: ["music"], q: "jazz" });
+  assert.equal(requests.length, 2);
+  assert.deepEqual(requests.map((r) => callsOf(r, "neq")), [[["source", "student"]], [["source", "feed"]]]);
+  for (const r of requests) {
+    assert.deepEqual(callsOf(r, "eq"), [["university_id", "tx"]]);
+    assert.deepEqual(callsOf(r, "in"), [["category", ["music"]]]);
+    assert.equal(callsOf(r, "textSearch")[0][1], "jazz");
+    assert.deepEqual(callsOf(r, "range"), [[0, FOR_YOU_EVENTS_POOL - 1]]);
+    assert.equal(callsOf(r, "or").length, 1);
+  }
+  assert.equal(pool.length, FOR_YOU_EVENTS_POOL + 2);
+  assert.ok(pool.some((e) => e.id === "club-late") && pool.some((e) => e.id === "student-late"));
+  // An organization's event that is in both answers (it is official, and it was posted) is in the pool once.
+  const both = recordingClient(() => [club]);
+  assert.deepEqual((await listForYouEvents(both.client, {})).map((e) => e.id), ["club-late"]);
+});
+
+test("For you: a student's event and a followed organization's event are ranked with the calendars'; two students' events of one name both show; the page stops at the pool's size", () => {
+  const club = { id: "club", name: "Geology Club", kind: "club", avatar_url: null, verified: true };
+  const calendar = Array.from({ length: FOR_YOU_EVENTS_POOL }, (_, i) => ev(new Date(NOW + (i + 1) * 3600_000).toISOString(), { title: `calendar ${i}`, feed_id: "f1" }));
+  // Three weeks out: past the calendars' first 200 by time, which is why it is asked for on its own.
+  const clubEvent = ev("2026-11-26T01:00:00Z", { title: "Field trip", source: "organization", organization: club, organization_id: "club" });
+  const mine = ev("2026-11-06T01:00:00Z", { title: "Study group", source: "student", author_id: "u1", category: "academic" });
+  const theirs = ev("2026-11-06T02:00:00Z", { title: "Study group", source: "student", author_id: "u2", category: "academic" });
+  const mineAgain = ev("2026-11-07T01:00:00Z", { title: "Study group", source: "student", author_id: "u1", category: "academic" });
+  const page = forYouEvents([...calendar, clubEvent, mine, theirs, mineAgain], { followedOrganizationIds: ["club"], interests: ["academic"] }, NOW);
+  assert.equal(page.length, FOR_YOU_EVENTS_POOL);
+  // The picked interest lifts the two students' events (one student's repeat shows once); following the club puts its
+  // event next, above every calendar event, three weeks out or not.
+  assert.deepEqual(page.slice(0, 3).map((e) => e.id), [mine.id, theirs.id, clubEvent.id]);
+  assert.deepEqual(page.filter((e) => e.source === "student").map((e) => e.id), [mine.id, theirs.id]);
+  // With nothing known about the reader they are still on the page, among the calendars' events by time.
+  const plain = forYouEvents([...calendar, clubEvent, mine, theirs], {}, NOW);
+  assert.ok(plain.some((e) => e.id === mine.id) && plain.some((e) => e.id === theirs.id));
 });
