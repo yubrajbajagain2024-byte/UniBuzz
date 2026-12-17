@@ -60,7 +60,7 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
   to agree as well, or staff for them; a university address never goes back to another kind) and with 82 on top of
   83, as production will take it (2026-12-16; staging left as found). **Not merged and not on production.** Before the merge, each with the owner's approval: a backup and
   migration 82, applied alone (migration 83, Buzz for students only, went live ahead of it on 2026-12-16 and is on
-  `main`; this branch has `main` merged in); the "Change email address" email printing its code on production (read on 2026-12-16: it prints a link only, so the apps' code screen for that change does not work for a real person there yet). Then the merge, then the app's update (which needs PR #142's packages). The screens
+  `main`; this branch has `main` merged in); the "Change email address" email printing its code on production (read on 2026-12-16: it prints a link only, so the apps' code screen for that change does not work for a real person there yet). Then the merge, then the app's update (from the owner's Mac, whose installed packages are PR #142's: nothing of #142 needs merging for it). **Prepared as one release on 2026-12-17, waiting for the owner's approval, a Resend API key and a fresh production token:** the steps are in docs/branches/organization-accounts.md, "The release". The screens
   were looked at against staging twice on 2026-12-16. The first look (the website in a browser 23/23, the portal's
   hand-over card and the app on an iPhone simulator by hand) found every rule holding and ten things in the wording
   and the app's screens; all ten were fixed in the code the same day, each held by a test or a source guard (offline
@@ -84,7 +84,7 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
   time (the emails caught, their links opened). **Not verified: a change of address by the account's own request**, which
   sends two emails at once; the free plan takes one every ten seconds and Auth answers 500 (tried once). Production's Auth
   settings were read once on 2026-12-16 (read-only): its mail goes out through Gmail's SMTP from a personal mailbox;
-  the owner will use Resend for production's mail (said 2026-12-16; not set up as far as this repository knows). The app's password-recovery flow ran on the simulator on 2026-12-17 with its
+  the owner chose Resend for production's mail, from `noreply@unibuzz.win` (2026-12-17): `scripts/mail-production.mjs` is written for it and applied nowhere; the domain's DKIM key and return path are in public DNS as of 2026-12-17, and no API key has reached the Mac. The app's password-recovery flow ran on the simulator on 2026-12-17 with its
   email caught (Maestro, now on the Mac: [testing.md](testing.md)); its reset screen reads a link that opens the running
   app by its query only, which no email relies on today. Also run on 2026-12-17, on staging: the console's and the
   portal's buttons for hiding an organization, and the app's screens left open when one is hidden. They showed three

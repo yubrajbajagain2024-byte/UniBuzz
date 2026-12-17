@@ -14,10 +14,13 @@
 //   * A Maestro flow that taps a button which sends carries the line `# sends-email`, which makes
 //     apps/mobile/e2e/run.sh ask the sandbox before running it.
 //   * The sandbox's own rule: the built-in mailer, a host that delivers and production are all refused.
+//   * Production's mail settings (scripts/mail-production.mjs): what it may write never includes a setting that
+//     decides who is confirmed; it writes Resend's host, never a sandbox's; and it refuses a project that confirms less.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { mailSandboxOf, SANDBOX_SMTP_HOSTS } from "./mail-sandbox.mjs";
+import { mailSafety, PRODUCTION_MAIL, productionMailPatch, WRITABLE } from "./mail-production.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const FOLDERS = ["supabase/tests/staging", "apps/web/e2e", "apps/admin/e2e", "apps/mobile/e2e", "scripts"];
@@ -90,6 +93,28 @@ const rule = [
   ["the sandbox", mailSandboxOf(STAGING, { smtp_host: ` ${SANDBOX_SMTP_HOSTS[0].toUpperCase()} ` }).ok, true],
 ];
 for (const [name, got, want] of rule) if (got !== want) problems.push(`scripts/mail-sandbox.mjs: ${name} is ${got ? "let through" : "refused"}`);
+
+// Production's mail: the settings that script may write, and what it refuses to write beside.
+const refuses = (fn) => { try { fn(); return false; } catch { return true; } };
+const KEY = `re_${"x".repeat(24)}`;
+const patch = productionMailPatch({ key: KEY, rate: 100 });
+/** Who is confirmed and how, and where a link may lead: never this script's to write. */
+const PROTECTED = /autoconfirm|secure|otp|uri_allow|site_url|external_|password|mfa|jwt|security|sessions|disable_signup|max_frequency/;
+const production = [
+  ["it writes a setting that decides who is confirmed", [...WRITABLE, ...Object.keys(patch)].some((k) => PROTECTED.test(k)), false],
+  ["it writes a setting outside its list", Object.keys(patch).some((k) => !WRITABLE.includes(k)), false],
+  ["its host is Resend's", patch.smtp_host === "smtp.resend.com" && PRODUCTION_MAIL.host === patch.smtp_host, true],
+  ["its host is a sandbox's", SANDBOX_SMTP_HOSTS.includes(patch.smtp_host), false],
+  ["its sender is the project's own domain", patch.smtp_admin_email === `noreply@${PRODUCTION_MAIL.domain}`, true],
+  ["the change-of-address email prints its code", /\{\{\s*\.Token\s*\}\}/.test(patch.mailer_templates_email_change_content), true],
+  ["the rate is left alone unless one is given", "rate_limit_email_sent" in productionMailPatch({ key: KEY }), false],
+  ["a key that is not Resend's is refused", refuses(() => productionMailPatch({ key: "not-a-key" })), true],
+  ["a project that confirms no address is refused", mailSafety({ mailer_autoconfirm: true, mailer_secure_email_change_enabled: true }).length > 0, true],
+  ["a project where one address confirms a change is refused", mailSafety({ mailer_autoconfirm: false, mailer_secure_email_change_enabled: false }).length > 0, true],
+  ["a project that confirms both is let through", mailSafety({ mailer_autoconfirm: false, mailer_secure_email_change_enabled: true }).length === 0, true],
+];
+for (const [name, got, want] of production) if (got !== want) problems.push(`scripts/mail-production.mjs: "${name}" is ${got}, not ${want}`);
+rule.push(...production);
 
 if (problems.length) {
   console.error(`✗ test mail: ${problems.length} problem${problems.length === 1 ? "" : "s"}\n${problems.map((p) => `  ${p}`).join("\n")}`);

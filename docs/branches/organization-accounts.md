@@ -504,7 +504,8 @@ which what was tapped leaves (`src/lib/content-availability.ts`).
 - **Migration 57's rollback now needs 82 rolled back first:** an organization's hours use 57's
   `business_hours_valid()`. `tests/business-hours.test.mjs` checks the refusal and the newest-first order.
 - **Old CampConnect Admin builds** read the same console functions; the new fields are additions.
-- An EAS update from this branch needs PR #142's packages first (docs/branches/mobile-expo-58-patches.md).
+- An EAS update from this branch needs PR #142's packages *installed*, not merged: the owner's Mac has them, and the
+  fingerprints matched the testers' builds from this tree on 2026-12-17 ("The release", step 6).
 - **Seen on 2026-12-17 while pressing the staff buttons and tapping in the app: fixed the same day** (the owner's
   brief; "State" and "Checks", "Open screens, refused taps and the portal's Organizations page"). The three were: the Master Admin Portal could hide an organization
   that waits for verification but not restore it, nor hide a verified one; a like or a save the database refuses
@@ -528,6 +529,102 @@ which what was tapped leaves (`src/lib/content-availability.ts`).
     `realtime.messages` that staging has (migration 82 asks for both with `to_regprocedure` / `to_regclass` and skips
     the announcement where they are missing: the content is then hidden as before, only not pushed to open screens).
     A read-only look belongs to the step that applies 82 there.
+
+## The release (prepared 2026-12-17; nothing here has run on production)
+
+The owner's brief of 2026-12-17: finish the original requirements without widening them, reuse the results already
+recorded, prepare every production step, and ask once for the whole release instead of once a step. Until that
+approval nothing below touches production, `main` or the testers' apps; PR #150 stays a draft and PR #142 as it is.
+No blocker is known. Nothing was run again for this section except `npm run check`, a local bundle of the app and
+read-only looks (public DNS, EAS's lists, GitHub).
+
+### The brief's requirements, and where each was seen
+
+On migration 82's final text (the tree at `ed03f46`) unless a row says otherwise; the runs are under "Checks".
+
+| The brief | Seen |
+| --- | --- |
+| An organization signs up, has a profile, is verified, has a verified owner | The staging rehearsal through the apps' own code (41 passed, 0 failed, 1 skipped; 2026-12-17, 07:30 UTC); the website in a browser (37 passed, 0 failed, 1 skipped; 06:05 UTC, one change older: the chat refusal's hint); the offline suite (284 checks, both orders) |
+| No Explore, no class groups, no Buzz | The same three, with 82 on top of 83 as production has it; the route and account-access guards in `npm run check` (58 screens, 96 rules) |
+| A university address posts and interacts on Orbit; an outside address reads Orbit and publishes in Events | The staging rehearsal and the website walk, an organization of each kind |
+| Official events and students' unofficial ones show the right account and owner | The website walk, the staging rehearsal, the unit tests of `eventHost` |
+| A hand-over; a change of address, confirmed | The staging rehearsal: the hand-over by its two people and by staff for the owner; the change confirmed with the codes Supabase Auth itself made, through the apps' `confirmEmailChange`, both addresses, a wrong code refused, a university address kept. **Not seen: the two emails of an account's own request leaving Auth** (the sandbox's free plan takes one at a time). Step 4 sees them, in a real mailbox |
+| Students and businesses as before | `npm run db:test`: 78 suites, 3,267 checks, 0 failures (2026-12-17); `npm run check`; staging's business portal 58/58 and ad delivery 14/14 with 82 applied (2026-12-16, an earlier text of 82: the changes since are about a closed organization's content) |
+
+### What only the owner can supply
+
+1. **A Resend API key** of the account that holds `unibuzz.win` ("Sending access" is enough), in a file only the
+   owner reads: `~/.unibuzz-resend.env`, one line, `RESEND_API_KEY=…`, mode 0600. As of 2026-12-17 the domain's DKIM
+   key (`resend._domainkey`) and return path (`send`) are in public DNS (`node scripts/mail-production.mjs --dns`;
+   they were not there earlier the same day). Whether Resend calls the domain verified is Resend's to say:
+   `--login` asks it. No DMARC record yet: recommended (a TXT record at `_dmarc`), not required.
+2. **A fresh access token for the production project**, in `~/.unibuzz-production.env` in place of the one read on
+   2026-12-16, which is spent and should be revoked: one token for the release's steps, revoked when they end.
+3. **Resend's plan.** Its free plan sends 100 emails a day and 3,000 a month (Resend's pricing and limits pages,
+   read 2026-12-17: check them again). Enough for testers; a launch day with more sign-ups and resets than that
+   needs the paid plan first. Supabase Auth's own limit on production is 30 emails an hour, left as it is unless
+   `MAIL_RATE_PER_HOUR` is given.
+
+### The steps, in order
+
+A step whose check fails stops the release there. The token and the key are loaded from their files for each
+command and never printed.
+
+1. **Look, read-only.** `public._migrations` on production: 86 rows, 83 there, 82 absent.
+   `SUPABASE_ACCESS_TOKEN=… node supabase/applied-outside-repo/verify.mjs --live --except 20261216000000_organization_accounts.sql`:
+   the same schema. Realtime: `select to_regprocedure('realtime.send(jsonb, text, text, boolean)'), to_regclass('realtime.messages')`,
+   both present (where one is missing 82 still applies and hides content as rehearsed; only the push to screens
+   left open is skipped). `node scripts/mail-production.mjs`: what Auth sends with now.
+2. **Backup.** `SUPABASE_ACCESS_TOKEN=… SUPABASE_PROJECT_REF=… node scripts/backup.mjs before-migration-82 --full`;
+   its manifest's checksums verified.
+3. **Migration 82, alone**, as 83 was: the file and
+   `insert into public._migrations (name) values ('20261216000000_organization_accounts.sql')` in one transaction
+   through the Management API, then `notify pgrst, 'reload schema'`. After it: 87 rows in `_migrations`; the role,
+   the tables closed to the API (`organization_handovers`, `organization_handover_asks`), the guards on
+   `auth.users`, the listening policy and no insert policy on `realtime.messages`; `anon` reaches nothing new;
+   every row count as in the backup; no organization account exists; `verify.mjs --live`: the same schema; the
+   website and the testers' apps unchanged (they do not know the role yet). **If a check fails:** the rollback
+   (`supabase/rollbacks/20261216000000_organization_accounts.down.sql` with its `_migrations` delete, one
+   transaction, rehearsed on staging each time). It is for these minutes only: once students post events or an
+   organization signs up, the rollback deletes or closes them (its header).
+4. **Production's mail.** `RESEND_API_KEY=… node scripts/mail-production.mjs --login` (Resend takes the key and
+   calls the domain verified; nothing is sent), `--apply --dry-run`, then `--apply --production`: Resend's SMTP,
+   the sender `UniBuzz <noreply@unibuzz.win>`, and the "Change email address" email printing its code (the text
+   staging rehearsed). It writes nothing else, refuses unless sign-up confirmation and both-address confirmation
+   are on, and keeps what it replaced in `~/CampConnect-backups/` for `--restore`. **Then the owner, by hand, with
+   real mailboxes:** a password reset for their own account arrives from the new sender; after step 5, an
+   organization signs up and confirms, and changes its address with both codes. If Resend is not ready that day,
+   the email's text alone can be pasted in the dashboard (Authentication, Emails, "Change email address":
+   `EMAIL_CHANGE_BODY` in `scripts/mail-sandbox.mjs`) and the sender changed later: organization accounts need the
+   code, not the provider.
+5. **The merge.** PR #150 marked ready and merged by the owner's word (it deploys the website and the portal).
+   After the deploys, by read-only requests and by eye: both sites answer; signed out, the public pages answer as
+   before and every other page still goes to Log in; the sign-up page offers the organization form. No automated
+   signed-in check runs against production (root CLAUDE.md).
+6. **The app's update**, from the owner's Mac as it is: its installed packages are PR #142's, which is what the
+   testers' builds run, so the update needs nothing of #142 merged. Not before
+   `npx eas-cli@latest fingerprint:compare --build-id <id>` says the fingerprints match for the testers' iOS and
+   Android builds (it did on 2026-12-17 from this tree), and no `npm install` or `npm ci` in between. Then, from
+   `apps/mobile`, on `main` after the merge: `npx eas-cli@latest update --channel preview --environment preview`.
+   The app bundles for both platforms from this tree (`npx expo export`, 2026-12-17, nothing published). Builds
+   that have not taken the update keep working: they list students' events without the Unofficial label.
+7. **Afterwards.** The token revoked and the key's file deleted or kept by the owner's choice; the rollout written
+   into docs/migrations.md, docs/status.md and docs/history.md by a docs-only PR; this file reduced to a summary
+   in docs/history.md once the branch is deleted.
+
+### Left for later, on purpose (none blocks the release)
+
+- A change of address by the account's own request on staging, which needs a sandbox plan that takes two emails at
+  once; step 4 sees it on production instead.
+- Android and a real device, VoiceOver included; the Story's heart tapped on a device ("Known gaps").
+- An opening the app missed shows after a restart; a card of a closed organization's post already in a chat keeps
+  its snapshot; the portal's audit page names an organization's actions by their code names ("Known gaps").
+- The portal's own browser check (`apps/admin/e2e/admin.mjs`) and the business scripts on staging were not run again
+  on 82's final text.
+- The website still answers at its `vercel.app` address while mail comes from `unibuzz.win`; a DMARC record for the
+  domain; Resend's paid plan before a launch larger than the free plan's day.
+- `main`'s lockfile still fails EAS *builds* until PR #142 merges (docs/branches/mobile-expo-58-patches.md): it does
+  not stop an update, and it is the owner's to decide.
 
 ## Checks
 
@@ -1121,7 +1218,8 @@ All on 2026-12-16, on the tree as it was then (`main` at `5b18ff1`, with migrati
    addresses confirm; the sender is a personal mailbox through Gmail's SMTP). **Owed from it, each on the owner's
    word:** the "Change email address" template printing `{{ .Token }}` on production before organization accounts
    open there (a production settings write), the same on staging for the rehearsal, and the owner's choice of a
-   mail provider for the launch. The token used for the read is to be revoked by the owner; no session uses it
+   mail provider for the launch. **Chosen on 2026-12-17: Resend, from `noreply@unibuzz.win`;
+   `scripts/mail-production.mjs` writes both, in the release's step 4. Not applied.** The token used for the read is to be revoked by the owner; no session uses it
    again.
 3. Done on 2026-12-17: staging's Auth mail goes to Mailtrap's Email Sandbox, its change-of-address email prints the
    code ("Known gaps", the mailer). It stays that way; `node scripts/mail-sandbox.mjs --remove` undoes it.
@@ -1138,10 +1236,9 @@ All on 2026-12-16, on the tree as it was then (`main` at `5b18ff1`, with migrati
    refused change of address (known gaps), and whether a code email goes out before that answer. It is also where a
    sign-up through the website's and the app's forms can be watched going through, which staging's mailer limit
    prevented on 2026-12-16.
-6. Each with the owner's approval, one at a time: a backup and 82 on production, applied alone, as the text
-   rehearsed in step 4 (83 is recorded after it, so `db:setup` would refuse it without `ALLOW_OUT_OF_ORDER=1`), the merge
-   (which deploys both sites), the app's update (after PR #142's packages, which the owner is holding as of
-   2026-12-16).
+6. **The release, on one approval (the owner's brief of 2026-12-17):** "The release" above has the steps, what
+   each checks and what only the owner can supply (a Resend API key, a fresh production token). Asked for on
+   2026-12-17; not given as of this writing.
 7. Android and a real device, VoiceOver included: no session has looked at either. A device is also where the Story's
    heart can be tapped for its refusal ("Known gaps").
 8. With step 6's production step, read-only and first: whether production's Realtime has `realtime.send()` and takes
