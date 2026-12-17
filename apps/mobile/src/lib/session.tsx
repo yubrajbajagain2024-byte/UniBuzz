@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { AppState } from "react-native";
 import type { Session, User } from "@supabase/supabase-js";
 import { getProfile, markDeliveredAll, type ProfileWithUniversity } from "@apartment-book/shared";
+import { useOrganizationVisibilityWatch } from "./content-availability";
 import { stopPresence } from "./presence-store";
 import { clearQueryCache } from "./query-cache";
 import { supabase } from "./supabase";
@@ -84,6 +85,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     });
     return () => sub.remove();
   }, [userId]);
+
+  // While signed in: the database says when an organization account closes or opens again, and its content leaves or
+  // returns to the screens that are open (lib/content-availability.ts). One channel, nothing asked on a timer.
+  useOrganizationVisibilityWatch(userId);
 
   const signOut = useCallback(async () => {
     // Stop appearing online at once, while the session can still stamp the time.

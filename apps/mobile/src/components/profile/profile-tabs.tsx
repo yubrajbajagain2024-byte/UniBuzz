@@ -118,6 +118,8 @@ export function ProfileTabs({
         return (
           <Pressable
             key={t.key}
+            // For the end-to-end flows: a tab with a count is read by its count there, not by its label.
+            testID={`profile-tab-${t.key}`}
             onPress={() => onSelect(t.key)}
             accessibilityRole="tab"
             accessibilityLabel={spokenBadge ? `${t.label}, ${VISIBILITY_NAME[spokenBadge]}` : t.label}

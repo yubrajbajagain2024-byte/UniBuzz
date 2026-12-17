@@ -10,6 +10,7 @@ import {
   flattenZodError,
   getOrCreateDirectConversation,
   groupSchema,
+  isClosedAccountRefusal,
   leaveConversation,
   listFriends,
   recordContact,
@@ -18,6 +19,7 @@ import {
   startListingConversation,
   sendSharedPost,
   sharedPostOf,
+  unavailableSentence,
   type ShareFailure,
   type SharedPost,
 } from "@apartment-book/shared";
@@ -49,7 +51,8 @@ export async function startDirectConversationAction(formData: FormData): Promise
         ? await startListingConversation(supabase, { targetType, targetId, posterId: otherUserId, businessId })
         : await getOrCreateDirectConversation(supabase, otherUserId);
   } catch (error) {
-    redirect(`${returnTo}?error=${encodeURIComponent(errorMessage(error))}`);
+    // An organization account that closed while its Message button was on the page: said as the account going.
+    redirect(`${returnTo}?error=${encodeURIComponent(isClosedAccountRefusal(error) ? unavailableSentence("account") : errorMessage(error))}`);
   }
   // Count this as a contact on the listing (owner stats). Never blocks the chat.
   if ((targetType === "apartment" || targetType === "item" || targetType === "roommate") && targetId) {
@@ -82,7 +85,7 @@ export async function openDirectConversationAction(
   target?: { type: "apartment" | "item" | "roommate"; id: string } | null,
   businessId?: string | null,
   anonymous = false,
-): Promise<{ conversationId?: string; error?: string }> {
+): Promise<{ conversationId?: string; error?: string; gone?: boolean }> {
   const user = await getCurrentUser();
   if (!user) return { error: "Sign in to send messages" };
   const inquiry = anonymous && target && (target.type === "roommate" || target.type === "item") ? (target as { type: "roommate" | "item"; id: string }) : null;
@@ -97,7 +100,8 @@ export async function openDirectConversationAction(
     if (target) await recordContact(supabase, target.type, target.id).catch(() => {});
     return { conversationId };
   } catch (error) {
-    return { error: errorMessage(error) };
+    // `gone`: the account closed while its button was on the page (migration 82), which the button says in those words.
+    return { error: errorMessage(error), gone: isClosedAccountRefusal(error) };
   }
 }
 

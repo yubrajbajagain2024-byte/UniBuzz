@@ -3,6 +3,7 @@
 // checks the other half, which no unit test reaches: that the screens of the website, the app and the staff views
 // still ask it. Each rule below holds one finding of the look at the screens on staging (2026-12-16) in place; the app
 // has no test runner, and the website's browser scenario (apps/web/e2e/organization-accounts.mjs) needs staging.
+// The last section does the same for content that went while a screen was open (2026-12-17).
 // Run by `npm run typecheck` and `npm run check`; it reads source files and nothing else.
 import fs from "node:fs";
 import path from "node:path";
@@ -82,8 +83,13 @@ for (const dir of [APP, WEB, "apps/admin/src"]) {
     }
   }
 }
-for (const file of [`${WEB}/components/staff/events-organizations.tsx`, "apps/admin/src/app/(admin)/support/page.tsx"]) {
+// The Master Admin Portal draws an organization the same way on Support (those asking to be verified) and on
+// Organizations (all of them): one row component, which is where the words are.
+for (const file of [`${WEB}/components/staff/events-organizations.tsx`, "apps/admin/src/components/content/organization-row.tsx"]) {
   rule(file, has("organizationOrbitLabel("), "a staff view must name an organization's Orbit standing in the shared words");
+}
+for (const file of ["apps/admin/src/app/(admin)/support/page.tsx", "apps/admin/src/app/(admin)/organizations/page.tsx"]) {
+  rule(file, has("<OrganizationRow "), "the portal's lists of organizations must draw the shared row, which names the Orbit standing");
 }
 
 // --- 5. The organization's own screens ------------------------------------------------------------------------------
@@ -115,6 +121,32 @@ for (const file of [`${APP}/components/organization/organization-account-extras.
 }
 rule(`${APP}/components/organization/organization-account-extras.tsx`, has("contactEmailIsStale(", "onContactEmail(address)"), "after the sign-in email changes the app must offer the new one for a profile left showing the old");
 rule(`${WEB}/lib/actions/organization.ts`, has("contactEmailIsStale(", "showSignInEmailOnProfileAction"), "after the sign-in email changes the website must offer the new one for a profile left showing the old");
+
+// --- 7. Gone is said, and leaves the screen --------------------------------------------------------------------------
+// An organization account that closes while a screen is open (packages/shared/src/content-availability.ts): each app
+// hears it once, a screen that draws other accounts' content reads the record, and a write the database refuses for it
+// is told in the shared words. Found on staging on 2026-12-17: a card stayed on a Home left open, and a refused like
+// sprang back without a word.
+const SHARED = "packages/shared/src";
+const readsRecord = has(/use(Available|Availability|IsUnavailable)\(|<WhileAvailable\b/);
+rule(`${APP}/lib/session.tsx`, has("useOrganizationVisibilityWatch("), "the app's session must listen for an organization account closing");
+rule(`${WEB}/app/(app)/layout.tsx`, has("<ContentAvailabilityWatch "), "the website's layout must listen for an organization account closing");
+for (const file of [`${SHARED}/queries/organization-visibility.ts`, `${SHARED}/content-availability.ts`, `${APP}/lib/content-availability.ts`, `${WEB}/components/layout/content-availability.tsx`]) {
+  rule(file, lacks("setInterval(", "refetchInterval"), "what is gone is heard once over Realtime, never polled");
+}
+for (const file of ["components/home/for-you-section.tsx", "components/home/stories-tray.tsx", "components/home/insta-post.tsx", "components/stories/story-player.tsx", "components/comments.tsx", "components/profile/profile-view.tsx", "components/profile/use-tile-grid.ts", "components/messages/message-bubble.tsx", "components/discover/discover-search.tsx", "app/saved.tsx", "app/search.tsx", "app/posts/[id].tsx", "app/reels/[id].tsx"]) {
+  rule(`${APP}/${file}`, readsRecord, "a screen of the app that draws other accounts' content must leave out what is gone (lib/content-availability.ts)");
+}
+for (const file of ["components/home/insta-post.tsx", "components/home/reels-feed.tsx", "components/profile/profile-grid.tsx", "components/messages/chat-window.tsx", "app/(app)/profile/[id]/page.tsx"]) {
+  rule(`${WEB}/${file}`, readsRecord, "a page of the website that draws other accounts' content must leave out what is gone (components/layout/content-availability.tsx)");
+}
+for (const file of ["components/engagement.tsx", "components/comments.tsx", "components/follow-button.tsx", "components/home/insta-post.tsx", "components/home/reel-item.tsx", "components/stories/story-player.tsx", "components/profile/profile-view.tsx"]) {
+  rule(`${APP}/${file}`, has("noteRefusedWrite("), "a write the app sends must pass its refusal to noteRefusedWrite(), so a post that went is said in words");
+}
+for (const file of ["components/posts/like-button.tsx", "components/posts/comments-section.tsx", "components/common/save-button.tsx", "components/common/follow-button.tsx", "components/common/report-block.tsx", "components/common/share-dialog.tsx", "components/common/message-button.tsx"]) {
+  rule(`${WEB}/${file}`, has("viewer.gone("), "a write the website sends must say when its target went (viewer.gone)");
+}
+rule(`${SHARED}/queries/stories.ts`, has("isClosedAccountRefusal(error)", "CONTENT_UNAVAILABLE_HINT"), "a reply to a Story must keep the closed account's mark on its refusal");
 
 if (failures.length > 0) {
   console.error(`✗ account access: ${failures.length} of ${rules} rules do not hold\n  ${failures.join("\n  ")}`);

@@ -5,6 +5,7 @@ import { STORY_RING, STORY_RING_GAP, type StoryGroup } from "@apartment-book/sha
 import { Avatar } from "@/components/avatar";
 import { Icon } from "@/components/icon";
 import { useAccountAccess } from "@/lib/account-access";
+import { useAvailable } from "@/lib/content-availability";
 import { useSession } from "@/lib/session";
 import { handStories, useStories } from "@/lib/stories-store";
 import { auroraGradient } from "@/lib/theme";
@@ -23,9 +24,12 @@ const RING = AVATAR + 2 * (STORY_RING + STORY_RING_GAP);
  * It sits at the top of Orbit's card feed (ForYouSection). The row of rings white over the picture, with the "N new
  * stories" pill, is the full-screen Orbit's (components/home/stories-row.tsx), unmounted with it since 2026-11-24.
  */
+const storyGroupAuthor = (g: StoryGroup) => ({ authorId: g.author.id });
+
 export const StoriesTray = memo(function StoriesTray({ active = true }: { active?: boolean }) {
   const { user, profile } = useSession();
-  const groups = useStories(user?.id ?? null, active);
+  // Without the Stories of an account that closed while the tray was on screen (lib/content-availability.ts).
+  const groups = useAvailable(useStories(user?.id ?? null, active), storyGroupAuthor);
   const router = useRouter();
   const create = useCreateMenu();
   // An organization that only reads Orbit has no story to share or to open: its own circle and its "+" are left out.

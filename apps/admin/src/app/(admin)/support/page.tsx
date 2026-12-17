@@ -1,17 +1,15 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, BadgeCheck, Building2, Inbox, Scale } from "lucide-react";
-import { organizationOrbitLabel } from "@apartment-book/shared";
 import { requireStaff, hasRole } from "@/lib/admin";
 import { fetchBusinessOpsOverview, fetchConsoleOrganizations, fetchQueueCounts, hasBusinessRole, maybeDeployed } from "@/lib/console/server";
 import { plural } from "@/lib/utils";
 import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { SetupNotice } from "@/components/ui/setup-notice";
-import { Time } from "@/components/common/time";
 import { EmptyBox, Pill } from "@/components/console/parts";
 import { StatCard } from "@/components/overview/stat-card";
 import { HandoverReview } from "@/components/support/handover-review";
-import { OrganizationReview } from "@/components/support/organization-review";
+import { OrganizationRow } from "@/components/content/organization-row";
 import { PageHeader } from "@/components/shell/page-header";
 import { SectionTabs } from "@/components/shell/section-tabs";
 
@@ -78,8 +76,9 @@ export default async function SupportPage() {
       <Card>
         <CardHeader className="flex items-center justify-between gap-3">
           <CardTitle>Organizations asking to be verified</CardTitle>
-          <Link href="/events" className="inline-flex items-center gap-1 text-sm font-semibold text-brand-600 hover:underline">
-            Events
+          {/* Every organization, with Hide and Restore: under Content, for whoever may open it. */}
+          <Link href="/organizations" className="inline-flex items-center gap-1 text-sm font-semibold text-brand-600 hover:underline">
+            All organizations
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Link>
         </CardHeader>
@@ -94,48 +93,7 @@ export default async function SupportPage() {
         ) : (
           <ul className="divide-y divide-gray-100">
             {organizations.map((o) => (
-              <li key={o.id} className="flex flex-col gap-2 px-5 py-4">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-semibold text-gray-900">{o.name}</span>
-                  <Pill tone="amber">unverified</Pill>
-                  <Pill tone="gray">{o.kind}</Pill>
-                  <span className="ml-auto text-xs text-gray-500">
-                    asked <Time iso={o.created_at} />
-                  </span>
-                </div>
-                {o.description ? <p className="text-sm text-gray-700">{o.description}</p> : null}
-                <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-gray-600">
-                  <span>{o.university_name}</span>
-                  {o.creator_username ? <span>created by @{o.creator_username}</span> : null}
-                  <span>{plural(o.members, "member")}</span>
-                  <span>{plural(o.events, "event")} pending</span>
-                  {o.website ? (
-                    <a href={o.website} target="_blank" rel="noreferrer" className="text-brand-600 hover:underline">
-                      website
-                    </a>
-                  ) : null}
-                </div>
-                {/* An organization with its own sign-in (migration 82): who signs in, how to reach it, and the owner it named. */}
-                {o.account_id ? (
-                  <div className="flex flex-wrap gap-x-3 gap-y-0.5 rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-700">
-                    <span>
-                      <span className="font-semibold">Account</span> {o.account_email ?? "unknown address"}
-                      {o.account_confirmed ? "" : " (not confirmed)"}{" "}
-                      <Pill tone={o.account_orbit ? "green" : "amber"}>{organizationOrbitLabel(o.account_orbit === true)}</Pill>
-                    </span>
-                    {o.next_owner_username ? <span>Hand-over to @{o.next_owner_username} waiting</span> : null}
-                    <span>
-                      <span className="font-semibold">Owner</span> {o.owner_username ? `${o.owner_name || "unnamed"} @${o.owner_username}` : "none named"}{" "}
-                      <Pill tone={o.owner_status === "accepted" ? "green" : o.owner_status === "declined" ? "red" : "amber"}>{o.owner_status ?? "none"}</Pill>
-                    </span>
-                    {o.contact_email ? <span>{o.contact_email}</span> : null}
-                    {o.phone ? <span>{o.phone}</span> : null}
-                    {o.address ? <span>{o.address}</span> : null}
-                    {o.services?.length ? <span>Services: {o.services.join(", ")}</span> : null}
-                  </div>
-                ) : null}
-                <OrganizationReview id={o.id} verified={o.verified} status={o.status} ownerPending={Boolean(o.account_id) && o.owner_status !== "accepted"} />
-              </li>
+              <OrganizationRow key={o.id} o={o} waiting />
             ))}
           </ul>
         )}

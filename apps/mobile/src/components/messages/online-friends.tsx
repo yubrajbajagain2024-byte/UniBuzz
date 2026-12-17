@@ -3,6 +3,7 @@ import { Keyboard, Pressable, ScrollView, Text, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 import { chatRefusalTitle, getOrCreateDirectConversation, type ProfileSummary } from "@apartment-book/shared";
 import { Avatar } from "@/components/avatar";
+import { noteRefusedWrite } from "@/lib/content-availability";
 import { errorText } from "@/lib/hooks";
 import { useOnlineUsers } from "@/lib/presence";
 import { supabase } from "@/lib/supabase";
@@ -58,6 +59,8 @@ export function useOpenFriendChat() {
         if (visit.current !== tappedOn) return;
         busy.current = false;
         setOpeningFriend(null);
+        // An organization account that closed since the row was drawn: said in those words, not as a chat that failed.
+        if (noteRefusedWrite(e, { kind: "account", authorId: friend.id })) return;
         // An organization replies and does not write first: that is said as the rule, not as a chat that failed.
         notify(chatRefusalTitle(e, "Couldn't open the chat"), errorText(e, "Please try again."));
       }

@@ -28,6 +28,15 @@
 // again once its owner stepped down: it closes with the profile, and no row comes back without its author. Closed, it
 // takes nothing new either: a student's like, comment, reply, vote, save, report, follow, Story like and card in a
 // chat are each sent through the apps' own calls and refused, while a student's own post takes them as before.
+// Each refusal is also checked for the mark the apps read to say "no longer available" and take the post off the screen
+// (the write rule's hint; Trust & Safety's code for a report; "gone" for a card), never for its sentence.
+//
+// The closing is announced over Realtime, which only a real project has: students join the announcements' private
+// topic (one as the apps do, through the shared watcher and a record of its own; one by hand on a second socket), the
+// open organization too; staff, a signed-out client and the closed organization are refused, in the way the apps take
+// as final. A closing and an opening are each heard once, with the account, its owner and whether it is open; a
+// change that closes nothing is not announced; and an announcement forged by a student (on the topic's socket,
+// through Realtime's REST endpoint, on a public channel of the same name) reaches no listener.
 //
 // A hand-over takes two people: the person asked and the owner in place, or staff for an owner who cannot be reached.
 import fs from "node:fs";
@@ -72,12 +81,16 @@ const { getFeedPost, listFeedPosts, listReels } = await S("queries/feed.ts");
 const { addComment, getPostPreviewsMany, likePost, listComments, unlikePost, voteComment } = await S("queries/engagement.ts");
 const { toggleSaved } = await S("queries/saved.ts");
 const { followUser } = await S("queries/follows.ts");
-const { likeStory, listStories, markStorySeen } = await S("queries/stories.ts");
-const { sendMessage } = await S("queries/messages.ts");
+const { likeStory, listStories, markStorySeen, sendStoryReply } = await S("queries/stories.ts");
+const { getOrCreateDirectConversation, sendMessage } = await S("queries/messages.ts");
 const { recordView } = await S("queries/stats.ts");
 const { confirmEmailChange } = await S("queries/auth.ts");
 const { CODE_REFUSED, authErrorMessage } = await S("auth.ts");
 const { reportContent } = await S("queries/moderation.ts");
+const { createAvailabilityStore, isClosedAccountRefusal, isContentUnavailable } = await S("content-availability.ts");
+const { watchOrganizationVisibility, ORGANIZATION_VISIBILITY_EVENT, ORGANIZATION_VISIBILITY_TOPIC } = await S("queries/organization-visibility.ts");
+const { refusedJoin } = await S("queries/presence.ts");
+const { shareFailureOf } = await S("share.ts");
 const { eventHost } = await S("events.ts");
 const { eventFormSchema, organizationSignUpMetadata, organizationSignUpSchema } = await S("schemas/events.ts");
 const { acceptBuzzGate, getBuzzFeed, getBuzzGate, getBuzzKarma, getBuzzMeta, getBuzzPostingStatus, getBuzzReplies, getBuzzThread, listMyBuzz, voteBuzzItem } = await S("buzz/queries.ts");
@@ -425,6 +438,121 @@ await check("staff hide the organization through the console's function: student
   await unlikePost(cara.c, cara.id, "post", orbit.post);
 });
 
+// --- The closing, announced: the push that takes its content off screens left open ---------------------------------------------------
+// Realtime itself, which the offline suite can only stand in for: who the server lets onto the topic, what a listener
+// hears and how often, and that nobody but the database speaks there.
+const TOPIC = ORGANIZATION_VISIBILITY_TOPIC, EVENT = ORGANIZATION_VISIBILITY_EVENT;
+/** A second client with the same person's session: a second socket, as a second tab or phone is. */
+async function again(c) {
+  const { data } = await c.auth.getSession();
+  const d = createClient(URL_, ANON, opts);
+  const r = await d.auth.setSession({ access_token: data.session.access_token, refresh_token: data.session.refresh_token });
+  if (r.error) throw new Error(r.error.message);
+  return d;
+}
+/** Join the topic by hand, as someone going around the apps would, and say how the server answered. */
+function join(c, priv = true) {
+  return new Promise((resolve) => {
+    const heard = [];
+    const ch = c.channel(TOPIC, { config: { private: priv } });
+    ch.on("broadcast", { event: EVENT }, (m) => heard.push(m.payload));
+    let done = false;
+    const end = (status, err) => {
+      if (done) return;
+      done = true;
+      resolve({ status, err, why: String(err?.message ?? err ?? ""), ch, heard, leave: () => c.removeChannel(ch) });
+    };
+    setTimeout(() => end("TIMED_OUT"), 20000);
+    ch.subscribe((status, err) => { if (status !== "CLOSED") end(status, err); });
+  });
+}
+const until = async (test, ms = 15000) => { const end = Date.now() + ms; while (Date.now() < end) { if (test()) return true; await sleep(250); } return test(); };
+const sockets = [];
+const heardBy = { store: createAvailabilityStore(), changes: [], bob: null, open: null, stop: null };
+await check("Realtime lets students onto the announcements' topic, and the open organization; staff past their second factor and a signed-out client are refused, in the way the apps take as final", async () => {
+  // Cara as the apps listen (the shared watcher, into a record of her own); Bob by hand, on a second socket.
+  heardBy.stop = watchOrganizationVisibility(cara.c, cara.id, { store: heardBy.store, onChange: (change, did) => heardBy.changes.push({ ...change, did }) });
+  expect(await until(() => cara.c.getChannels().some((ch) => ch.state === "joined")), `the apps' watcher did not join: ${cara.c.getChannels().map((ch) => ch.state).join(", ") || "no channel"}`);
+  const bob2 = await again(bob.c);
+  sockets.push(bob2);
+  heardBy.bob = await join(bob2);
+  expect(heardBy.bob.status === "SUBSCRIBED", `a student was answered ${heardBy.bob.status} ${heardBy.bob.why}`);
+  const org2 = await again(org.c);
+  sockets.push(org2);
+  const asOrg = await join(org2);
+  await asOrg.leave();
+  expect(asOrg.status === "SUBSCRIBED", `the open organization was answered ${asOrg.status} ${asOrg.why}`);
+  const nobody = createClient(URL_, ANON, opts);
+  sockets.push(nobody);
+  for (const [name, c] of [["staff", await again(staff.c)], ["a signed-out client", nobody]]) {
+    if (!sockets.includes(c)) sockets.push(c);
+    const got = await join(c);
+    await got.leave();
+    console.log(`    ${name}: ${got.status}${got.why ? ` (${got.why.slice(0, 120)})` : ""}`);
+    expect(got.status === "CHANNEL_ERROR", `${name} was answered ${got.status}`);
+    expect(refusedJoin(got.err), `${name}'s refusal is not one the apps take as final (they would ask again and again): ${got.why}`);
+  }
+});
+await check("a closing is announced once to each listener, with the account, its owner and whether it is open, and the app's record takes it; the closed organization is refused the topic; the refused like carries the mark the apps read", async () => {
+  await rpc(staff.c, "events_console_set_organization", { p_org: orgId, p_status: "hidden", p_note: `Rehearsal ${run}: announced` });
+  expect(await until(() => heardBy.store.getSnapshot().authors.has(org.id)), "the app's record did not take the closing within 15 s");
+  expect(await until(() => heardBy.bob.heard.length >= 1), "the second student heard nothing within 15 s");
+  // A second copy would have come by now.
+  await sleep(2500);
+  expect(heardBy.bob.heard.length === 1 && heardBy.changes.length === 1, `heard ${heardBy.bob.heard.length} and ${heardBy.changes.length} time(s)`);
+  const said = heardBy.bob.heard[0];
+  // realtime.send adds the message's own id; the rest is the trigger's.
+  expect(said.account_id === org.id && said.owner_id === ann.id && said.open === false && Object.keys(said).filter((k) => k !== "id").sort().join() === "account_id,open,owner_id", JSON.stringify(said));
+  expect(heardBy.changes[0].did === "hidden" && heardBy.changes[0].accountId === org.id, JSON.stringify(heardBy.changes[0]));
+  expect(!heardBy.store.getSnapshot().authors.has(bob.id) && heardBy.store.getSnapshot().authors.size === 1, "the record hides someone else");
+  const org2 = await again(org.c);
+  sockets.push(org2);
+  const closed = await join(org2);
+  await closed.leave();
+  console.log(`    the closed organization: ${closed.status}${closed.why ? ` (${closed.why.slice(0, 120)})` : ""}`);
+  expect(closed.status === "CHANNEL_ERROR" && refusedJoin(closed.err), `the closed organization was answered ${closed.status} ${closed.why}`);
+  const refused = await likePost(cara.c, cara.id, "post", orbit.post).then(() => null, (e) => e);
+  expect(refused && refused.code === "42501" && isClosedAccountRefusal(refused), `the like's refusal reads ${JSON.stringify({ code: refused?.code, hint: refused?.hint, message: refused?.message })}`);
+});
+await check("nobody but the database speaks there: an announcement forged by a student, on the topic's socket, through Realtime's REST endpoint and on a public channel of the same name, reaches no listener; the public channel hears nothing of the real ones", async () => {
+  const forged = { type: "broadcast", event: EVENT, payload: { account_id: ann.id, owner_id: null, open: false } };
+  const answers = {};
+  // On the socket Bob has joined (the server takes a broadcast only where a rule lets its sender write: there is none).
+  answers.socket = await heardBy.bob.ch.send(forged);
+  // Through the REST endpoint: a channel that is not joined sends that way.
+  const bob3 = await again(bob.c);
+  sockets.push(bob3);
+  answers.rest = await bob3.channel(TOPIC, { config: { private: true } }).send(forged).catch((e) => `threw: ${e?.message ?? e}`);
+  // A public channel of the same name is another topic to the server, if the project allows public channels at all.
+  const bob4 = await again(bob.c);
+  sockets.push(bob4);
+  heardBy.open = await join(bob4, false);
+  if (heardBy.open.status === "SUBSCRIBED") answers.public = await heardBy.open.ch.send(forged);
+  console.log(`    the server's answers to the forger: ${JSON.stringify(answers)}; a public channel of the same name: ${heardBy.open.status}`);
+  await sleep(4000);
+  expect(!heardBy.store.getSnapshot().authors.has(ann.id), "the app's record took a forged closing");
+  expect(heardBy.changes.length === 1, `the app's watcher heard ${heardBy.changes.length - 1} forged announcement(s)`);
+  // The opening: once to each listener of the private topic, nothing on the public one.
+  await rpc(staff.c, "events_console_set_organization", { p_org: orgId, p_status: "active", p_note: `Rehearsal ${run}: announced` });
+  expect(await until(() => !heardBy.store.getSnapshot().authors.has(org.id)), "the app's record did not take the opening within 15 s");
+  expect(await until(() => heardBy.bob.heard.length >= 2), "the second student did not hear the opening");
+  await sleep(2500);
+  expect(heardBy.bob.heard.length === 2 && heardBy.bob.heard[1].open === true && heardBy.bob.heard[1].account_id === org.id, JSON.stringify(heardBy.bob.heard));
+  expect(heardBy.changes.length === 2 && heardBy.changes[1].did === "shown", JSON.stringify(heardBy.changes));
+  expect(heardBy.open.heard.length === 0, `the public channel heard ${heardBy.open.heard.length} announcement(s)`);
+  expect(heardBy.store.getSnapshot().authors.size === 0, "the record still hides an account");
+  // A change that leaves it open (the same status again) says nothing.
+  await rpc(staff.c, "events_console_set_organization", { p_org: orgId, p_status: "active", p_note: `Rehearsal ${run}: no change` });
+  await sleep(3000);
+  expect(heardBy.bob.heard.length === 2, "a change that closed nothing was announced");
+  heardBy.stop();
+  await heardBy.bob.leave();
+  await heardBy.open.leave();
+  for (const c of sockets) await c.removeAllChannels();
+  const got = await orbitAs(cara.c);
+  expect(same(got, ALL), `shown again, Cara reads: ${JSON.stringify(got)}`);
+});
+
 // --- A university address is kept ----------------------------------------------------------------------------------------------------
 const answer = (error) => (error ? `${error.status ?? "?"} ${error.code ?? "?"}: ${error.message}` : "(none: it was taken)");
 await check("its university address does not go back to an outside one: Auth is refused as the account, for a pending change and for a direct one, and nothing is left pending", async () => {
@@ -625,10 +753,10 @@ await check("…and what it posted closes with it: no post, comment, Story or fa
 });
 
 let studentsChat = null;
-await check("…and takes nothing new: a student's like, comment, reply, vote, save, report, follow, Story like and card in a chat are refused through the apps' own calls, and a view does not count", async () => {
+await check("…and takes nothing new: a student's like, comment, reply, vote, save, report, follow, Story like, card in a chat, first chat with it and first reply to its Story are refused through the apps' own calls, and a view does not count", async () => {
   studentsChat = await rpc(cara.c, "get_or_create_direct_conversation", { p_other_user_id: bob.id });
   const card = (type, id) => ({ target_type: type, target_id: id, kind: type === "story" ? "story" : "post", path: `${type === "story" ? "/stories/" : "/posts/"}${id}`, title: null, caption: `Join us ${run}`, image_url: null, author: { id: org.id, name: "Rehearsal", avatar_url: null } });
-  const refused = "not available|no longer available|answering is gone|Comment not found|isn't available|row-level security";
+  const refused = "not available|no longer available|answering is gone|Comment not found|isn't available|row-level security|User not found";
   const sent = [
     ["a like of its post", () => likePost(cara.c, cara.id, "post", orbit.post)],
     ["a comment on its post", () => addComment(cara.c, cara.id, "post", orbit.post, `Still on? ${run}`)],
@@ -641,12 +769,22 @@ await check("…and takes nothing new: a student's like, comment, reply, vote, s
     ["a like of its Story", () => likeStory(cara.c, cara.id, orbit.story)],
     ["a card of its post in a chat", () => sendMessage(cara.c, { conversationId: studentsChat, senderId: cara.id, content: "", sharedPost: card("post", orbit.post) })],
     ["a card of its Story in a chat", () => sendMessage(cara.c, { conversationId: studentsChat, senderId: cara.id, content: "", sharedPost: card("story", orbit.story) })],
+    // Cara never wrote to it: a closed account is in no new chat, which is also where her first reply to its Story stops.
+    ["a first chat with the account", () => getOrCreateDirectConversation(cara.c, org.id)],
+    ["a first reply to its Story", () => sendStoryReply(cara.c, { senderId: cara.id, story: { id: orbit.story, author: { id: org.id, full_name: "Rehearsal", username: null, avatar_url: null }, photo: null, video: null }, text: `Still on? ${run}` })],
   ];
-  const through = [];
+  const through = [], untold = [];
   for (const [name, fn] of sent) {
-    try { await fn(); through.push(`${name}: accepted`); } catch (e) { if (!new RegExp(refused, "i").test(String(e?.message ?? e))) through.push(`${name}: ${e?.message ?? e}`); }
+    try { await fn(); through.push(`${name}: accepted`); } catch (e) {
+      if (!new RegExp(refused, "i").test(String(e?.message ?? e))) through.push(`${name}: ${e?.message ?? e}`);
+      // What the apps go by to say "no longer available" and take it off the screen, never the sentence: the write
+      // rule's hint (the account is closed), Trust & Safety's code for a report (that one thing), "gone" for a card.
+      const told = name.startsWith("a card") ? shareFailureOf(e, { target_type: name.includes("Story") ? "story" : "post" }).kind === "gone" : isContentUnavailable(e);
+      if (!told || isClosedAccountRefusal(e) === name.startsWith("a report")) untold.push(`${name}: code ${e?.code ?? "?"}, hint ${e?.hint ?? "(none)"}`);
+    }
   }
   expect(through.length === 0, through.join("; "));
+  expect(untold.length === 0, `refused without the mark the apps read: ${untold.join("; ")}`);
   await recordView(cara.c, "post", orbit.post);
   expect((await markStorySeen(cara.c, orbit.story)) === false, "its Story was marked seen");
   const left = await val(`select (select count(*) from public.post_likes where user_id = ${lit(cara.id)} and target_id = ${lit(orbit.post)})
@@ -655,6 +793,7 @@ await check("…and takes nothing new: a student's like, comment, reply, vote, s
     + (select count(*) from public.story_likes where user_id = ${lit(cara.id)}) + (select count(*) from public.story_views where viewer_id = ${lit(cara.id)})
     + (select count(*) from public.post_views where viewer_id = ${lit(cara.id)} and target_id = ${lit(orbit.post)})
     + (select count(*) from public.messages where sender_id = ${lit(cara.id)} and shared_post is not null)
+    + (select count(*) from public.conversation_members a join public.conversation_members b using (conversation_id) where a.user_id = ${lit(cara.id)} and b.user_id = ${lit(org.id)})
     + (select count(*) from public.reports where reporter_id = ${lit(cara.id)} and target_id in (${lit(orbit.post)}, ${lit(orbit.comment)}))`);
   expect(Number(left) === 0, `${left} rows were written`);
 });

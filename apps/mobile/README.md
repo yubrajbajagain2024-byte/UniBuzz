@@ -742,24 +742,33 @@ node e2e/recovery-account.mjs delete "$EMAIL"           # log out in the app fir
 The link reaches the form only with the session as its query: Expo Router drops what follows a native link's `#`
 before a screen sees it. No email leads to the app's reset screen today; the app asks for a link to the website's page.
 
-An organization account hidden while the app has its screens open has two flows and a helper, on staging only, with
-migration 82 applied there and the organization left open by the website's walk
+An organization account hidden while the app has its screens open has three flows, a helper and a driver, on staging
+only, with migration 82 applied there and the organization left open by the website's walk
 (`STOP_AFTER="it likes a student's post and comments on it" … node apps/web/e2e/organization-accounts.mjs`):
 
 ```bash
 cd apps/mobile                                          # SUPABASE_ACCESS_TOKEN and STAGING_SUPABASE_REF in the environment; Metro on 8082 with staging's keys
-node e2e/organization-hidden.mjs seed                   # its Reel and Story; the student Cara follows it, liked its Reel, saved its post, commented on it
-eval "$(node e2e/organization-hidden.mjs values)"       # ORG, ORG_POST_TEXT, REEL_TEXT, ORG_POST, REEL, ORG_PROFILE
+node e2e/organization-hidden.mjs seed                   # its Reel and Story; the student Cara follows it, liked its Reel, saved its post, commented on it, sent its post to Bob as a chat card
+eval "$(node e2e/organization-hidden.mjs values)"       # ORG, ORG_FIRST, ORG_POST_TEXT, REEL_TEXT, ORG_POST, REEL, ORG_PROFILE, CHAT
 xcrun simctl openurl booted "$(node e2e/organization-hidden.mjs login)"   # signs Cara in, once the app is open
-METRO_PORT=8082 e2e/run.sh e2e/flows/07-organization-shown.yaml -e ORG="$ORG" -e ORG_POST_TEXT="$ORG_POST_TEXT" -e REEL_TEXT="$REEL_TEXT" -e ORG_POST="$ORG_POST" -e REEL="$REEL"
-node e2e/organization-hidden.mjs hide                   # staff hide it; the app is not touched
-KEEP_APP=1 METRO_PORT=8082 e2e/run.sh e2e/flows/08-organization-hidden.yaml -e ORG="$ORG" -e ORG_POST_TEXT="$ORG_POST_TEXT" -e REEL_TEXT="$REEL_TEXT" -e ORG_POST="$ORG_POST" -e REEL="$REEL" -e ORG_PROFILE="$ORG_PROFILE"
-node e2e/organization-hidden.mjs rows                   # no like of its post, one comment, no save: nothing a screen left open sent was kept
+E="-e ORG=$ORG -e ORG_FIRST=$ORG_FIRST -e ORG_POST=$ORG_POST -e REEL=$REEL -e ORG_PROFILE=$ORG_PROFILE -e CHAT=$CHAT"   # plus -e ORG_POST_TEXT="…" -e REEL_TEXT="…", quoted
+METRO_PORT=8082 e2e/run.sh e2e/flows/07-organization-shown.yaml $E …    # Home, the profile's Liked and Saved tabs, the chat card, Saved, its Reel, its post, its Story paused: all left open
+node e2e/organization-hidden.mjs hide                   # staff hide it; the database announces it; the app is not touched
+KEEP_APP=1 METRO_PORT=8082 e2e/run.sh e2e/flows/08-organization-hidden.yaml $E …   # every screen left open is without it, with no tap and no pull
+node e2e/organization-hidden.mjs rows                   # as before 08: it only looks
 node e2e/organization-hidden.mjs show && node e2e/organization-hidden.mjs seed   # shown again; 07 passes again
+METRO_PORT=8082 e2e/organization-missed.sh              # a screen that missed the announcement: 09, once for a like, a comment, a save, a Reel's like, a reply to a Story and Message on the profile
 ```
 
-Flow 08 reads the screens flow 07 left open, so `KEEP_APP=1` keeps `run.sh` from relaunching the app. Log out in the app
-before the accounts are deleted (`organization-e2e-accounts.mjs delete`), and roll the migrations back on staging.
+Flow 08 reads the screens flow 07 left open, so `KEEP_APP=1` keeps `run.sh` from relaunching the app.
+`organization-missed.sh` runs `09-organization-missed.yaml` in two parts for each tap: the screen is opened while the
+organization is shown, the organization is then hidden with `hide --unannounced` (the row written with the
+announcement's trigger off for that one transaction, as a phone that was asleep meets it), and the tap is refused by the
+database: the app says "This post is no longer available" (the Story, the account), why, and "Nothing was sent.", and
+the post leaves. One tap a run, since the first refusal takes everything the organization posted off every screen. The
+Story's step is a reply, not the heart: in Expo Go the floating developer button lies over the Story's heart. It ends
+with the organization shown. Log out in the app before the accounts are deleted (`organization-e2e-accounts.mjs
+delete`), and roll the migrations back on staging.
 
 The flows that like, vote or post (01 to 03) only ever act as a seeded `ui-sim-…` account and
 stop if someone else is signed in on the simulator (they read the email on the account sheet behind your name on the

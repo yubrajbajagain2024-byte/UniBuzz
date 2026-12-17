@@ -4,6 +4,7 @@ import { useRouter } from "expo-router";
 import { getPostEngagement, likePost, toggleSaved, unlikePost, type PostEngagement, type PostTargetType, type EngagementTargetType } from "@apartment-book/shared";
 import { orbitReadOnlyAlert } from "@/components/access-notice";
 import { useAccountAccess } from "@/lib/account-access";
+import { noteRefusedWrite } from "@/lib/content-availability";
 import { hapticLike, hapticSelect, hapticTap } from "@/lib/haptics";
 import { onPostEngagement } from "@/lib/posts-events";
 import { supabase } from "@/lib/supabase";
@@ -14,10 +15,12 @@ import { Icon } from "@/components/icon";
  * A post's or a listing's heart, TikTok's way: the tap is felt and seen at once, never after the network. The haptic is
  * the first thing a tap does (a firm tick to like, a light one to unlike), then the heart and the count change; the
  * server hears the taps one at a time, only the newest wish is sent next (so quick taps can never land out of order or be
- * dropped), and its count wins once it has caught up. A failure puts back what the server last confirmed.
+ * dropped), and its count wins once it has caught up. A failure puts back what the server last confirmed; when the
+ * database refused because the post is gone (its account closed while the card was on screen), the person is told so
+ * and the post leaves the screens (`authorId` is whose post it is).
  * `likeNow` is a double tap's: it always ticks and shows the like, and never unlikes.
  */
-export function useLike(targetType: EngagementTargetType, targetId: string, initial: PostEngagement | undefined, userId: string | null, onNeedLogin: () => void) {
+export function useLike(targetType: EngagementTargetType, targetId: string, initial: PostEngagement | undefined, userId: string | null, onNeedLogin: () => void, authorId?: string | null) {
   const [state, setState] = useState({ liked: initial?.likedByMe ?? false, likes: initial?.likes ?? 0 });
   const [pending, setPending] = useState(false);
   /**
@@ -69,15 +72,16 @@ export function useLike(targetType: EngagementTargetType, targetId: string, init
       confirmed.current = { liked: fresh.likedByMe, likes: fresh.likes };
       // A tap that came in during the read is sent by the next round; until then the heart keeps showing it.
       if (wanted.current === fresh.likedByMe) setState(confirmed.current);
-    } catch {
+    } catch (e) {
       if (confirmed.current) setState(confirmed.current);
       wanted.current = null;
+      if (targetType === "post") noteRefusedWrite(e, { kind: "post", ref: { type: "post", id: targetId }, authorId });
     } finally {
       busy.current = false;
       setPending(false);
     }
     if (wanted.current !== null && confirmed.current && wanted.current !== confirmed.current.liked) void flush();
-  }, [userId, targetType, targetId]);
+  }, [userId, targetType, targetId, authorId]);
 
   const set = useCallback(
     (next: boolean) => {
@@ -111,7 +115,8 @@ export function useLike(targetType: EngagementTargetType, targetId: string, init
   return { ...state, pending, toggle, likeNow };
 }
 
-export function useSave(targetType: PostTargetType, targetId: string, initial: boolean, userId: string | null, onNeedLogin: () => void) {
+/** The bookmark: shown at once, put back if the server says no, and said in words when the post itself is gone (as `useLike`). */
+export function useSave(targetType: PostTargetType, targetId: string, initial: boolean, userId: string | null, onNeedLogin: () => void, authorId?: string | null) {
   const [saved, setSaved] = useState(initial);
   const busy = useRef(false);
   // The saved list arrives after the first render of a feed card.
@@ -135,12 +140,13 @@ export function useSave(targetType: PostTargetType, targetId: string, initial: b
     setSaved((s) => !s);
     try {
       setSaved(await toggleSaved(supabase, userId, targetType, targetId));
-    } catch {
+    } catch (e) {
       setSaved((s) => !s);
+      if (targetType === "post") noteRefusedWrite(e, { kind: "post", ref: { type: "post", id: targetId }, authorId });
     } finally {
       busy.current = false;
     }
-  }, [userId, targetType, targetId, onNeedLogin]);
+  }, [userId, targetType, targetId, onNeedLogin, authorId]);
   return { saved, toggle };
 }
 

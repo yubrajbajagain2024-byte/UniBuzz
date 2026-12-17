@@ -1,19 +1,20 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { blockUser, reportContent, unblockUser, type ReportReason, type ReportTargetType } from "@apartment-book/shared";
+import { blockUser, isContentUnavailable, reportContent, unblockUser, type ReportReason, type ReportTargetType } from "@apartment-book/shared";
 import { getCurrentUser } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { errorMessage } from "@/lib/utils";
 
-export async function reportAction(targetType: ReportTargetType, targetId: string, reason: ReportReason, details?: string): Promise<{ error?: string }> {
+export async function reportAction(targetType: ReportTargetType, targetId: string, reason: ReportReason, details?: string): Promise<{ error?: string; gone?: boolean }> {
   const user = await getCurrentUser();
   if (!user) return { error: "Log in to report content." };
   try {
     await reportContent(await createClient(), user.id, { targetType, targetId, reason, details });
     return {};
   } catch (error) {
-    return { error: errorMessage(error, "Could not send the report.") };
+    // `gone`: what was reported is no longer there for its reporter (Trust & Safety's own answer); the menu says so.
+    return { error: errorMessage(error, "Could not send the report."), gone: isContentUnavailable(error) };
   }
 }
 

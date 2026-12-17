@@ -48,6 +48,7 @@ import { useFollow } from "@/components/follow-button";
 import { Button, EmptyState, ErrorBanner, Loading } from "@/components/ui";
 import { openCompose } from "@/lib/compose-nav";
 import { hapticTap, alertWithHaptic, refreshWithHaptic } from "@/lib/haptics";
+import { noteRefusedWrite, useIsUnavailable } from "@/lib/content-availability";
 import { errorText, useQuery } from "@/lib/hooks";
 import { warm } from "@/lib/query-cache";
 import { emitPostPinned, onPostPinned, onPostRemoved } from "@/lib/posts-events";
@@ -893,6 +894,9 @@ export function ProfileView({ userId, topBar = false }: { userId: string; topBar
   const listings = useTileGrid(() => listingTiles(userId, own), { resetKey, enabled: mounted.has(tabIndex("listings")) && canSee("listings") });
   const grids: Record<GridTab, TileGrid> = { posts, reels, saved, liked, listings };
   const grid = tab === "classes" ? null : grids[tab];
+  // This account closed while its profile was open, or a follow or a report here found it gone
+  // (lib/content-availability.ts): the screen says what a fresh visit would. Never your own.
+  const wentAway = useIsUnavailable(own ? null : userId);
 
   // A pin or a delete anywhere in the app (the post screen, Home) moves or drops the square here too.
   const { update: updatePosts } = posts;
@@ -1054,6 +1058,8 @@ export function ProfileView({ userId, topBar = false }: { userId: string; topBar
       const conv = await getOrCreateDirectConversation(supabase, userId);
       router.push({ pathname: "/messages/[id]", params: { id: conv } });
     } catch (e) {
+      // The account closed while its profile was open: said in those words, and the profile goes.
+      if (noteRefusedWrite(e, { kind: "account", authorId: userId })) return;
       Alert.alert("Message", errorText(e, "Could not open the chat. Try again."));
     }
   }
@@ -1102,8 +1108,12 @@ export function ProfileView({ userId, topBar = false }: { userId: string; topBar
             REPORT_REASONS.map((r) => ({
               label: r.label,
               onPress: () => {
-                reportContent(supabase, me, { targetType: "profile", targetId: userId, reason: r.value as ReportReason }).catch(() => {});
-                Alert.alert("Thanks", "Our team will review this profile.");
+                void reportContent(supabase, me, { targetType: "profile", targetId: userId, reason: r.value as ReportReason }).then(
+                  () => Alert.alert("Thanks", "Our team will review this profile."),
+                  (e) => {
+                    if (!noteRefusedWrite(e, { kind: "account", authorId: userId })) Alert.alert("Thanks", "Our team will review this profile.");
+                  },
+                );
               },
             })),
             "Why are you reporting this person?",
@@ -1203,9 +1213,11 @@ export function ProfileView({ userId, topBar = false }: { userId: string; topBar
 
   // A visitor's tabs depend on what they may open: the screen waits for that first answer too, so no tab comes or goes.
   const accessPending = !own && accessQ.loading && !accessQ.data && !accessQ.error;
-  if (!profile || (followQ.loading && !followQ.data && !followQ.error) || accessPending) {
+  if (!profile || wentAway || (followQ.loading && !followQ.data && !followQ.error) || accessPending) {
     let content: ReactNode = <Loading />;
-    if (!profile && !profileQ.loading) {
+    if (wentAway) {
+      content = <EmptyState icon="person-outline" title="Profile not found" />;
+    } else if (!profile && !profileQ.loading) {
       content = profileQ.error ? (
         <View style={{ padding: space.lg }}>
           <ErrorBanner message="Could not load this profile." onRetry={() => void profileQ.refresh()} />

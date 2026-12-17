@@ -1,8 +1,9 @@
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Animated, Pressable, Text, View, type ViewInstance } from "react-native";
 import { useRouter } from "expo-router";
 import type { VideoPlayer } from "expo-video";
 import { APP_NAME, captionParts, compactCount, deleteFeedPost, getOrCreateDirectConversation, isVerifiedPoster, listingMedia, reportContent, REPORT_REASONS, setPostPinned, sharedPostFromFeedPost, type FeedMedia, type FeedPostWithAuthor, type PostEngagement, type PostPreview, type ReportReason } from "@apartment-book/shared";
+import { noteRefusedWrite, useAvailability } from "@/lib/content-availability";
 import { hapticTap, alertWithHaptic } from "@/lib/haptics";
 import { errorText } from "@/lib/hooks";
 import { emitPostPinned, onPostPinned, onPostSlide } from "@/lib/posts-events";
@@ -75,7 +76,17 @@ export function frameAspect(media: FeedMedia[], reel: boolean): number {
  * chat), and the author of a post that is not Global sees who can on the line under their name; one with comments off
  * has no comment button.
  */
-export function InstaPost({ post, saved, engagement, preview, subtitle, active, detail, onComments, onDeleted, ...props }: InstaPostProps) {
+export function InstaPost({ post, saved, engagement, preview: loadedPreview, subtitle, active, detail, onComments, onDeleted, ...props }: InstaPostProps) {
+  // "Liked by" and the newest comment, without an account that closed while the card was on screen
+  // (lib/content-availability.ts): its name and words leave a student's post too.
+  const availability = useAvailability();
+  const preview = useMemo(
+    () =>
+      loadedPreview && availability.authors.size > 0
+        ? { likers: loadedPreview.likers.filter((l) => !availability.authors.has(l.id)), lastComment: loadedPreview.lastComment && availability.authors.has(loadedPreview.lastComment.author.id) ? null : loadedPreview.lastComment }
+        : loadedPreview,
+    [loadedPreview, availability],
+  );
   const router = useRouter();
   const show = useActionSheet();
   const shareSheet = useShareSheet();
@@ -83,8 +94,8 @@ export function InstaPost({ post, saved, engagement, preview, subtitle, active, 
   const colors = useColors();
   const styles = useStyles();
   const needLogin = () => router.push("/(auth)/login");
-  const like = useLike("post", post.id, engagement, user?.id ?? null, needLogin);
-  const save = useSave("post", post.id, saved, user?.id ?? null, needLogin);
+  const like = useLike("post", post.id, engagement, user?.id ?? null, needLogin, post.author.id);
+  const save = useSave("post", post.id, saved, user?.id ?? null, needLogin, post.author.id);
   const [slide, setSlide] = useState(0);
   /** The band between Home's floating bars, where it has them: the viewer's zoom opens from the picture's part in it. */
   const openingBand = useContext(OpeningBandContext);
@@ -174,6 +185,8 @@ export function InstaPost({ post, saved, engagement, preview, subtitle, active, 
       const id = await getOrCreateDirectConversation(supabase, author.id);
       router.push({ pathname: "/messages/[id]", params: { id, prefill: `Hi ${author.full_name.split(" ")[0]}! I saw your ${noun} and I'd like to chat.` } });
     } catch (e) {
+      // The account closed while its post was on the screen: said in those words, and what it posted goes.
+      if (noteRefusedWrite(e, { kind: "account", authorId: author.id })) return;
       Alert.alert("Message", e instanceof Error ? e.message : "Could not open the chat");
     }
   }
@@ -184,8 +197,13 @@ export function InstaPost({ post, saved, engagement, preview, subtitle, active, 
       REPORT_REASONS.map((r) => ({
         label: r.label,
         onPress: () => {
-          reportContent(supabase, user.id, { targetType: "post", targetId: post.id, reason: r.value as ReportReason }).catch(() => {});
-          Alert.alert("Thanks", `Our team will review this ${noun}.`);
+          // A report of a post that went while it was on screen is refused: said in those words, and the post goes.
+          void reportContent(supabase, user.id, { targetType: "post", targetId: post.id, reason: r.value as ReportReason }).then(
+            () => Alert.alert("Thanks", `Our team will review this ${noun}.`),
+            (e) => {
+              if (!noteRefusedWrite(e, { kind: "post", ref: { type: "post", id: post.id }, authorId: post.author.id })) Alert.alert("Thanks", `Our team will review this ${noun}.`);
+            },
+          );
         },
       })),
       `Why are you reporting this ${noun}?`,

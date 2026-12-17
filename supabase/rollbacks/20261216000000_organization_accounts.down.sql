@@ -630,6 +630,17 @@ begin
 end $$;
 drop function if exists public.block_hidden_organization_writes();
 drop function if exists public.organization_target_visible(text, uuid);
+-- The announcement to open screens, and who may listen to it.
+drop trigger if exists organizations_announce_visibility on public.organizations;
+drop function if exists public.organizations_announce_visibility();
+do $$
+begin
+  if to_regclass('realtime.messages') is not null then
+    drop policy if exists "organization_visibility_select" on realtime.messages;
+  end if;
+end
+$$;
+drop function if exists public.organization_visibility_listener();
 drop policy if exists feed_posts_organization_scope on public.feed_posts;
 drop policy if exists post_comments_organization_scope on public.post_comments;
 do $$

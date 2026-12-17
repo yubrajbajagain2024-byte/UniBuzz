@@ -243,6 +243,8 @@ export type ProfileTile = {
   key: string;
   type: ProfileTileType;
   id: string;
+  /** Who posted a post or Reel, so a grid can leave out an account that closed while it was open; null for a listing. */
+  authorId: string | null;
   /** Website path; the app maps it onto its own screens. */
   href: string;
   imageUrl: string | null;

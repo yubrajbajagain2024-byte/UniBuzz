@@ -39,7 +39,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Promi
     <div className="flex flex-col gap-4">
       <PageHeader
         title="Events"
-        description="The campus calendar: events from the university's feeds and from verified organizations. Hiding an event keeps it out of the app even after the next feed sync; organizations awaiting verification are under Support."
+        description="The campus calendar: events from the university's feeds and from verified organizations. Hiding an event keeps it out of the app even after the next feed sync; the organizations themselves are under Organizations."
       />
       <SectionTabs section="content" />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

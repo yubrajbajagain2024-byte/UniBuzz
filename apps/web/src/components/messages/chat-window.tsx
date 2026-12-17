@@ -2,6 +2,7 @@
 
 import { uploadSrc } from "@apartment-book/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useIsUnavailable } from "@/components/layout/content-availability";
 import Image from "@/components/ui/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -113,6 +114,10 @@ function SharedPostCard({
 }) {
   const [gone, setGone] = useState(false);
   const story = isStoryCard(shared);
+  // The account behind the card closed while this chat was open, or a write found its post gone
+  // (components/layout/content-availability.tsx): the card says so and shows nothing of it. (A chat opened afresh
+  // draws the card from the snapshot the message keeps, as it does for a deleted post; its link then finds no page.)
+  const away = useIsUnavailable(shared.author.id || null, shared.target_type === "post" || shared.target_type === "story" ? { type: shared.target_type, id: shared.target_id } : null);
   const label = story ? (gone ? "Story no longer available" : `${sharedPostLabel(shared)} in the app`) : sharedPostLabel(shared);
   const className = cn(
     "mb-1 block w-64 max-w-full overflow-hidden rounded-2xl border border-gray-200 bg-white text-left shadow-sm",
@@ -186,6 +191,14 @@ function SharedPostCard({
       </span>
     </>
   );
+  if (away) {
+    const awayLabel = story ? "Story no longer available" : "Post no longer available";
+    return (
+      <div data-testid="shared-post" data-unavailable="true" role="group" aria-label={awayLabel} className={cn("mb-1 block w-64 max-w-full rounded-2xl border border-gray-200 bg-white px-3 py-2 text-left text-xs font-semibold text-gray-500 shadow-sm", pending && "opacity-60")}>
+        {awayLabel}
+      </div>
+    );
+  }
   if (shared.target_type === "story") {
     return (
       <div data-testid="shared-post" role="group" aria-label={ariaLabel} className={className}>

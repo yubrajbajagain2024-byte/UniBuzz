@@ -6,6 +6,7 @@ import { getOrCreateDirectConversation, listFriends, searchProfiles, type Profil
 import { InboxSearchField } from "@/components/messages/inbox-header";
 import { InboxNote, InboxPersonRow, InboxSectionHeader } from "@/components/messages/inbox-row";
 import { Button, EmptyState } from "@/components/ui";
+import { noteRefusedWrite } from "@/lib/content-availability";
 import { errorText } from "@/lib/hooks";
 import { useIsOrganizationAccount } from "@/lib/organization-account";
 import { useSession } from "@/lib/session";
@@ -76,6 +77,8 @@ export default function NewMessageScreen() {
       router.replace({ pathname: "/messages/[id]", params: { id } });
     } catch (e) {
       setOpening(null);
+      // An organization account that closed since the list was drawn: said in those words, not as a chat that failed.
+      if (noteRefusedWrite(e, { kind: "account", authorId: person.id })) return;
       alertWithHaptic("error", "Couldn't open the chat", errorText(e));
     }
   }

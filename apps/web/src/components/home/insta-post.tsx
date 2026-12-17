@@ -8,6 +8,7 @@ import { canShareAudience, postAudience, postLink } from "@/lib/post-details";
 import { cn } from "@/lib/utils";
 import { Avatar } from "@/components/ui/avatar";
 import { MessageButton } from "@/components/common/message-button";
+import { UnavailableNote, useAvailability, useIsUnavailable } from "@/components/layout/content-availability";
 import { useSaveToggle } from "@/components/common/save-button";
 import { ShareDialog, useShareDialog } from "@/components/common/share-dialog";
 import { PhotoCarousel } from "@/components/photos/photo-carousel";
@@ -55,7 +56,21 @@ const icon = "flex h-9 items-center gap-1.5 rounded-lg text-gray-900 transition-
  * A friends-only or selected-people post has no Share (the database refuses to send it into a chat), the author of a
  * post that is not Global sees who can see it after its age, and one with comments off has no comment button or thread.
  */
-export function InstaPost({ post, saved, signedIn, currentUserId, currentUser, engagement: given, preview, subtitle, priority, commentsOpen, initialComments }: InstaPostProps) {
+export function InstaPost(props: InstaPostProps) {
+  // The post's account closed while the page was open, or a like, a comment or a save here found the post gone
+  // (components/layout/content-availability.tsx): in a feed the card leaves; on its own page the page says so.
+  const away = useIsUnavailable(props.post.author.id, { type: "post", id: props.post.id });
+  if (away) return props.commentsOpen ? <UnavailableNote kind="post" /> : null;
+  return <InstaPostCard {...props} />;
+}
+
+function InstaPostCard({ post, saved, signedIn, currentUserId, currentUser, engagement: given, preview: loadedPreview, subtitle, priority, commentsOpen, initialComments }: InstaPostProps) {
+  // "Liked by" and the newest comment, without an account that closed while the card was on the page.
+  const availability = useAvailability();
+  const preview =
+    loadedPreview && availability.authors.size > 0
+      ? { likers: loadedPreview.likers.filter((l) => !availability.authors.has(l.id)), lastComment: loadedPreview.lastComment && availability.authors.has(loadedPreview.lastComment.author.id) ? null : loadedPreview.lastComment }
+      : loadedPreview;
   const engagement = given ?? NO_ENGAGEMENT;
   const author = post.author;
   const href = `/posts/${post.id}`;
@@ -72,8 +87,8 @@ export function InstaPost({ post, saved, signedIn, currentUserId, currentUser, e
   const shareable = canShareAudience(audience);
   const own = currentUserId === author.id;
 
-  const like = useLikeToggle("post", post.id, { liked: engagement.likedByMe, likes: engagement.likes }, signedIn);
-  const save = useSaveToggle("post", post.id, saved, signedIn);
+  const like = useLikeToggle("post", post.id, { liked: engagement.likedByMe, likes: engagement.likes }, signedIn, author.id);
+  const save = useSaveToggle("post", post.id, saved, signedIn, author.id);
   const shareDialog = useShareDialog(href);
   const [slide, setSlide] = useState(0);
   const [burst, setBurst] = useState(0);

@@ -739,6 +739,82 @@ for (const live of [false, true]) {
     await db.query("delete from public.story_views where viewer_id = $1 and story_id = $2", [who, orgStory]);
   };
   const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+  // --- The screens already open are told ----------------------------------------------------------------------------
+  // A stand-in for Supabase's realtime schema, made only now: everything above ran without one, so the migration applied,
+  // an organization was verified and nothing was sent or missed. realtime.send() keeps what the trigger says; Realtime's
+  // own check, when a client joins a private channel, is a read of a broadcast message with realtime.topic() set.
+  await db.exec(`create schema realtime;
+    create table realtime.messages (id bigserial primary key, topic text not null, extension text not null, event text, payload jsonb, private boolean not null default true);
+    alter table realtime.messages enable row level security;
+    create function realtime.topic() returns text language sql stable as $$ select nullif(current_setting('realtime.topic', true), '')::text $$;
+    create function realtime.send(payload jsonb, event text, topic text, private boolean default true) returns void language plpgsql as $f$
+      begin insert into realtime.messages (payload, event, topic, private, extension) values (payload, event, topic, private, 'broadcast'); end $f$;
+    grant usage on schema realtime to anon, authenticated;
+    grant select, insert on realtime.messages to anon, authenticated;
+    grant usage on sequence realtime.messages_id_seq to anon, authenticated;`);
+  const VISIBILITY = "organizations:visibility";
+  /** What the database has announced since the last look, oldest first, then forgotten. */
+  const announced = async () => {
+    const got = (await db.query("select topic, event, private, extension, payload from realtime.messages order by id")).rows;
+    await db.query("delete from realtime.messages");
+    return got;
+  };
+  const onTopic = (uid, topic, fn, claims = {}) => {
+    const run = async () => {
+      await db.query("select set_config('realtime.topic', $1, false)", [topic]);
+      try { return await fn(); } finally { await db.query("select set_config('realtime.topic', '', false)"); }
+    };
+    return uid ? as(uid, run, claims) : asAnon(run);
+  };
+  /** Whether `uid` may join the private channel on `topic`: Realtime asks by reading a message of that kind there. */
+  const joins = async (uid, topic = VISIBILITY, extension = "broadcast", claims = {}) => {
+    const id = (await one(db.query("insert into realtime.messages (topic, extension) values ($1, $2) returning id", [topic, extension]))).id;
+    try { return await onTopic(uid, topic, async () => (await one(db.query("select count(*)::int as n from realtime.messages where id = $1", [id]))).n === 1, claims); }
+    finally { await db.query("delete from realtime.messages where id = $1", [id]); }
+  };
+  /** Whether `uid` may speak on the topic: Realtime asks by inserting a message there. */
+  const speaks = (uid, topic = VISIBILITY) => onTopic(uid, topic, async () => {
+    try { await db.query("insert into realtime.messages (topic, extension) values ($1, 'broadcast')", [topic]); return true; }
+    catch (e) { if (e.message.includes("row-level security")) return false; throw e; }
+  });
+  const listenPolicies = async () => (await db.query("select policyname, cmd, roles::text[] as roles from pg_policies where schemaname = 'realtime' and tablename = 'messages' and policyname like 'organization%' order by 1")).rows.map((r) => `${r.policyname}:${r.cmd}:${r.roles.join("+")}`).join(", ");
+  await expectOk(t("no listening rule was made without a realtime schema; with one, a re-run makes it, once, with the data in place"), async () => {
+    check((await listenPolicies()) === "", "a policy before the realtime schema existed");
+    await db.exec(read(MIGRATION));
+    await db.exec(read(MIGRATION));
+    check((await listenPolicies()) === "organization_visibility_select:SELECT:authenticated", await listenPolicies());
+    check((await announced()).length === 0, "running the migration announced something");
+  });
+  await expectOk(t("a student may listen; a business, staff, an account that is signed out and another topic may not; nobody may speak"), async () => {
+    check((await joins(CAT)) === true && (await joins(BOB)) === true && (await joins(ANN)) === true, "a student cannot listen");
+    check((await joins(ORG)) === true, "the open organization cannot listen");
+    check((await joins(BIZ)) === false, "a business account listens");
+    check((await joins(ADMIN, VISIBILITY, "broadcast", MFA)) === false && (await joins(ADMIN)) === false, "staff listen: their screens keep a hidden account's content");
+    check((await joins(null)) === false, "signed out, the topic is read");
+    check((await joins(CAT, VISIBILITY, "presence")) === false, "presence is read on the topic");
+    check((await joins(CAT, "organizations:visibility:x")) === false && (await joins(CAT, "organizations")) === false, "another topic is read by this rule");
+    for (const who of [CAT, ANN, ORG, ADMIN]) check((await speaks(who)) === false, "a client may write to the topic");
+    check((await announced()).length === 0, "a refused write left a message");
+  });
+  await expectOk(t("…and the two functions: the trigger's is no API role's to call, the listener's is for the signed-in alone"), async () => {
+    for (const role of ["anon", "authenticated", "public"]) {
+      check((await val("select has_function_privilege($1, 'public.organizations_announce_visibility()', 'execute')", [role])) === false, `${role} may call the trigger's function`);
+    }
+    check((await val("select has_function_privilege('authenticated', 'public.organization_visibility_listener()', 'execute')")) === true, "the signed-in cannot ask");
+    check((await val("select has_function_privilege('anon', 'public.organization_visibility_listener()', 'execute')")) === false && (await val("select has_function_privilege('public', 'public.organization_visibility_listener()', 'execute')")) === false, "signed out, it answers");
+    check((await val("select public.organization_visibility_listener()")) === false, "it answers yes with nobody signed in");
+  });
+  await expectOk(t("a change that leaves it open says nothing: its own words, a status it already has, an organization with no account"), async () => {
+    await asVal(ORG, "select public.organization_account_save($1)", [JSON.stringify({ description: "Robots, weekly." })]);
+    await asVal(ADMIN, "select public.events_console_set_organization($1, null, 'active')", [org.id], MFA);
+    const film = await val("select id from public.organizations where name = 'Film Club' and account_id is null");
+    check(Boolean(film), "the suite's student-made organization is gone");
+    await asVal(ADMIN, "select public.events_console_set_organization($1, null, 'hidden')", [film], MFA);
+    await asVal(ADMIN, "select public.events_console_set_organization($1, null, 'active')", [film], MFA);
+    const got = await announced();
+    check(got.length === 0, JSON.stringify(got));
+  });
+
   await expectOk(t("open, it takes a student's like, comment, save, reply, vote, Story like, follow and card, and their views count"), async () => {
     const got = await accepted(CAT);
     check(same(got, ALL_WRITES), `refused while open: ${ALL_WRITES.filter((n) => !got.includes(n)).join("; ")}`);
@@ -765,10 +841,39 @@ for (const live of [false, true]) {
     const orphanStories = await asVal(CAT, "select count(*)::int from public.stories s where not exists (select 1 from public.profiles p where p.id = s.author_id)");
     check(orphans === 0 && orphanComments === 0 && orphanStories === 0, `rows whose author a student cannot read: ${orphans} posts, ${orphanComments} comments, ${orphanStories} Stories`);
   });
+  /** One announcement, on the private topic, naming the account, the person who answers for it and whether it is open. */
+  const oneAnnouncement = (got, open, owner) => {
+    check(got.length === 1, `${got.length} announcements: ${JSON.stringify(got)}`);
+    const m = got[0];
+    check(m.topic === VISIBILITY && m.event === "visibility" && m.private === true && m.extension === "broadcast", JSON.stringify(m));
+    check(m.payload.account_id === ORG && m.payload.owner_id === owner && m.payload.open === open, JSON.stringify(m.payload));
+    check(Object.keys(m.payload).sort().join(",") === "account_id,open,owner_id", `the message says more than it should: ${Object.keys(m.payload).join(", ")}`);
+  };
+  await expectOk(t("…and the screens already open are told once: the account, its owner, closed"), async () => {
+    oneAnnouncement(await announced(), false, ANN);
+  });
   await expectOk(t("…and hidden, it takes nothing new from a student: none of the writes, and no view counts"), async () => {
     const got = await accepted(CAT);
     check(got.length === 0, `accepted while hidden: ${got.join("; ")}`);
     check((await viewsOf(CAT)) === "00", `the views: ${await viewsOf(CAT)}`);
+  });
+  await expectOk(t("…each refusal with the hint an app reads to say the post is gone, and a report in Trust & Safety's code"), async () => {
+    for (const [name, , fn] of writes(CAT)) {
+      let e = null;
+      try { await as(CAT, fn); } catch (err) { e = err; }
+      check(e && e.code === "42501" && e.hint === "content_unavailable", `${name}: ${e ? `${e.code} / ${e.hint} / ${e.message}` : "accepted"}`);
+    }
+    let said = "";
+    try { await as(CAT, () => db.query("insert into public.reports (reporter_id, target_type, target_id, reason) values ($1, 'post', $2, 'spam')", [CAT, orgPost])); } catch (e) { said = e.message; }
+    check(said.startsWith("ts:not_found:"), said || "the report was taken");
+    // A write refused for another reason carries no such hint: a second like of a student's post is a duplicate, not a post that went.
+    await as(CAT, () => db.query("insert into public.post_likes (target_type, target_id, user_id) values ('post', $1, $2)", [POST, CAT]));
+    let other = null;
+    try { await as(CAT, () => db.query("insert into public.post_likes (target_type, target_id, user_id) values ('post', $1, $2)", [POST, CAT])); } catch (e) { other = e; }
+    await db.query("delete from public.post_likes where user_id = $1 and target_id = $2", [CAT, POST]);
+    check(other && other.hint !== "content_unavailable", "another refusal carries the hint");
+    check((await announced()).length === 0, "a refused write announced something");
+    check((await joins(ORG)) === false, "the closed organization may listen");
   });
   await expectOk(t("…and it all comes back when staff show the organization again"), async () => {
     await asVal(ADMIN, "select public.events_console_set_organization($1, null, 'active')", [org.id], MFA);
@@ -776,6 +881,9 @@ for (const live of [false, true]) {
     const got = await accepted(CAT);
     check(same(got, ALL_WRITES), `still refused: ${ALL_WRITES.filter((n) => !got.includes(n)).join("; ")}`);
     await wipe(CAT);
+  });
+  await expectOk(t("…and the open screens are told it is back, once"), async () => {
+    oneAnnouncement(await announced(), true, ANN);
   });
   await expectOk(t("a student's own posts, comments, Stories and Liked list are not this rule's"), async () => {
     check((await val("select bool_and(public.organization_author_visible(id)) from public.profiles where role <> 'organization'")) === true, "an account that is no organization's was hidden");
@@ -794,6 +902,9 @@ for (const live of [false, true]) {
     check((await asVal(ORG, "select public.student_side_ok()")) === false && (await val("select public.verified_university($1)", [ORG])) === null, "still open");
     check((await val("select count(*)::int from public.organization_members where organization_id = $1", [org.id])) === 0, "still a member");
     check((await asVal(CAT, "select count(*)::int from public.profiles where id = $1", [ORG])) === 0, "its profile still shows");
+  });
+  await expectOk(t("…and that closing is announced too, though no member of staff made it"), async () => {
+    oneAnnouncement(await announced(), false, ANN);
   });
   await expectOk(t("…and what it posted closes with it: no post, comment or Story of its reaches a student, nor its name under a post"), async () => {
     check((await readsOf(CAT)) === "000000" && (await readsOf(BOB)) === "000000", `a student still reads: ${await readsOf(CAT)} ${await readsOf(BOB)}`);
@@ -869,6 +980,16 @@ for (const live of [false, true]) {
     check((await asVal(ANN, "select count(*)::int from public.organizations where id = $1", [org.id])) === 1, "the person it named cannot");
   });
   await expectError(t("nobody opens a conversation with a closed organization account"), () => asVal(CAT, "select public.get_or_create_direct_conversation($1)", [ORG]), "User not found");
+  await expectOk(t("…and that refusal carries the hint the apps read, while a chat with an account that does not exist carries none"), async () => {
+    let closed = null, missing = null;
+    const chats = () => val("select count(*)::int from public.conversation_members where user_id = $1", [ORG]);
+    const before = await chats();
+    try { await asVal(CAT, "select public.get_or_create_direct_conversation($1)", [ORG]); } catch (e) { closed = e; }
+    try { await asVal(CAT, "select public.get_or_create_direct_conversation($1)", ["00000000-0000-4000-8000-00000000dead"]); } catch (e) { missing = e; }
+    check(closed && closed.hint === "content_unavailable", `closed: ${closed ? `${closed.code} / ${closed.hint} / ${closed.message}` : "accepted"}`);
+    check(missing && missing.hint !== "content_unavailable", `missing: ${missing ? `${missing.code} / ${missing.hint} / ${missing.message}` : "accepted"}`);
+    check((await chats()) === before, "the closed account was put in a conversation");
+  });
   await expectOk(t("a vote in a Buzz poll is guarded like the other Buzz writes"), async () => {
     check((await val("select count(*)::int from pg_trigger where tgname = 'buzz_poll_votes_block_business'")) === 1, "no trigger");
   });
@@ -941,6 +1062,9 @@ for (const live of [false, true]) {
   await expectOk(t("the rollback restores 81 exactly; organization accounts stay closed; the migration applies again"), async () => {
     await db.exec(read(ROLLBACK));
     check((await guards()) === 0, "the address rule's triggers stayed on auth.users");
+    check((await listenPolicies()) === "", `the listening rule stayed: ${await listenPolicies()}`);
+    check((await val("select count(*)::int from pg_proc where proname in ('organizations_announce_visibility', 'organization_visibility_listener')")) === 0, "the announcement's functions stayed");
+    check((await val("select count(*)::int from pg_trigger where tgname = 'organizations_announce_visibility'")) === 0, "the announcement's trigger stayed");
     const reference = await boot({ upTo: BEFORE, live });
     const changed = diffCatalogs(await catalog(async (q) => (await reference.db.query(q)).rows), await catalog(async (q) => (await db.query(q)).rows));
     await reference.db.close();
@@ -951,6 +1075,7 @@ for (const live of [false, true]) {
     await db.exec(read(MIGRATION));
     check((await val("select count(*)::int from information_schema.columns where table_name = 'events' and column_name = 'author_id'")) === 1, "not re-applied");
     check((await guards()) === (live ? 2 : 1), "the address rule's triggers did not come back");
+    check((await listenPolicies()) === "organization_visibility_select:SELECT:authenticated", "the listening rule did not come back");
   });
   await db.close();
 }

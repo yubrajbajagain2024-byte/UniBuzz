@@ -6,6 +6,7 @@ import { Comments, CommentsOff } from "@/components/comments";
 import { EmptyState, ErrorBanner, Loading } from "@/components/ui";
 import { InstaPost } from "@/components/home/insta-post";
 import { markReelsStale } from "@/components/home/reels-section";
+import { useIsUnavailable } from "@/lib/content-availability";
 import { useQuery } from "@/lib/hooks";
 import { emitPostRemoved } from "@/lib/posts-events";
 import { useSession } from "@/lib/session";
@@ -34,9 +35,12 @@ export default function PostScreen() {
     [id, user?.id],
     { key: `post-page:${user?.id ?? "-"}:${id}` },
   );
+  // The post's account closed while this screen was open, or a like or a comment here found the post gone
+  // (lib/content-availability.ts): the screen says what a fresh visit would.
+  const wentAway = useIsUnavailable(data?.post.author.id, { type: "post", id });
   if (loading && !data) return <Loading />;
   if (error && !data) return <View style={{ padding: 16 }}><ErrorBanner message={error} onRetry={refresh} /></View>;
-  if (!data) return <EmptyState icon="newspaper-outline" title="This post is no longer available" />;
+  if (!data || wentAway) return <EmptyState icon="newspaper-outline" title="This post is no longer available" />;
   return <PostDetail key={`${data.post.id}:${user?.id ?? "guest"}`} post={data.post} engagement={data.engagement} saved={data.saved} preview={data.preview} focusComments={comment === "1"} />;
 }
 

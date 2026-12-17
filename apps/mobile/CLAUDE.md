@@ -39,6 +39,10 @@ e2e/              Maestro flows (flows/*.yaml, run.sh), seed and lifecycle scrip
   `scripts/check-account-access.mjs` (run by the root's `npm run typecheck` and `npm run check`) fails when a listed
   screen stops asking: add a new Buzz, Explore or create screen to its lists. A camera opens only under `compose/`,
   whose layout is the gate for an organization that only reads Orbit.
+- **Gone is said, and leaves the screen.** A screen that draws other accounts' posts, Stories or people leaves out
+  what `useAvailability()` says is gone (`src/lib/content-availability.ts`: an organization account that closed while
+  the app was open, heard once over Realtime, never polled), and a write it sends passes its refusal to
+  `noteRefusedWrite()` before any error of its own: that is the notice "no longer available", in `packages/shared`'s words.
 
 ## Commands (from `apps/mobile/`)
 
@@ -135,7 +139,8 @@ Why each exists: [docs/decisions.md](../../docs/decisions.md).
   account, and remove the run's folder under `~/.maestro/tests/`: it keeps the link.
 - A hidden organization in the app: flows 07 (shown) and 08 (hidden, on the screens 07 left open: `KEEP_APP=1` keeps
   `run.sh` from relaunching), with `node e2e/organization-hidden.mjs` (`seed`, `values`, `login`, `hide`, `show`, `rows`);
-  staging needs migration 82 and the open organization the website's walk leaves (README.md, "The Maestro flows").
+  `e2e/organization-missed.sh` runs flow 09 for a screen that missed the closing (`hide --unannounced`), one tap a run.
+  Staging needs migration 82 and the open organization the website's walk leaves (README.md, "The Maestro flows").
 - `e2e/snap-lifecycle.mjs` and `e2e/call-lifecycle.mjs` run between two real accounts.
 - **Without a staging ref these scripts create throwaway accounts and data on the live project**
   (they need `SUPABASE_ACCESS_TOKEN`), so they are production writes. Always clean up afterwards.

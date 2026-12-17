@@ -9,6 +9,7 @@ import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Reanimated, { cancelAnimation, FadeIn, FadeOut, runOnJS, useAnimatedReaction, useAnimatedStyle, useDerivedValue, useSharedValue, withSpring, withTiming, type SharedValue } from "react-native-reanimated";
 import type { SFSymbol, SymbolWeight } from "expo-symbols";
 import { APP_NAME, captionParts, deleteFeedPost, type Buzz, getApartmentsByIds, getFeedPost, getOrCreateDirectConversation, hasPublicComments, inquiryPrefill, likePost, listingChatPrefill, reelPath, REPORT_REASONS, reportContent, setPostPinned, sharedPostPath, startBusinessInquiry, toggleSaved, unlikePost, type BusinessSummary, type FeedMedia, type Reel, type ReportReason } from "@apartment-book/shared";
+import { noteRefusedWrite } from "@/lib/content-availability";
 import { hapticLike, hapticSelect, hapticTap, alertWithHaptic } from "@/lib/haptics";
 import { errorText } from "@/lib/hooks";
 import { emitPostPinned, onPostPinned } from "@/lib/posts-events";
@@ -545,6 +546,14 @@ export const ReelItem = memo(function ReelItem({ reel: source, width, height, to
     onPatch(key, shown);
     void sendLikes();
   }
+  /**
+   * A like, a save or a report the database refused because the post went while it was on screen (its account closed):
+   * the person is told so and the page leaves the viewer (lib/content-availability.ts). True when it was that.
+   */
+  function refused(e: unknown): boolean {
+    if (reel.sourceType !== "post") return false;
+    return noteRefusedWrite(e, { kind: "post", ref: { type: "post", id: reel.sourceId }, authorId: reel.author.id });
+  }
   async function sendLikes() {
     const { sourceType, sourceId } = reel;
     // A buzz has votes, not likes (toggleLike never gets here for one).
@@ -559,11 +568,12 @@ export const ReelItem = memo(function ReelItem({ reel: source, width, height, to
         sent = next;
       }
       likeConfirmed.current = { ...likeShown.current };
-    } catch {
+    } catch (e) {
       if (likeConfirmed.current) {
         likeShown.current = { ...likeConfirmed.current };
         onPatch(key, likeConfirmed.current);
       }
+      refused(e);
     } finally {
       likeSending.current = false;
       likeWanted.current = null;
@@ -608,8 +618,9 @@ export const ReelItem = memo(function ReelItem({ reel: source, width, height, to
     onPatch(key, { savedByMe: !before });
     try {
       onPatch(key, { savedByMe: await toggleSaved(supabase, user.id, reel.sourceType, reel.sourceId) });
-    } catch {
+    } catch (e) {
       onPatch(key, { savedByMe: before });
+      refused(e);
     }
   }
 
@@ -699,6 +710,8 @@ export const ReelItem = memo(function ReelItem({ reel: source, width, height, to
       const listing = reel.sourceType === "roommate";
       router.push({ pathname: "/messages/[id]", params: listing ? { id: conv, prefill: listingChatPrefill(reel.author.name, reel.title), targetType: "roommate", targetId: reel.sourceId } : { id: conv } });
     } catch (e) {
+      // The account closed while its Reel was playing: said in those words, and what it posted goes.
+      if (noteRefusedWrite(e, { kind: "account", authorId: reel.author.id })) return;
       Alert.alert("Message", e instanceof Error ? e.message : "Could not start the chat. Try again.");
     } finally {
       setMessageBusy(false);
@@ -719,8 +732,8 @@ export const ReelItem = memo(function ReelItem({ reel: source, width, height, to
       REPORT_REASONS.map((r) => ({
         label: r.label,
         onPress: async () => {
-          await reportContent(supabase, user.id, { targetType, targetId: reel.sourceId, reason: r.value as ReportReason }).catch(() => {});
-          Alert.alert("Thanks", `Our team will review this ${noun}.`);
+          const gone = await reportContent(supabase, user.id, { targetType, targetId: reel.sourceId, reason: r.value as ReportReason }).then(() => false, refused);
+          if (!gone) Alert.alert("Thanks", `Our team will review this ${noun}.`);
         },
       })),
       "Why are you reporting this?",

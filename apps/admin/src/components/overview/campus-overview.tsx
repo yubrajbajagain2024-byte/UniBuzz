@@ -53,7 +53,7 @@ export async function CampusOverview() {
         <StatCard label="Open reports" value={show(openReports?.length)} hint="About your campus's students" href="/reports" icon={Flag} tone={openReports?.length ? "amber" : "gray"} />
         <StatCard label="Hidden by reports" value={show(flagsPending)} hint="Waiting for a review" href="/flagged" icon={EyeOff} tone={flagsPending ? "amber" : "gray"} />
         <StatCard label="Open appeals" value={show(appealsOpen)} hint="Suspensions and bans go to admins" href="/appeals" icon={Scale} tone={appealsOpen ? "amber" : "gray"} />
-        <StatCard label="Organizations to verify" value={show(events?.organizations_pending)} hint="On your campus calendar" href="/events" icon={BadgeCheck} tone={events?.organizations_pending ? "brand" : "gray"} />
+        <StatCard label="Organizations to verify" value={show(events?.organizations_pending)} hint="On your campus calendar" href="/organizations?show=awaiting" icon={BadgeCheck} tone={events?.organizations_pending ? "brand" : "gray"} />
         <StatCard label="Upcoming events" value={show(events?.events_upcoming)} hint="Scheduled on your calendar" href="/events" icon={CalendarDays} />
         <StatCard label="Suspended students" value={show(suspended)} hint="Your campus's, now" href="/users?filter=suspended" icon={UserX} tone={suspended ? "red" : "gray"} />
       </div>

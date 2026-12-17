@@ -22,8 +22,11 @@
 // It ends with the owner stepping down, which closes the account again, and with what the organization posted on the
 // way closing with it: a student's Home and the post it commented on open without it (they broke, on a post with no
 // author to read, until migration 82 hid a closed organization's posts and comments with its profile). A second
-// student keeps two tabs open from before the closing, Home and the organization's post: a like and a comment sent
-// from them afterwards are refused by the database and do not stay, and reloaded both are without the post.
+// student keeps tabs open from before the closing. Three of them hear the database's announcement (Home, the
+// organization's post and its profile): each loses what the organization posted without a reload and without asking
+// the database for the feed again. Three are kept deaf (their Realtime socket never reaches the server, as on a
+// laptop that was asleep): a like, a comment and a save sent from them are refused by the database, each says so in a
+// notice ("This post is no longer available … Nothing was sent.") and takes the post off. Reloaded, all are without it.
 // STOP_AFTER="<words of a check's name>" ends the walk after that check and leaves the accounts as they then are.
 //
 // Two forms here make Auth send an email to a made-up address (the sign-up form, and the change of the sign-in address):
@@ -572,29 +575,49 @@ await check("staff agree in place of the owner; the account goes back to Ann onc
   await shot(people.cara, "18-handover-by-staff-done");
 });
 
-// --- Two tabs a student keeps open from before the closing -------------------------------------------------------------------
+// --- Tabs a student keeps open from before the closing ------------------------------------------------------------------------
 const STALE_WORDS = `Still on? ${S.run}`;
 const likeIn = (scope) => scope.locator('button[aria-label="Like"], button[aria-label="Unlike"]').first();
-let staleHome = null, stalePost = null;
-await check("before the closing, a student has Home, with the organization's post in the feed, and the post's own page open in two tabs", async () => {
+/** The card on Home: the nearest thing around the post's words that holds a heart. */
+const cardOn = (page) => page.getByText(POST_WORDS).first().locator('xpath=ancestor::*[.//button[@aria-label="Like" or @aria-label="Unlike"]][1]');
+const live = { home: null, post: null, profile: null }, deaf = { home: null, post: null, save: null };
+// What the tabs that hear the announcement ask for between the closing and the post leaving: the feed is not read again.
+const asked = [];
+let closingAt = 0;
+await check("before the closing, a student has Home, the organization's post and its profile open in tabs that hear the database, and Home and the post twice more in tabs that do not", async () => {
   const bob = await as("bob");
-  staleHome = await bob.context().newPage();
-  stalePost = await bob.context().newPage();
-  for (const tab of [staleHome, stalePost]) {
-    tab.setDefaultTimeout(45000);
-    tab.on("request", (r) => { if (r.url().includes(PRODUCTION)) production++; });
+  const tab = async (hears) => {
+    const page = await bob.context().newPage();
+    page.setDefaultTimeout(45000);
+    page.on("request", (r) => { if (r.url().includes(PRODUCTION)) production++; });
+    // A tab that missed the announcement: its Realtime socket opens and nothing ever answers it, as on a laptop that
+    // slept through it. Everything else it sends goes out as usual.
+    if (!hears) await page.routeWebSocket(/\/realtime\/v1\/websocket/, () => undefined);
+    else page.on("request", (r) => { if (closingAt && (/\/rest\/v1\//.test(r.url()) || r.headers()["next-action"])) asked.push(`${r.method()} ${new URL(r.url()).pathname}`); });
+    return page;
+  };
+  for (const k of Object.keys(live)) live[k] = await tab(true);
+  for (const k of Object.keys(deaf)) deaf[k] = await tab(false);
+  for (const page of [live.home, deaf.home]) {
+    await open(page, "/");
+    expect((await text(page)).includes(POST_WORDS), "the organization's post is not on the student's Home");
   }
-  await open(staleHome, "/");
-  expect((await text(staleHome)).includes(POST_WORDS), "the organization's post is not on the student's Home");
-  await open(stalePost, orgPost);
-  expect((await text(stalePost)).includes(POST_WORDS), "the organization's post does not open for the student");
-  expect((await likeIn(stalePost).getAttribute("aria-pressed")) === "false", "the student had liked it already");
+  for (const page of [live.post, deaf.post, deaf.save]) {
+    await open(page, orgPost);
+    expect((await text(page)).includes(POST_WORDS), "the organization's post does not open for the student");
+  }
+  expect((await likeIn(deaf.home).count()) > 0 && (await likeIn(cardOn(deaf.home)).getAttribute("aria-pressed")) === "false", "the student had liked it already");
+  await open(live.profile, `/profile/${A.org.id}`);
+  expect((await text(live.profile)).includes(ORG_NAME) && !(await gone(live.profile)), "the organization's profile does not open for the student");
+  // The listening tabs have joined by now: a moment for the last of them.
+  await live.profile.waitForTimeout(4000);
 });
 
 // --- The owner steps down ----------------------------------------------------------------------------------------------------
 await check("the owner steps down: the account is closed again, its event and its profile gone for students", async () => {
   const ann = await open(people.ann, `/organizations/${ORG}`);
   await tid(ann, "owner-step-down").click();
+  closingAt = Date.now();
   await tid(ann, "owner-step-down-confirm").click();
   await ann.waitForTimeout(3000);
   const page = await open(people.org, "/");
@@ -624,34 +647,76 @@ await check("…and what it posted closes with it: a student's Home and the post
   await open(people.ann, orgPost);
   expect((await text(people.ann)).includes(POST_WORDS) && !(await errorScreen(people.ann)), "the person it named no longer reads its post");
 });
-await check("…and the two tabs opened before the closing take nothing to it: a like on the kept post and on the kept Home does not stay, a comment is not kept; reloaded, both are without the post", async () => {
-  // Neither tab was reloaded: each still shows the post, and what it sends meets the database's refusal.
-  expect((await text(stalePost)).includes(POST_WORDS) && (await text(staleHome)).includes(POST_WORDS), "a tab lost the post without a reload");
-  await likeIn(stalePost).click();
-  await stalePost.waitForTimeout(3500);
-  expect((await likeIn(stalePost).getAttribute("aria-pressed")) === "false", "the like stayed on, on the post's own page");
-  const box = stalePost.locator('textarea[aria-label="Write a comment"]').first();
-  if (!(await box.count())) await stalePost.locator('button[aria-label="Comment"]').first().click();
+await check("…and the tabs that heard the closing lost it by themselves: Home is without the post, the post's page and the profile say it is no longer available, with no reload and no second read of the feed", async () => {
+  // None of the three was reloaded or touched: the database's one announcement did it.
+  await tid(live.post, "content-unavailable").waitFor({ timeout: 20000 });
+  expect(!(await text(live.post)).includes(POST_WORDS), "the post's page still shows its words");
+  expect((await text(live.post)).includes("This post is no longer available"), "the post's page does not say the post is gone");
+  await shot(live.post, "21-open-post-left");
+  await live.home.getByText(POST_WORDS).first().waitFor({ state: "detached", timeout: 20000 });
+  expect(!(await errorScreen(live.home)) && path(live.home) === "/", "Home did not stay as it was");
+  await shot(live.home, "21-open-home-left");
+  await tid(live.profile, "content-unavailable").waitFor({ timeout: 20000 });
+  expect((await text(live.profile)).includes("This account is no longer available"), "the profile does not say the account is gone");
+  await shot(live.profile, "21-open-profile-left");
+  const reads = asked.filter((a) => /feed_posts|post_comments|post_likes|stories|profiles|rpc\//.test(a));
+  note(`the three listening tabs sent ${asked.length} request(s) to the database or the site's actions after the closing${asked.length ? `: ${[...new Set(asked)].join(", ").slice(0, 300)}` : ""}`);
+  expect(reads.length === 0, `a listening tab read the database again to drop the post: ${reads.join(", ")}`);
+  for (const page of Object.values(live)) await page.close();
+});
+await check("…and a tab that missed the closing is told when its like is refused: Home's card says the post is no longer available and that nothing was sent, and leaves", async () => {
+  const page = deaf.home;
+  expect((await text(page)).includes(POST_WORDS), "the deaf Home lost the post without a tap: it was not deaf");
+  await likeIn(cardOn(page)).click();
+  const bar = tid(page, "content-unavailable-bar");
+  await bar.waitFor({ timeout: 20000 });
+  const said = (await bar.innerText()).replace(/\s+/g, " ").trim();
+  expect(/This post is no longer available/.test(said) && /Nothing was sent\./.test(said), `the notice says: ${said}`);
+  await shot(page, "22-refused-like-notice");
+  await page.getByText(POST_WORDS).first().waitFor({ state: "detached", timeout: 15000 });
+  await bar.getByRole("button", { name: "Close" }).click();
+  await bar.waitFor({ state: "detached" });
+  await page.close();
+});
+await check("…a comment from such a tab is refused with the same notice, nothing is added, and the post's page then says the post is no longer available", async () => {
+  const page = deaf.post;
+  expect((await text(page)).includes(POST_WORDS), "the deaf post's page lost the post without a tap: it was not deaf");
+  const box = page.locator('textarea[aria-label="Write a comment"]').first();
+  if (!(await box.count())) await page.locator('button[aria-label="Comment"]').first().click();
   await box.waitFor();
   await box.fill(STALE_WORDS);
-  await stalePost.locator('button[aria-label="Post comment"]').first().click();
-  await stalePost.waitForTimeout(3500);
-  note(`after the refused comment the post's page says: ${((await text(stalePost)).split("\n").find((l) => /not available|went wrong|try again|couldn't|could not/i.test(l)) ?? "(nothing about it)").trim().slice(0, 160)}`);
-  await shot(stalePost, "21-stale-post-refused");
-  // The card on Home: the nearest thing around the post's words that holds a heart.
-  const card = staleHome.getByText(POST_WORDS).first().locator('xpath=ancestor::*[.//button[@aria-label="Like" or @aria-label="Unlike"]][1]');
-  await likeIn(card).click();
-  await staleHome.waitForTimeout(3500);
-  expect((await likeIn(card).getAttribute("aria-pressed")) === "false", "the like stayed on, on Home");
-  await shot(staleHome, "21-stale-home-refused");
-  // Reloaded: Home without it, its page not found; and the person it named, who still reads it, finds no comment kept.
-  await open(staleHome, "/");
-  expect(!(await errorScreen(staleHome)) && !(await text(staleHome)).includes(POST_WORDS), "reloaded, Home still shows the post or did not open");
-  await open(stalePost, orgPost);
-  expect(await gone(stalePost), "reloaded, the post's page still opens for the student");
+  await page.locator('button[aria-label="Post comment"]').first().click();
+  const bar = tid(page, "content-unavailable-bar");
+  await bar.waitFor({ timeout: 20000 });
+  const said = (await bar.innerText()).replace(/\s+/g, " ").trim();
+  expect(/This post is no longer available/.test(said) && /Nothing was sent\./.test(said), `the notice says: ${said}`);
+  await tid(page, "content-unavailable").waitFor({ timeout: 15000 });
+  expect(!(await text(page)).includes(STALE_WORDS) || (await box.count()) === 0, "the refused comment is shown as posted");
+  await shot(page, "22-refused-comment-notice");
+  await page.close();
+});
+await check("…and a save from such a tab likewise: the notice, and no bookmark kept", async () => {
+  const page = deaf.save;
+  expect((await text(page)).includes(POST_WORDS), "the second deaf post's page lost the post without a tap: it was not deaf");
+  await page.locator('button[aria-label="Save"]').first().click();
+  const bar = tid(page, "content-unavailable-bar");
+  await bar.waitFor({ timeout: 20000 });
+  const said = (await bar.innerText()).replace(/\s+/g, " ").trim();
+  expect(/This post is no longer available/.test(said) && /Nothing was sent\./.test(said), `the notice says: ${said}`);
+  await tid(page, "content-unavailable").waitFor({ timeout: 15000 });
+  await shot(page, "22-refused-save-notice");
+  // Read again: Home without it, its page not found, nothing of the student's on its Saved page; and the person it
+  // named, who still reads the post, finds no comment kept.
+  await open(page, "/");
+  expect(!(await errorScreen(page)) && !(await text(page)).includes(POST_WORDS), "reloaded, Home still shows the post or did not open");
+  await open(page, orgPost);
+  expect(await gone(page), "reloaded, the post's page still opens for the student");
+  await open(page, "/saved");
+  expect(!(await errorScreen(page)) && !(await text(page)).includes(POST_WORDS), "the refused save is on the student's Saved page");
+  await page.close();
   await open(people.ann, orgPost);
   const forAnn = await text(people.ann);
-  expect(forAnn.includes(POST_WORDS) && !forAnn.includes(STALE_WORDS), "the comment sent from the kept tab was written");
+  expect(forAnn.includes(POST_WORDS) && !forAnn.includes(STALE_WORDS), "the comment sent from the deaf tab was written");
 });
 
 await browser.close();

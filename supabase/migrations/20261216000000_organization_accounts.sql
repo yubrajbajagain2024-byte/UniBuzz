@@ -19,7 +19,8 @@
 --     that was open and is closed again takes what it posted with it: its posts, Reels, Stories and comments show
 --     where its profile does (organization_author_visible()), and come back with it. Hidden, they take nothing new
 --     either: no like, comment, reply, vote, save, view, report, card in a chat or follow from a person who may not
---     read them (block_hidden_organization_writes()).
+--     read them (block_hidden_organization_writes()). The screens already open are told once, as it happens, and
+--     take that content off (organizations_announce_visibility(), on Realtime's private topic).
 --   * An approved organization uses the feed, posts, Stories, Reels, Events and its profile like a student. It is
 --     refused the listings (apartments, roommate posts, the Marketplace, saved listings), classes and course chats;
 --     it never opens a conversation (it answers people who wrote first) and joins no group.
@@ -52,7 +53,9 @@
 -- Adds: the role; organizations.account_id, owner_id, owner_status, owner_invited_at, owner_invites, contact_email,
 -- phone, address, hours, services and the kind 'university'; events.author_id; organization_account_closed(),
 -- organization_profile_visible(), organization_author_visible() and its policies on feed_posts, post_comments and
--- stories, organization_target_visible(), block_hidden_organization_writes() and its triggers, explore_side_ok(),
+-- stories, organization_target_visible(), block_hidden_organization_writes() and its triggers,
+-- organizations_announce_visibility() and its trigger, organization_visibility_listener() and the policy
+-- organization_visibility_select on realtime.messages (where Realtime is), explore_side_ok(),
 -- organization_owner_eligible(); the API's organization_account_open(),
 -- organization_account_save(), organization_account_set_owner() and organization_owner_respond(); ts_event_snapshot();
 -- the lockouts' triggers and policies (block_organization_explore_writes(), block_organization_saved_listings(),
@@ -351,8 +354,10 @@ revoke all on function public.organization_target_visible(text, uuid) from publi
 -- passes untouched; taking a like, a save, a vote or a follow back is a delete and is never refused; a report of the
 -- account's profile or of a message it sent, which its reader still holds, is left to Trust & Safety as before. A
 -- view is dropped without a word, as post_views_check_post() drops the view of a post its viewer may not see; a
--- report is refused in Trust & Safety's own words; the rest in the sentences the older checks use. The inner tests
--- sit in their own IFs, since the tables' columns differ.
+-- report is refused in Trust & Safety's own words; the rest in the sentences the older checks use, with the hint
+-- 'content_unavailable' beside them: the sentences are other rules' too and the code is every refused write's, so
+-- the hint is how an app knows to say the post is gone and take it off the screen (isContentUnavailable() in
+-- packages/shared). The inner tests sit in their own IFs, since the tables' columns differ.
 create or replace function public.block_hidden_organization_writes()
 returns trigger
 language plpgsql
@@ -412,7 +417,7 @@ begin
   if tg_table_name in ('post_views', 'story_views') then
     return null;
   end if;
-  raise exception '%', v_what using errcode = '42501';
+  raise exception '%', v_what using errcode = '42501', hint = 'content_unavailable';
 end;
 $$;
 revoke all on function public.block_hidden_organization_writes() from public, anon, authenticated;
@@ -430,6 +435,91 @@ begin
     end if;
   end loop;
 end $$;
+
+-- The screens already open. The read rule keeps a closed account's rows out of the next query and the write rule
+-- refuses what is aimed at them, but a feed, a Reel or a Story drawn before the account closed stays on its screen
+-- until that screen asks again, and asking again on a timer would cost every open app a query a minute for something
+-- that happens a few times a term. So the database says it once, as it happens: when an account's organization
+-- stops being open (staff hid or unverified it, its owner went) or opens again, one small message goes out on
+-- Supabase Realtime's private topic 'organizations:visibility', and each app takes that account's posts, Reels,
+-- Stories and comments off its screens, or lets them back, without asking the database anything. The message names
+-- the account, the person who answers for it (who still reads all of it, so their own screens keep it) and whether
+-- it is open: nothing a student could not see on the account's profile a moment before. A screen that missed it (the
+-- app was closed, the connection down) is caught by the two rules above as before. Sent through dynamic SQL, and only
+-- where Realtime's function exists: the offline suites and a database without Realtime have nobody to tell. A
+-- message that cannot be sent never undoes what staff did.
+create or replace function public.organizations_announce_visibility()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_was boolean;
+  v_is boolean := false;
+  v_row public.organizations;
+begin
+  if tg_op = 'DELETE' then
+    v_row := old;
+  else
+    v_row := new;
+    v_is := new.verified and new.status = 'active' and new.owner_status = 'accepted';
+  end if;
+  v_was := old.verified and old.status = 'active' and old.owner_status = 'accepted';
+  -- Organizations students made have no account and post nothing under their own name.
+  if v_row.account_id is null or v_was = v_is then
+    return null;
+  end if;
+  if to_regprocedure('realtime.send(jsonb, text, text, boolean)') is not null then
+    begin
+      execute 'select realtime.send($1, $2, $3, true)'
+        using jsonb_build_object('account_id', v_row.account_id, 'owner_id', v_row.owner_id, 'open', v_is),
+              'visibility', 'organizations:visibility';
+    exception when others then
+      raise warning 'organizations_announce_visibility: %', sqlerrm;
+    end;
+  end if;
+  return null;
+end;
+$$;
+revoke all on function public.organizations_announce_visibility() from public, anon, authenticated;
+drop trigger if exists organizations_announce_visibility on public.organizations;
+create trigger organizations_announce_visibility after update or delete on public.organizations
+  for each row execute function public.organizations_announce_visibility();
+
+-- Who may listen: an account on the student side that is not staff. A business account and a closed organization read
+-- none of this content, so they have nothing to take off a screen; staff read a hidden account's content (moderation
+-- goes on), so their screens keep it. Tells the caller only about themselves.
+create or replace function public.organization_visibility_listener()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select auth.uid() is not null and public.student_side_ok() and public.ts_role_of(auth.uid()) is null;
+$$;
+revoke all on function public.organization_visibility_listener() from public, anon;
+grant execute on function public.organization_visibility_listener() to authenticated;
+
+-- Realtime asks, when a client joins a private channel, whether it may read a broadcast message on the topic
+-- (migration 40 met that check). Reading is all there is: no policy lets a client write to the topic, so only the
+-- trigger above speaks on it. Skipped where there is no realtime schema.
+do $$
+begin
+  if to_regclass('realtime.messages') is null then
+    return;
+  end if;
+  drop policy if exists "organization_visibility_select" on realtime.messages;
+  create policy "organization_visibility_select" on realtime.messages
+    for select to authenticated
+    using (
+      (select realtime.topic()) = 'organizations:visibility'
+      and realtime.messages.extension = 'broadcast'
+      and (select public.organization_visibility_listener())
+    );
+end
+$$;
 
 -- The caller is not an organization account: the test of everything an organization is kept out of (the listings and
 -- classes). Tells the caller only about themselves.
@@ -1399,7 +1489,9 @@ create policy saved_listings_no_organization_session on public.saved_listings as
 -- one, a group, a listing's inquiry, a reply to a story: every one starts with this insert), and nobody puts it in a
 -- group (the row is skipped, so the rest of the group is still made). A closed account is in no new conversation at
 -- all (to the person writing, it is not there), and writes no message in one it had while it was open: the chat's own
--- rule (chat_write_problem()) asks student_side_ok(), which a closed account fails.
+-- rule (chat_write_problem()) asks student_side_ok(), which a closed account fails. That refusal keeps the sentence a
+-- missing account gets and carries the write rule's hint, 'content_unavailable': a Message button or a Story's reply
+-- row left on a screen from before the account closed says "no longer available" by it, as a refused like does.
 create or replace function public.conversations_block_organization()
 returns trigger
 language plpgsql
@@ -1430,7 +1522,7 @@ begin
       return null;
     end if;
     if public.organization_account_closed(new.user_id) then
-      raise exception 'User not found';
+      raise exception 'User not found' using hint = 'content_unavailable';
     end if;
   end if;
   return new;
@@ -1666,6 +1758,7 @@ begin
         and (v_q is null or o.name ilike '%' || v_q || '%')
         and (v_handover is null or v_handover = exists (select 1 from public.organization_handovers h where h.organization_id = o.id))
         and (v_role <> 'campus_admin' or o.university_id = any (v_unis))
+      order by o.verified, o.created_at desc
       limit 200
     ) x
   );

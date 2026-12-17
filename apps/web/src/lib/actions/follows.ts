@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { setFollowing, type FollowStats } from "@apartment-book/shared";
+import { isClosedAccountRefusal, setFollowing, type FollowStats } from "@apartment-book/shared";
 import { requireUser } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { errorMessage } from "@/lib/utils";
@@ -11,7 +11,7 @@ import { errorMessage } from "@/lib/utils";
  * counts next to it agree; signed out (an expired session, the button itself sends people to log in first) the
  * browser goes to the login page and comes back to the profile.
  */
-export async function setFollowingAction(followeeId: string, follow: boolean): Promise<{ error?: string; stats?: FollowStats }> {
+export async function setFollowingAction(followeeId: string, follow: boolean): Promise<{ error?: string; stats?: FollowStats; gone?: boolean }> {
   const user = await requireUser(`/profile/${followeeId}`);
   if (followeeId === user.id) return { error: "You cannot follow yourself." };
   try {
@@ -21,6 +21,7 @@ export async function setFollowingAction(followeeId: string, follow: boolean): P
     revalidatePath("/");
     return { stats };
   } catch (error) {
-    return { error: errorMessage(error, follow ? "Could not follow them." : "Could not unfollow them.") };
+    // `gone`: the account closed while its button was on a page (migration 82); the button says so.
+    return { error: errorMessage(error, follow ? "Could not follow them." : "Could not unfollow them."), gone: isClosedAccountRefusal(error) };
   }
 }

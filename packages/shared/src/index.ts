@@ -17,6 +17,7 @@ export * from "./profile";
 export * from "./campus";
 export * from "./business";
 export * from "./account-access";
+export * from "./content-availability";
 export * from "./business-hours";
 export * from "./ad-ops";
 export * from "./stories";

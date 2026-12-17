@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, Text, View, type NativeScrollEvent, type NativeSyntheticEvent, type ListViewToken } from "react-native";
 import { useIsFocused, useRouter } from "expo-router";
-import { ADS_EVERY, interleaveAds, listForYou, reelFromFeedPost, videosFor, type FeedPostWithAuthor, type ForYouItem, type PostEngagement } from "@apartment-book/shared";
+import { ADS_EVERY, interleaveAds, isUnavailable, listForYou, postAvailability, reelFromFeedPost, videosFor, withoutUnavailable, type FeedPostWithAuthor, type ForYouItem, type PostEngagement } from "@apartment-book/shared";
 import { CommentsSheet, type CommentsTarget } from "@/components/comments-sheet";
 import { FEED_HEADER_PADDING } from "@/components/post-card";
 import { EmptyState, ErrorBanner, Loading, useAppearingCells } from "@/components/ui";
@@ -21,6 +21,7 @@ import { InstaPost } from "./insta-post";
 import { StoriesTray } from "./stories-tray";
 import { OrbitReadOnlyNote } from "@/components/organization/orbit-read-only-note";
 import { useAccountAccess } from "@/lib/account-access";
+import { useAvailability } from "@/lib/content-availability";
 import { SponsoredCard } from "@/components/ads/sponsored-card";
 import { feedAdSpacing, isAdRow, useAdImpressions, useFeedAds, type AdRow } from "@/lib/use-feed-ads";
 import { markReelsStale } from "./reels-section";
@@ -232,6 +233,14 @@ export function ForYouSection({ active, topInset, onScroll }: { active: boolean;
   }, [active, refresh, inset.topOffset]);
   // A post deleted on its own screen disappears here without a reload.
   useEffect(() => onPostRemoved((id) => setItems((prev) => prev.filter((p) => p.id !== id))), []);
+  // …and so does everything of an account that closed while this list was on screen, and a post a like or a comment
+  // found gone: the database said so (lib/content-availability.ts), and nothing is asked of it again. The comments
+  // sheet over such a post closes with it.
+  const availability = useAvailability();
+  useEffect(() => {
+    setItems((prev) => withoutUnavailable(prev, availability, postAvailability) as ForYouItem[]);
+    setCommenting((open) => (open && isUnavailable(availability, postAvailability(open)) ? null : open));
+  }, [availability]);
 
   const openComments = useCallback((item: ForYouItem) => (user ? setCommenting(item) : router.push("/(auth)/login")), [user, router]);
   // Posts and Reels list the same row: the event drops it here (see onPostRemoved) and there.

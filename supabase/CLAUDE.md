@@ -29,6 +29,17 @@ migration's production status is in [docs/migrations.md](../docs/migrations.md).
   (`block_hidden_organization_writes()`, which asks `organization_target_visible()`); its owner and staff pass, and
   taking something back is never refused. A new table that holds an interaction with a post, a comment, a Story or an
   account takes the trigger: the older checks (`can_see_feed_post()`, `target_visible()`) do not know this rule.
+  Its refusal carries `hint = 'content_unavailable'`, which is what the apps read to say "no longer available" and take
+  the post off the screen (`isContentUnavailable()` in `packages/shared`; never the sentence or the code, which other
+  rules share): keep the hint on any new refusal of this kind, and give it for a closed organization's content alone
+  (a first chat with a closed account, `conversation_members_skip_organization()`, carries it too).
+  **A closing is announced once:** `organizations_announce_visibility()` sends the account, its owner and whether it is
+  open on Realtime's private topic `organizations:visibility` whenever the three conditions' answer changes, so screens
+  left open drop its content without a query. Only the database speaks there: who may listen is the select policy
+  `organization_visibility_select` on `realtime.messages` (`organization_visibility_listener()`: student-side accounts
+  that are not staff), and the topic must never get an insert policy. A new way for an account to close must change
+  that trigger's condition with `organization_author_visible()`. `realtime` is not in PGlite: the migration asks for
+  it with `to_regprocedure` / `to_regclass`, and the suite stands one in.
   **Orbit by address:** an organization posts and interacts on Orbit only while its account's confirmed address is at
   its own campus's domain (`organization_orbit_ok()`); otherwise it reads. A new table that holds an Orbit post or
   interaction takes the `*_block_organization_orbit` trigger (`block_organization_orbit_writes()`; events' likes and

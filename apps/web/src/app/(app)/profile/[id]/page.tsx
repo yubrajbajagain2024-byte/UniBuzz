@@ -45,6 +45,7 @@ import { OrganizationInfo } from "@/components/organization/organization-info";
 import { ListingsGrid, type ProfileListing } from "@/components/profile/listings-grid";
 import { ProfileClasses } from "@/components/profile/profile-classes";
 import { ProfileGrid } from "@/components/profile/profile-grid";
+import { UnavailableNote, WhileAvailable } from "@/components/layout/content-availability";
 import { ProfileHeader } from "@/components/profile/profile-header";
 import { PROFILE_PANEL_ID, ProfileTabs } from "@/components/profile/profile-tabs";
 import type { ShareProfileTarget } from "@/components/profile/share-profile-dialog";
@@ -252,6 +253,9 @@ export default async function ProfilePage({ params, searchParams }: Props) {
 
   return (
     <div className="mx-auto w-full max-w-2xl">
+      {/* An organization account that closes while its profile is open takes the profile with it, as a fresh visit
+          would find (components/layout/content-availability.tsx). Never your own. */}
+      <WhileAvailable authorId={isMe ? null : profile.id} fallback={<UnavailableNote kind="account" />}>
       {/* Edge to edge on phones like the app; a white card in the middle of wider screens (its bottom padding keeps the
           grid's square corners inside the rounded ones, so nothing needs overflow-hidden and menus are never clipped). */}
       <div className="-mx-3 -mt-4 bg-white pb-1 sm:mx-0 sm:mt-0 sm:rounded-2xl sm:pb-4 sm:shadow-sm sm:ring-1 sm:ring-gray-200" data-testid="profile">
@@ -274,6 +278,7 @@ export default async function ProfilePage({ params, searchParams }: Props) {
           {panel}
         </div>
       </div>
+      </WhileAvailable>
     </div>
   );
 }

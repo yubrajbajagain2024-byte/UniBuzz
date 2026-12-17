@@ -31,6 +31,7 @@ import { useFollow, useFollowStatsMany } from "@/components/follow-button";
 import { Icon, type IconName } from "@/components/icon";
 import { useShareSheet } from "@/components/share-sheet";
 import { Sheet, SheetHeader } from "@/components/sheet";
+import { noteRefusedWrite, useAvailability } from "@/lib/content-availability";
 import { alertWithHaptic, hapticLike, hapticSelect, hapticSuccess, hapticTap } from "@/lib/haptics";
 import { errorText } from "@/lib/hooks";
 import { useSession } from "@/lib/session";
@@ -104,6 +105,13 @@ export function StoryPlayer({ groups, start, width, height, barsTop, bottomInset
     if (placedWidth.current !== width) return;
     setIndex(Math.max(0, Math.min(groups.length - 1, Math.round(e.nativeEvent.contentOffset.x / Math.max(width, 1)))));
   };
+  // An account that closed while the viewer was open (lib/content-availability.ts): its page is drawn empty and the
+  // viewer moves on to the next person, or closes after the last. The groups keep their places, so no page jumps.
+  const availability = useAvailability();
+  const goneHere = Boolean(groups[index] && availability.authors.has(groups[index].author.id));
+  useEffect(() => {
+    if (goneHere) go(index + 1);
+  }, [goneHere, index, go]);
 
   return (
     <Animated.ScrollView
@@ -125,7 +133,7 @@ export function StoryPlayer({ groups, start, width, height, barsTop, bottomInset
       {groups.map((group, i) => (
         <CubeFace key={group.author.id} at={i} scrollX={scrollX} width={width} height={height}>
           {/* Only the page on screen and the two beside it are drawn: a plain pager is not virtualized. */}
-          {Math.abs(i - index) <= 1 ? (
+          {Math.abs(i - index) <= 1 && !availability.authors.has(group.author.id) ? (
             <StoryPage group={group} active={active && i === index} width={width} height={height} barsTop={barsTop} bottomInset={bottomInset} me={meId} keyboard={keyboard.height} entry={entries[group.author.id]} onDone={() => go(i + 1)} onBack={() => back(i)} onClose={onClose} />
           ) : null}
         </CubeFace>
@@ -341,6 +349,8 @@ function StoryPage({ group, active, width, height, barsTop, bottomInset, me, key
     if (!outcome?.error) return;
     setLikedNow((m) => ({ ...m, [id]: outcome.value }));
     noteStoryLiked(id, outcome.value);
+    // The account closed while its story was open: said in those words, and its page goes.
+    if (noteRefusedWrite(outcome.error, { kind: "story", ref: { type: "story", id }, authorId: group.author.id })) return;
     alertWithHaptic("error", outcome.attempted ? "Couldn't like this story" : "Couldn't unlike this story", errorText(outcome.error));
   }
 
@@ -356,7 +366,7 @@ function StoryPage({ group, active, width, height, barsTop, bottomInset, me, key
       setSentAt(Date.now());
       input.current?.blur();
     } catch (e) {
-      alertWithHaptic("error", "Couldn't send your reply", errorText(e));
+      if (!noteRefusedWrite(e, { kind: "story", ref: { type: "story", id: story.id }, authorId: group.author.id })) alertWithHaptic("error", "Couldn't send your reply", errorText(e));
     } finally {
       setSending(false);
     }
@@ -381,7 +391,7 @@ function StoryPage({ group, active, width, height, barsTop, bottomInset, me, key
             .then(() => Alert.alert("Thanks for letting us know", "Our team will review this story.", [{ text: "OK", onPress: () => setMenuOpen(false) }], { onDismiss: () => setMenuOpen(false) }))
             .catch((e) => {
               setMenuOpen(false);
-              alertWithHaptic("error", "Couldn't send the report", errorText(e));
+              if (!noteRefusedWrite(e, { kind: "story", ref: { type: "story", id: storyId }, authorId: group.author.id })) alertWithHaptic("error", "Couldn't send the report", errorText(e));
             });
         },
       })),
@@ -642,7 +652,7 @@ function StoryPage({ group, active, width, height, barsTop, bottomInset, me, key
             )}
             {!typing ? (
               <Animated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(120)} style={styles.actions}>
-                <Pressable onPress={() => void toggleLike()} hitSlop={4} accessibilityRole="button" accessibilityLabel={liked ? "Unlike" : "Like"} accessibilityState={{ selected: liked }} style={({ pressed }) => [styles.action, pressed && styles.pressed]}>
+                <Pressable onPress={() => void toggleLike()} hitSlop={4} testID="story-like" accessibilityRole="button" accessibilityLabel={liked ? "Unlike" : "Like"} accessibilityState={{ selected: liked }} style={({ pressed }) => [styles.action, pressed && styles.pressed]}>
                   <Animated.View style={heartStyle}>
                     <Icon name={liked ? "heart" : "heart-outline"} size={28} weight="regular" color={liked ? LIKE_RED : "#fff"} />
                   </Animated.View>
@@ -686,7 +696,7 @@ function StoryPage({ group, active, width, height, barsTop, bottomInset, me, key
 /** A control in the story's header: a white glyph in a full 44-point target, no plate, over the top shade. */
 function ChromeButton({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={({ pressed }) => [styles.chromeButton, pressed && styles.pressed]}>
+    <Pressable onPress={onPress} testID={`story-${icon}`} accessibilityRole="button" accessibilityLabel={label} style={({ pressed }) => [styles.chromeButton, pressed && styles.pressed]}>
       <Icon name={icon} size={21} weight="semibold" color="#fff" style={styles.iconShadow} />
     </Pressable>
   );

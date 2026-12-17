@@ -6,6 +6,7 @@ import { Navbar } from "@/components/layout/navbar";
 import { ChatDock, ChatDockProvider } from "@/components/messages/chat-dock";
 import { PresenceProvider } from "@/components/presence/presence-provider";
 import { ViewerAccessProvider } from "@/components/layout/viewer-access";
+import { ContentAvailabilityWatch } from "@/components/layout/content-availability";
 import { SignedOutWatch } from "@/components/auth/signed-out-watch";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -31,6 +32,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <PresenceProvider me={me}>
       <ChatDockProvider userId={userId}>
         <SignedOutWatch />
+        {/* One push when an organization account closes or opens again: its content leaves the pages that are open. */}
+        <ContentAvailabilityWatch userId={userId} />
         <ViewerAccessProvider orbit={orbit}>
           <Navbar />
           <main className="mx-auto w-full max-w-7xl flex-1 px-3 pb-24 pt-4 sm:px-4 md:pb-8">{children}</main>

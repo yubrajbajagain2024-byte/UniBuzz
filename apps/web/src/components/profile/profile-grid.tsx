@@ -3,7 +3,8 @@
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { Building2, Copy, Eye, Pin, Play, ShoppingBag, Users, type LucideIcon } from "lucide-react";
-import { compactCount, listProfileLiked, listProfilePostTiles, listProfileSaved, type ProfileTile, type ProfileTileType } from "@apartment-book/shared";
+import { compactCount, listProfileLiked, listProfilePostTiles, listProfileSaved, tileAvailability, type ProfileTile, type ProfileTileType } from "@apartment-book/shared";
+import { useAvailable } from "@/components/layout/content-availability";
 import { createClient } from "@/lib/supabase/client";
 import { cn, errorMessage } from "@/lib/utils";
 import { Spinner } from "@/components/ui/spinner";
@@ -63,6 +64,9 @@ export function ProfileGrid({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const busy = useRef(false);
+  // Without the squares of an account that closed while the grid was open (its posts in someone's Saved or Liked), or
+  // a post a like or a save found gone: nothing is asked of the database for it.
+  const tiles = useAvailable(state.tiles, tileAvailability);
 
   async function loadMore() {
     if (busy.current || !state.hasMore) return;
@@ -93,13 +97,13 @@ export function ProfileGrid({
   return (
     <div>
       <ul className="grid grid-cols-3 gap-0.5" data-testid="profile-grid">
-        {state.tiles.map((tile, i) => (
+        {tiles.map((tile, i) => (
           <li key={tile.key}>
             <GridTile tile={tile} eager={i < 3} />
           </li>
         ))}
       </ul>
-      {state.tiles.length === 0 && !state.hasMore && !error && emptyText ? (
+      {tiles.length === 0 && !state.hasMore && !error && emptyText ? (
         <p className="px-6 py-14 text-center text-base font-semibold text-gray-900" data-testid="profile-empty">
           {emptyText}
         </p>

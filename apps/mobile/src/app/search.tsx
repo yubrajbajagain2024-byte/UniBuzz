@@ -6,6 +6,7 @@ import { discoverMosaic, listDiscoverAccounts, listDiscoverTiles, listTrendingTo
 import { DiscoverSearch } from "@/components/discover/discover-search";
 import { DISCOVER_GAP, DiscoverBlockView, discoverTileWidth } from "@/components/discover/discover-grid";
 import { SuggestedAccounts } from "@/components/discover/suggested-accounts";
+import { accountAvailability, useAvailable } from "@/lib/content-availability";
 import { TrendingTopics } from "@/components/discover/topic-row";
 import { useFollowStatsMany } from "@/components/follow-button";
 import { Icon } from "@/components/icon";
@@ -71,7 +72,8 @@ export default function SearchScreen() {
   const grid = useTileGrid((cursor: GridCursor | null) => listDiscoverTiles(supabase, { universityId, cursor }), { resetKey: `${universityId ?? "everywhere"}:${me ?? ""}`, enabled: true });
   const topics = useQuery(() => listTrendingTopics(supabase), [me]);
   const accounts = useQuery(() => listDiscoverAccounts(supabase, { universityId, viewerId: me }), [universityId, me]);
-  const people = accounts.data ?? NOBODY;
+  // Without an account that closed while this screen was open (lib/content-availability.ts).
+  const people = useAvailable(accounts.data ?? NOBODY, accountAvailability);
   const stats = useFollowStatsMany(people, me);
 
   const { quietRefresh } = grid;
