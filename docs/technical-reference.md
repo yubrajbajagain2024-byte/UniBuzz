@@ -329,7 +329,10 @@ and every word are in `packages/shared/src/onboarding.ts`; its reads and writes 
 - **Student or professor** is `profiles.academic_role`, a label and not a permission (`profiles.role` is `student`
   for both). The person may change it while the flow is open (`set_academic_role()`; the academic step offers it, for
   an account made with Google, which carries no form); afterwards only the database owner can. A professor reads
-  "Professor, Computer Science @ Texas State University" (`profileStudyLine()`).
+  "Professor (self-reported), Computer Science @ Texas State University" (`profileStudyLine()`): the role is the
+  person's own word, nothing verifies it, and every place that names it to other people takes `PROFESSOR_LABEL`. The
+  website's check mark on such a profile is labelled "Verified @domain email" (the confirmed address, the one thing
+  that was checked).
 - **Open or finished.** `profiles.onboarded_at` is null while the flow is open: the website's `(app)` layout and the
   app's tabs layout then send the account to the flow. `finish_onboarding()` stamps it once, by "Finish later" or the
   last step. Only an account that came through the flow starts open (its metadata names a role, or it signed in with a
@@ -359,7 +362,7 @@ and every word are in `packages/shared/src/onboarding.ts`; its reads and writes 
   with a photo, the newest. **It returns only what the caller may already see:** a high school or hometown is named
   only when its owner shows it; course codes only when the caller may open that person's Classes, otherwise the count,
   and "Only me" classes are not counted; the rank is not returned. `followReason()` puts a row into words
-  ("Class of 2028 · Computer Science", "CS 3358, MATH 2471", "Professor · Computer Science"), and says
+  ("Class of 2028 · Computer Science", "CS 3358, MATH 2471", "Professor (self-reported) · Computer Science"), and says
   "At Texas State University" for someone who shares nothing that may be named.
 - **Organizations to follow** (`organizations_to_follow()`, run as the caller, so the organizations' own read rules
   apply): the campus's organizations the caller does not follow, those whose name or description matches the major

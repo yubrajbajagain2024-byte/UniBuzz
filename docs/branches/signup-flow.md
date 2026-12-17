@@ -1,9 +1,8 @@
 # `signup-flow`
 
-Owner: Sunil. Branched from `main` at `574d1c6` on 2026-12-17. **As of 2026-12-17: pushed, PR #158 open,
-not merged; migration 84 was rehearsed on staging that day and rolled back there, so it is on no project now
-(production untouched).** Merging deploys the website, and the new pages need 84: it must be live first (root
-CLAUDE.md, Workflow).
+Owner: Sunil. Branched from `main` at `574d1c6` on 2026-12-17. **As of 2026-12-17 23:30 UTC: the owner approved the release; migration 84 is live on production (23:26 UTC) and
+its "Confirm signup" email prints the code (23:27 UTC); PR #158 merges next, then the app's update.** The rollout's
+record is in [../migrations.md](../migrations.md), row 84.
 
 ## Purpose
 
@@ -102,24 +101,34 @@ Staging had neither 82 nor 83 (production has both), so 83, then 82, were applie
 The website's prompt was not read in a browser with its new words (the walk's check accepts both wordings; the words
 were read in the app and are unit-tested). VoiceOver on a real iPhone, and Android, were not checked.
 
-## Before it can be released (each a write to a real project, each needing the owner's word)
+## The release (the owner's approval of 2026-12-17, one for every step)
 
 1. Staging: done on 2026-12-17 (above), and put back.
-2. Production: a full backup, 84 alone in one transaction with its `_migrations` row, `notify pgrst`.
-3. Production: `scripts/signup-code-email.mjs --apply` (one Auth setting: the "Confirm signup" email's text). Without
-   it the code step has no code to enter; the email's link still confirms the address and lands on `/welcome`.
-4. Merge the pull request (the website deploys), then the app's EAS update.
-5. The catalog: `scripts/import-course-catalog.mjs <file> --domain txstate.edu --apply`, once there is a file.
+2. Production: ✅ a full backup, then 84 alone, 2026-12-17 23:26 UTC ([../migrations.md](../migrations.md)).
+3. Production: ✅ the "Confirm signup" email prints its code above its link, 23:27 UTC. The link stays, so an older
+   build of the app, which has no code step, still confirms by it.
+4. Merge the pull request (the website deploys), then the app's EAS update to `preview`.
+5. **Outstanding, the feature's one unfinished piece:** the catalog,
+   `scripts/import-course-catalog.mjs <file> --domain txstate.edu --apply`, once the university's course data exists.
+   Until then the course step takes a typed code, which is a stopgap and not the catalog (the owner, 2026-12-17).
+
+With the approval the owner asked for two things to be plain to users, both on the branch before the merge
+([../decisions.md](../decisions.md)): a professor is named "Professor (self-reported)" wherever the role shows, and
+the website's check mark on such a profile reads "Verified @domain email"; and the step that asks for a hometown and
+a high school, its "Suggestions only" choice and the Privacy policy say that the two are used to suggest people and
+organizations to the person, and the person to people who share them, also while kept off the profile.
 
 ## Open decisions for the owner
 
-- **A professor is self-declared.** Texas State's students and staff share `@txstate.edu`, so the email cannot tell
-  them apart. `academic_role` is a label, not a permission: a professor's account opens everything a student's does,
-  **Buzz included**. Whether professors should be kept out of Buzz (or of anything else) is not decided.
+- **A professor is self-declared**, and shown as such (above). Texas State's students and staff share
+  `@txstate.edu`, so the email cannot tell them apart. `academic_role` is a label, not a permission: a professor's
+  account opens everything a student's does, **Buzz included**. Whether professors should be kept out of Buzz (or of
+  anything else) is not decided.
 - **Shared-course counts.** A suggestion says "2 shared courses" for someone whose Classes are for friends only (the
   codes are named only when the viewer may open that person's Classes; "Only me" classes are not counted at all).
 - **Texas State's course list is not loaded and has no source yet.** Until it is, the course step takes a typed code
-  (checked like any class's), which is what the profile's Classes tab already does.
+  (checked like any class's), which is what the profile's Classes tab already does: a stopgap, with the import
+  outstanding (the release, step 5).
 
 ## Left for later (not blockers)
 
@@ -130,4 +139,3 @@ were read in the app and are unit-tested). VoiceOver on a real iPhone, and Andro
 - An account made by an app from before the flow (its sign-up sends no role) starts with the flow finished and gets
   Home's prompt instead.
 - In the app, a new member sees Home for a moment before the flow opens (the profile is read after the session).
-- The Privacy page does not yet say that hometown and high school are used for suggestions.

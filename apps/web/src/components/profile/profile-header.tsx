@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { BadgeCheck, Plus, UserPlus } from "lucide-react";
-import { backgroundLine, compactCount, organizationKindLabel, profileStudyLine, type FollowStats, type ProfileWithUniversity, type ShownBackground } from "@apartment-book/shared";
+import { backgroundLine, compactCount, isProfessor, organizationKindLabel, profileStudyLine, type FollowStats, type ProfileWithUniversity, type ShownBackground } from "@apartment-book/shared";
 import { cn } from "@/lib/utils";
 import { Avatar } from "@/components/ui/avatar";
 import { buttonClasses } from "@/components/ui/button";
@@ -76,7 +76,8 @@ export function ProfileHeader({ profile, handle, isMe, viewerId, blocked, follow
 
       <h1 className="mt-3 flex max-w-full items-center justify-center gap-1 text-xl font-bold text-gray-900">
         <span className="min-w-0 break-words">{profile.full_name}</span>
-        {verifiedDomain ? <BadgeCheck className="h-5 w-5 shrink-0 text-brand-600" aria-label={`Verified @${verifiedDomain} student`} /> : null}
+        {/* The mark is the confirmed university address: for a professor it says so, never "student" or anything about faculty. */}
+        {verifiedDomain ? <BadgeCheck className="h-5 w-5 shrink-0 text-brand-600" aria-label={isProfessor(profile) ? `Verified @${verifiedDomain} email` : `Verified @${verifiedDomain} student`} /> : null}
         {organization?.verified ? <BadgeCheck className="h-5 w-5 shrink-0 text-brand-600" aria-label="Verified organization" data-testid="organization-verified" /> : null}
       </h1>
       {study ? (

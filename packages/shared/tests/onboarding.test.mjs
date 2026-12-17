@@ -172,10 +172,10 @@ test("why someone is suggested: in rank order, a professor named, and never a gu
   assert.equal(followReason(person(), "Texas State University"), "At Texas State University");
   assert.equal(followReason(person()), "On your campus");
   assert.equal(followReason(person({ sameHighSchool: true, highSchool: null }), "Texas State University"), "At Texas State University");
-  assert.equal(followReason(person({ academicRole: "professor", sameMajor: true })), "Professor · Computer Science");
-  assert.equal(followReason(person({ academicRole: "professor", sharedCourses: 1, courseCodes: ["CS 3358"] })), "Professor · Teaches CS 3358");
-  assert.equal(followReason(person({ academicRole: "professor", sharedCourses: 2 })), "Professor · Teaches 2 of your courses");
-  assert.equal(followReason(person({ academicRole: "professor" }), "Texas State University"), "Professor at Texas State University");
+  assert.equal(followReason(person({ academicRole: "professor", sameMajor: true })), "Professor (self-reported) · Computer Science");
+  assert.equal(followReason(person({ academicRole: "professor", sharedCourses: 1, courseCodes: ["CS 3358"] })), "Professor (self-reported) · Teaches CS 3358");
+  assert.equal(followReason(person({ academicRole: "professor", sharedCourses: 2 })), "Professor (self-reported) · Teaches 2 of your courses");
+  assert.equal(followReason(person({ academicRole: "professor" }), "Texas State University"), "Professor (self-reported) at Texas State University");
 });
 
 test("why an organization is suggested", async () => {
@@ -206,9 +206,9 @@ test("the account step's form: role, both names, a university address, a passwor
 test("profileStudyLine: a professor's line has the department and no class year", async () => {
   const { profileStudyLine } = await import("../src/profile.ts");
   const university = { name: "Texas State University" };
-  assert.equal(profileStudyLine({ academic_role: "professor", program: "Computer Science", graduation_year: 2028, university }), "Professor, Computer Science @ Texas State University");
-  assert.equal(profileStudyLine({ academic_role: "professor", program: null, university }), "Professor @ Texas State University");
-  assert.equal(profileStudyLine({ academic_role: "professor", program: " " }), "Professor");
+  assert.equal(profileStudyLine({ academic_role: "professor", program: "Computer Science", graduation_year: 2028, university }), "Professor (self-reported), Computer Science @ Texas State University");
+  assert.equal(profileStudyLine({ academic_role: "professor", program: null, university }), "Professor (self-reported) @ Texas State University");
+  assert.equal(profileStudyLine({ academic_role: "professor", program: " " }), "Professor (self-reported)");
   assert.equal(profileStudyLine({ academic_role: "student", program: "Computer Science", graduation_year: 2028, university }), "CS ’28 @ Texas State University");
   assert.equal(profileStudyLine({ program: "Computer Science", graduation_year: 2028, university }), "CS ’28 @ Texas State University");
 });

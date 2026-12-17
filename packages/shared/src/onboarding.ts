@@ -1,3 +1,4 @@
+import { PROFESSOR_LABEL } from "./profile";
 import { FIRST_GRADUATION_YEAR, LAST_GRADUATION_YEAR } from "./settings";
 
 /*
@@ -73,14 +74,14 @@ export function welcomeStepCopy(step: WelcomeStep, role: AcademicRole): { title:
   switch (step) {
     case "academic":
       return professor
-        ? { title: "Where do you teach?", body: "Your department shows under your name and helps your students and colleagues find you." }
+        ? { title: "Where do you teach?", body: `Your department shows under your name and helps your students and colleagues find you. UniBuzz does not verify who teaches: your profile says "${PROFESSOR_LABEL}".` }
         : { title: "What are you studying?", body: "Your major and class year show under your name, and are how we find your classmates." };
     case "courses":
       return professor
         ? { title: "The courses you teach", body: "Pick them from your university's catalog. You can add or change them later." }
         : { title: "Your courses", body: "Pick the courses you're taking this term or next. People in the same course can find you; your schedule stays yours." };
     case "background":
-      return { title: "Where are you from?", body: "Optional. We use these to suggest people and organizations. You choose whether each one shows on your profile." };
+      return { title: "Where are you from?", body: "Optional. We use these to suggest people and organizations to you, and you to people who share them, even while you keep them off your profile. You choose whether each one shows there." };
     case "profile":
       return { title: "Finish your profile", body: "A photo and a few words help people recognize you." };
     case "people":
@@ -252,7 +253,7 @@ export type ShownBackground = { highSchool: string | null; hometown: string | nu
 
 /** The two choices for each field, in the words of the switch. Suggestions only is the default. */
 export const BACKGROUND_VISIBILITY = {
-  hidden: { label: "Suggestions only", description: "Used to suggest people and organizations. Not shown on your profile." },
+  hidden: { label: "Suggestions only", description: "Not shown on your profile or named to anyone. We still use it to suggest people and organizations to you, and you to people who share it." },
   shown: { label: "Show on my profile", description: "Shown on your profile, and named when you are suggested to someone who shares it." },
 } as const;
 
@@ -374,12 +375,12 @@ function sharedCoursesWords(s: FollowSuggestion): string | null {
 
 /**
  * Why someone is suggested, in the order they are ranked by: "Class of 2028 · Computer Science", "CS 3358, MATH 2471",
- * "Westlake High School", "From Austin, TX". A professor is said to be one. Someone who shares nothing the caller may
+ * "Westlake High School", "From Austin, TX". A professor is said to be one, in PROFESSOR_LABEL's words. Someone who shares nothing the caller may
  * see is on the caller's campus, and the line says that (never a guess at what stayed hidden).
  */
 export function followReason(s: FollowSuggestion, universityName?: string | null): string {
   const parts = [
-    s.academicRole === "professor" ? "Professor" : null,
+    s.academicRole === "professor" ? PROFESSOR_LABEL : null,
     s.sameClass && s.graduationYear ? `Class of ${s.graduationYear}` : null,
     s.sameMajor && s.program?.trim() ? s.program.trim() : null,
     sharedCoursesWords(s),
@@ -388,7 +389,7 @@ export function followReason(s: FollowSuggestion, universityName?: string | null
   ].filter((p): p is string => Boolean(p));
   const campus = universityName?.trim() || "";
   if (parts.length === 0) return campus ? `At ${campus}` : "On your campus";
-  if (parts.length === 1 && s.academicRole === "professor") return campus ? `Professor at ${campus}` : "Professor on your campus";
+  if (parts.length === 1 && s.academicRole === "professor") return campus ? `${PROFESSOR_LABEL} at ${campus}` : `${PROFESSOR_LABEL} on your campus`;
   return parts.join(" · ");
 }
 

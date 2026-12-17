@@ -1,7 +1,7 @@
 import { type ReactNode } from "react";
 import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import type { Ionicons } from "@expo/vector-icons";
-import { classYear, compactCount, isProfessor, type FollowStats, type ProfileWithUniversity } from "@apartment-book/shared";
+import { classYear, compactCount, isProfessor, PROFESSOR_LABEL, type FollowStats, type ProfileWithUniversity } from "@apartment-book/shared";
 import { Avatar } from "@/components/avatar";
 import { auroraGradient, radius, space, textStyle } from "@/lib/theme";
 import { makeStyles, useColors } from "@/lib/theme-provider";
@@ -144,13 +144,14 @@ export function ProfileHeader({
   const colors = useColors();
   const handle = profileHandle(profile);
   const school = profile.university?.name?.trim() || null;
-  // A professor (migration 84) has a department and no class year: "Professor · Computer Science".
+  // A professor (migration 84) has a department and no class year: "Professor (self-reported) · Computer Science". The
+  // role is the person's own word, and is shown as that (PROFESSOR_LABEL).
   const professor = isProfessor(profile);
   const field = profile.program?.trim() || null;
-  const major = professor ? ["Professor", field].filter(Boolean).join(" \u00b7 ") : field;
+  const major = professor ? [PROFESSOR_LABEL, field].filter(Boolean).join(" \u00b7 ") : field;
   const year = professor ? null : classYear(profile.graduation_year);
   // Read out as one line: "Texas State University, Computer Science, class of 2028".
-  const spoken = [school, professor ? "Professor" : null, field, year ? `class of ${profile.graduation_year}` : null].filter(Boolean).join(", ");
+  const spoken = [school, professor ? PROFESSOR_LABEL : null, field, year ? `class of ${profile.graduation_year}` : null].filter(Boolean).join(", ");
   // No fade-in: every profile tab draws its own copy of this header, and a copy appearing mid-swipe must match the others at once.
   const photo = <Avatar transition={0} name={profile.full_name} url={profile.avatar_url} size={AVATAR_PHOTO} userId={own ? undefined : profile.id} online={own ? false : undefined} />;
   const name = (

@@ -266,7 +266,7 @@ await check("people to follow: same class year first, then major, then shared co
   const reason = (a) => followReason(people[at(a)], CAMPUS);
   expect(reason(twin) === `Class of ${YEAR} · B.S. in ${MAJOR}`, reason(twin));
   expect(reason(major) === MAJOR.toLowerCase(), reason(major));
-  expect(reason(prof) === `Professor · Department of ${MAJOR}`, reason(prof));
+  expect(reason(prof) === `Professor (self-reported) · Department of ${MAJOR}`, reason(prof));
   expect(reason(course) === "MGEO 3358", reason(course));
   expect(reason(town) === "From Austin, Texas", reason(town));
   expect(people[at(hidden)].hometown === null && people[at(hidden)].sameHometown === false && reason(hidden) === `At ${CAMPUS}`, "a suggestions-only hometown is named: " + reason(hidden));
