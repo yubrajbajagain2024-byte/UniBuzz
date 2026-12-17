@@ -8,10 +8,14 @@
 //
 //   SUPABASE_ACCESS_TOKEN=… STAGING_SUPABASE_REF=<ref> node supabase/tests/staging/auth-recovery.mjs
 //
-// Staging's built-in mailer allows two emails an hour: the two calls here that send one (sign-up, the reset request)
-// pass on a rate limit too, saying so, since the request is the app's and the limit the environment's.
+// The three calls here that make Auth send an email (sign-up, sign-up again, the reset request) go to made-up
+// addresses, so they run only while the project's mail is caught by a sandbox (scripts/mail-sandbox.mjs: bounced test
+// emails had staging's built-in mailer restricted on 2026-12-16). Otherwise each is reported as skipped, never as
+// passed, and the account is made with the admin API so the checks that send nothing still run. Where they do run,
+// they pass on the mailer's rate limit too, saying so, since the request is the app's and the limit the environment's.
 import { register } from "node:module";
 import { createClient } from "@supabase/supabase-js";
+import { mailSandbox } from "../../../scripts/mail-sandbox.mjs";
 
 register(
   `data:text/javascript,${encodeURIComponent(`
@@ -59,8 +63,10 @@ const student = () => createClient(URL_, ANON, { auth: { persistSession: false, 
 
 const lit = (v) => `'${String(v).replace(/'/g, "''")}'`;
 const val = async (q) => { const row = (await sql(q))[0]; return row ? row[Object.keys(row)[0]] : undefined; };
-let failures = 0, passes = 0;
+let failures = 0, passes = 0, skips = 0;
 const ok = (n) => { passes++; console.log(`  ✓ ${n}`); };
+/** A step that was not run: said so, and counted apart from what passed. */
+const skip = (n, why) => { skips++; console.log(`  – SKIPPED, not run: ${n} (${why})`); };
 const fail = (n, e) => { failures++; console.log(`  ✗ ${n}: ${String(e?.message ?? e).split("\n")[0].slice(0, 500)}`); };
 async function check(name, fn) { try { await fn(); ok(name); } catch (e) { fail(name, e); } }
 const expect = (cond, message) => { if (!cond) throw new Error(message); };
@@ -85,10 +91,17 @@ const newPassword = `Second-${run}-pass!`;
 const SITE = "http://localhost:3061";
 let userId = null;
 console.log(`Staging project ${project.name} (${REF}): registration, confirmation, login and recovery (run ${run})`);
+const mail = await mailSandbox({ ref: REF, token: TOKEN });
+console.log(`  mail: ${mail.ok ? mail.why : `the steps that send an email are skipped: ${mail.why}`}`);
 const baseline = await val("select count(*)::int from auth.users");
 
 // --- Registration and confirmation ---------------------------------------------------------------------------------------
-await check("sign-up with a university email makes an unconfirmed account and sends a confirmation email (no session yet)", async () => {
+if (!mail.ok) {
+  skip("sign-up with a university email makes an unconfirmed account and sends a confirmation email (no session yet)", mail.why);
+  const made = await admin.auth.admin.createUser({ email, password, email_confirm: false, user_metadata: { full_name: `Auth ${run}` } });
+  if (made.error) throw new Error(made.error.message);
+  userId = made.data.user.id;
+} else await check("sign-up with a university email makes an unconfirmed account and sends a confirmation email (no session yet)", async () => {
   const c = student();
   const { data, error } = await c.auth.signUp({ email, password, options: { data: { full_name: `Auth ${run}` }, emailRedirectTo: `${SITE}/auth/callback?next=/` } });
   if (error && rateLimited(error)) {
@@ -103,7 +116,8 @@ await check("sign-up with a university email makes an unconfirmed account and se
   expect(data.session === null, "a session before the email is confirmed");
   userId = data.user.id;
 });
-await check("sign-up with the same email again is refused as already registered, without a session", async () => {
+if (!mail.ok) skip("sign-up with the same email again is refused as already registered, without a session", mail.why);
+else await check("sign-up with the same email again is refused as already registered, without a session", async () => {
   const { data, error } = await student().auth.signUp({ email, password: `Other-${run}!` });
   if (error && rateLimited(error)) return;
   expect(!error && data.user && data.user.identities?.length === 0, error ? error.message : "a second account was made");
@@ -136,7 +150,8 @@ await check("a wrong password and an unknown email get the same words, which nev
 });
 
 // --- Recovery --------------------------------------------------------------------------------------------------------------
-await check("Forgot password: the app's own request goes through (or hits staging's mail limit, in its words)", async () => {
+if (!mail.ok) skip("Forgot password: the app's own request goes through (or hits staging's mail limit, in its words)", mail.why);
+else await check("Forgot password: the app's own request goes through (or hits staging's mail limit, in its words)", async () => {
   try {
     await requestPasswordReset(student(), resetRequestSchema.parse({ email }).email, resetPasswordUrl(SITE));
   } catch (e) {
@@ -204,5 +219,5 @@ await check("the account is deleted; the number of accounts is as at the start",
   const after = await val("select count(*)::int from auth.users");
   expect(after === baseline, `${baseline} → ${after}`);
 });
-console.log(`${failures ? "✗" : "✓"} auth and recovery on staging: ${passes} passed, ${failures} failed`);
+console.log(`${failures ? "✗" : "✓"} auth and recovery on staging: ${passes} passed, ${failures} failed${skips ? `, ${skips} SKIPPED and not verified (they send email: ${mail.why})` : ""}`);
 process.exit(failures ? 1 : 0);

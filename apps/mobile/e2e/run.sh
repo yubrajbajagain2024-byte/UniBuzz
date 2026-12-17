@@ -2,6 +2,17 @@
 # Relaunch the project in Expo Go on the booted simulator, then run the given Maestro flows.
 # Usage: e2e/run.sh e2e/flows/00-signed-out.yaml [more flows…]   (env: EMAIL, PASSWORD for login flows)
 set -e
+# A flow that makes Supabase Auth send an email carries the line "# sends-email": it runs only while the staging
+# project's mail is caught by a sandbox (scripts/mail-sandbox.mjs, with SUPABASE_ACCESS_TOKEN and STAGING_SUPABASE_REF
+# in the environment), so that no test email reaches an address nobody owns.
+for arg in "$@"; do
+  if [ -f "$arg" ] && grep -q '^# sends-email' "$arg"; then
+    node "$(dirname "$0")/../../../scripts/mail-sandbox.mjs" >/dev/null 2>&1 || {
+      echo "Not run: $arg makes Auth send an email, and the staging project's mail is not caught by a sandbox (node scripts/mail-sandbox.mjs says why)." >&2
+      exit 1
+    }
+  fi
+done
 xcrun simctl terminate booted host.exp.Exponent 2>/dev/null || true
 sleep 1
 xcrun simctl openurl booted "exp://127.0.0.1:8081"

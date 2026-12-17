@@ -18,18 +18,23 @@
 // of emailing them: staging's mailer sends two emails an hour, and these addresses have no mailbox), entered through
 // the apps' own confirmEmailChange, on whatever "secure email change" setting the project has. Going back to an outside
 // address is then asked four ways: of Auth as the account (its answer is printed: Auth handles the emails before it
-// writes the pending address, so on staging the mailer answers first), of the admin API as a pending change and as a
+// writes the pending address, so the mailer answers first; that one request makes Auth send an email to a made-up
+// address, so it is sent only while the project's mail is caught by a sandbox, scripts/mail-sandbox.mjs, and is
+// otherwise reported as skipped, never as passed), of the admin API as a pending change and as a
 // direct one (no email: the database refuses both, behind Auth's own 500s), and of the database itself, which answers
 // with the rule's sentence for each column. A change to another address at the same university is still taken.
 //
 // What the organization posted on Orbit is read through the apps' own feed and comment queries while it is open, and
-// again once its owner stepped down: it closes with the profile, and no row comes back without its author.
+// again once its owner stepped down: it closes with the profile, and no row comes back without its author. Closed, it
+// takes nothing new either: a student's like, comment, reply, vote, save, report, follow, Story like and card in a
+// chat are each sent through the apps' own calls and refused, while a student's own post takes them as before.
 //
 // A hand-over takes two people: the person asked and the owner in place, or staff for an owner who cannot be reached.
 import fs from "node:fs";
 import { register } from "node:module";
 import { createClient } from "@supabase/supabase-js";
 import { enrolAuthenticator } from "./mfa.mjs";
+import { mailSandbox } from "../../../scripts/mail-sandbox.mjs";
 
 // The shared sources import their siblings without an extension, as the bundlers resolve them; this hook adds it (as the
 // unit tests in packages/shared/tests do), so the apps' own queries run here against staging.
@@ -63,8 +68,13 @@ const BUZZ = "20261217000000_buzz_students.sql";
 const S = (rel) => import(new URL(`packages/shared/src/${rel}`, ROOT));
 const { createEvent, getEvent, getOrganizationAccount, getOrganizationWithOwner, listEvents, listOwnerInvitations, listHandoverInvitations, listSavedEvents, respondToOrganizationHandover, respondToOrganizationOwnership, saveOrganizationAccount, setOrganizationAccountOwner, toggleEventSave, withdrawOrganizationHandover } = await S("queries/events.ts");
 const { getProfile } = await S("queries/profiles.ts");
-const { getFeedPost, listFeedPosts } = await S("queries/feed.ts");
-const { getPostPreviewsMany, listComments } = await S("queries/engagement.ts");
+const { getFeedPost, listFeedPosts, listReels } = await S("queries/feed.ts");
+const { addComment, getPostPreviewsMany, likePost, listComments, unlikePost, voteComment } = await S("queries/engagement.ts");
+const { toggleSaved } = await S("queries/saved.ts");
+const { followUser } = await S("queries/follows.ts");
+const { likeStory, listStories, markStorySeen } = await S("queries/stories.ts");
+const { sendMessage } = await S("queries/messages.ts");
+const { recordView } = await S("queries/stats.ts");
 const { confirmEmailChange } = await S("queries/auth.ts");
 const { CODE_REFUSED, authErrorMessage } = await S("auth.ts");
 const { reportContent } = await S("queries/moderation.ts");
@@ -93,8 +103,10 @@ const lit = (v) => (v === null || v === undefined ? "null" : `'${String(v).repla
 const val = async (q) => { const row = (await sql(q))[0]; return row ? row[Object.keys(row)[0]] : undefined; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-let failures = 0, passes = 0;
+let failures = 0, passes = 0, skips = 0;
 const ok = (n) => { passes++; console.log(`  ✓ ${n}`); };
+/** A step that was not run: said so, and counted apart from what passed. */
+const skip = (n, why) => { skips++; console.log(`  – SKIPPED, not run: ${n} (${why})`); };
 const fail = (n, e) => { failures++; console.log(`  ✗ ${n}: ${String(e?.message ?? e).split("\n")[0].slice(0, 500)}`); };
 async function check(name, fn) { try { await fn(); ok(name); } catch (e) { fail(name, e); } }
 const expect = (cond, message) => { if (!cond) throw new Error(message); };
@@ -108,6 +120,8 @@ async function counts() {
 const run = Date.now().toString(36);
 const accounts = [];
 console.log(`Staging project ${project.name} (${REF}): organization accounts and students' events (run ${run})${RESTORE ? ", restoring afterwards" : ""}`);
+const mail = await mailSandbox({ ref: REF, token: TOKEN });
+console.log(`  mail: ${mail.ok ? mail.why : `the step that sends an email is skipped: ${mail.why}`}`);
 
 // --- 82 on staging, as production takes it ---------------------------------------------------------------------------------
 const before = new Set((await sql("select name from public._migrations")).map((r) => r.name));
@@ -361,27 +375,53 @@ const orbitAs = async (c) => {
   const story = await c.from("stories").select("id").eq("id", orbit.story);
   if (story.error) throw new Error(story.error.message);
   const home = await listFeedPosts(c, {});
+  // The Reels feed is a function, and the Story tray a select with the author embedded: the apps' own reads of each.
+  const reels = await listReels(c, { limit: 50 });
+  const me = (await c.auth.getUser()).data.user?.id ?? null;
+  const tray = await listStories(c, me);
   return {
     listed: byAuthor.data.length, counted: byAuthor.count, byId: one ? 1 : 0, rows: bare.data.length,
     comment: comments.filter((x) => x.id === orbit.comment).length,
     face: previews[bobPost].likers.filter((x) => x.id === org.id).length,
     story: story.data.length,
+    reel: reels.filter((r) => r.sourceId === orbit.reel).length,
+    tray: tray.filter((x) => x.id === orbit.story).length,
     // Never a row with nobody on it, whoever reads.
     authorless: [...byAuthor.data, ...home.data, ...comments, ...(one ? [one] : [])].filter((x) => !x.author).length + bare.data.filter((x) => !x.author).length,
     inHome: home.data.filter((x) => x.author_id === org.id).length,
   };
 };
-const ALL = { listed: 1, counted: 1, byId: 1, rows: 1, comment: 1, face: 1, story: 1, authorless: 0 };
-const NONE = { listed: 0, counted: 0, byId: 0, rows: 0, comment: 0, face: 0, story: 0, authorless: 0 };
+// Its Reel stands beside its post: two rows by the author, one of them the post asked for by its id.
+const ALL = { listed: 2, counted: 2, byId: 1, rows: 1, comment: 1, face: 1, story: 1, reel: 1, tray: 1, authorless: 0 };
+const NONE = { listed: 0, counted: 0, byId: 0, rows: 0, comment: 0, face: 0, story: 0, reel: 0, tray: 0, authorless: 0 };
 const same = (got, want) => Object.keys(want).every((k) => got[k] === want[k]);
 await check("what it posted is read by students through the apps' own queries: its post in the feed and by its id, its comment and its face under a student's post, its Story; the following feed still answers", async () => {
   orbit.story = (await sql(`insert into public.stories (author_id, kind, image_url) values (${lit(org.id)}, 'photo', 'https://x.example/rehearsal-${run}.jpg') returning id`))[0].id;
+  // A Reel, written by the account itself: one video, in the shape the upload flow stores.
+  const reel = await org.c.from("feed_posts").insert({ author_id: org.id, kind: "reel", body: `Demo ${run}`, videos: [{ media_id: "11111111-1111-1111-1111-111111111111", playback_id: `pb${run}`, poster_url: null, width: 720, height: 1280, duration_seconds: 12 }] }).select("id").single();
+  expect(!reel.error, `its Reel: ${reel.error?.message}`);
+  orbit.reel = reel.data.id;
   await sql(`update public.profiles set liked_visibility = 'public' where id = ${lit(org.id)}`);
   const got = await orbitAs(cara.c);
-  expect(same(got, ALL) && got.inHome === 1, JSON.stringify(got));
+  expect(same(got, ALL) && got.inHome >= 1, JSON.stringify(got));
   // The feed of the people one follows goes through a function: the condition on the author must hold there too.
   const following = await listFeedPosts(cara.c, { following: true });
   expect(Array.isArray(following.data) && following.data.every((x) => x.author), "the following feed");
+});
+
+await check("staff hide the organization through the console's function: students read none of it through the same queries and its like is refused; shown again, all of it returns", async () => {
+  await rpc(staff.c, "events_console_set_organization", { p_org: orgId, p_status: "hidden", p_note: `Rehearsal ${run}` });
+  for (const [name, c] of [["Cara", cara.c], ["Bob", bob.c]]) {
+    const got = await orbitAs(c);
+    expect(same(got, NONE) && got.inHome === 0, `hidden, ${name} still reads: ${JSON.stringify(got)}`);
+  }
+  expect(same(await orbitAs(staff.c), ALL), "staff cannot read what they hid");
+  await rejects(likePost(cara.c, cara.id, "post", orbit.post), "not available");
+  await rpc(staff.c, "events_console_set_organization", { p_org: orgId, p_status: "active", p_note: `Rehearsal ${run}` });
+  const got = await orbitAs(cara.c);
+  expect(same(got, ALL) && got.inHome >= 1, `shown again, Cara reads: ${JSON.stringify(got)}`);
+  await likePost(cara.c, cara.id, "post", orbit.post);
+  await unlikePost(cara.c, cara.id, "post", orbit.post);
 });
 
 // --- A university address is kept ----------------------------------------------------------------------------------------------------
@@ -393,10 +433,15 @@ await check("its university address does not go back to an outside one: Auth is 
   // The account's own request, as the apps send it (they refuse an outside address before asking, so only someone going
   // around them gets here). Auth may send its email before it writes the pending address: on staging the mailer can be
   // what answers, so this answer is printed and the database's refusal is proved by the two requests that send no email.
-  const asked = await org.c.auth.updateUser({ email: ORG_EMAIL });
-  console.log(`    Auth's answer to the account: ${answer(asked.error)}`);
-  if (asked.error) console.log(`    …which the apps would word as: ${authErrorMessage(asked.error.message)}`);
-  expect(asked.error, "the account asked for an outside address and Auth took the request");
+  // It makes Auth email the account's made-up address: sent only where the mail is caught (scripts/mail-sandbox.mjs).
+  if (mail.ok) {
+    const asked = await org.c.auth.updateUser({ email: ORG_EMAIL });
+    console.log(`    Auth's answer to the account: ${answer(asked.error)}`);
+    if (asked.error) console.log(`    …which the apps would word as: ${authErrorMessage(asked.error.message)}`);
+    expect(asked.error, "the account asked for an outside address and Auth took the request");
+  } else {
+    skip("Auth's answer to the account's own request for an outside address", mail.why);
+  }
   // A pending change made by the admin API (no email): the rule on auth.users.email_change.
   const pending = await admin.auth.admin.generateLink({ type: "email_change_new", email: NEW_EMAIL, newEmail: ORG_EMAIL });
   console.log(`    Auth's answer to a pending change by the admin API: ${answer(pending.error)}`);
@@ -574,12 +619,75 @@ await check("…and what it posted closes with it: no post, comment, Story or fa
   expect(bobs?.author?.id === bob.id, "Bob's post went with it");
 });
 
+let studentsChat = null;
+await check("…and takes nothing new: a student's like, comment, reply, vote, save, report, follow, Story like and card in a chat are refused through the apps' own calls, and a view does not count", async () => {
+  studentsChat = await rpc(cara.c, "get_or_create_direct_conversation", { p_other_user_id: bob.id });
+  const card = (type, id) => ({ target_type: type, target_id: id, kind: type === "story" ? "story" : "post", path: `${type === "story" ? "/stories/" : "/posts/"}${id}`, title: null, caption: `Join us ${run}`, image_url: null, author: { id: org.id, name: "Rehearsal", avatar_url: null } });
+  const refused = "not available|no longer available|answering is gone|Comment not found|isn't available|row-level security";
+  const sent = [
+    ["a like of its post", () => likePost(cara.c, cara.id, "post", orbit.post)],
+    ["a comment on its post", () => addComment(cara.c, cara.id, "post", orbit.post, `Still on? ${run}`)],
+    ["a reply to its comment under a student's post", () => addComment(cara.c, cara.id, "post", bobPost, `When? ${run}`, orbit.comment)],
+    ["a vote on its comment", () => voteComment(cara.c, orbit.comment, 1)],
+    ["a save of its post", () => toggleSaved(cara.c, cara.id, "post", orbit.post)],
+    ["a report of its post", () => reportContent(cara.c, cara.id, { targetType: "post", targetId: orbit.post, reason: "spam" })],
+    ["a report of its comment", () => reportContent(cara.c, cara.id, { targetType: "comment", targetId: orbit.comment, reason: "spam" })],
+    ["a follow of the account", () => followUser(cara.c, cara.id, org.id)],
+    ["a like of its Story", () => likeStory(cara.c, cara.id, orbit.story)],
+    ["a card of its post in a chat", () => sendMessage(cara.c, { conversationId: studentsChat, senderId: cara.id, content: "", sharedPost: card("post", orbit.post) })],
+    ["a card of its Story in a chat", () => sendMessage(cara.c, { conversationId: studentsChat, senderId: cara.id, content: "", sharedPost: card("story", orbit.story) })],
+  ];
+  const through = [];
+  for (const [name, fn] of sent) {
+    try { await fn(); through.push(`${name}: accepted`); } catch (e) { if (!new RegExp(refused, "i").test(String(e?.message ?? e))) through.push(`${name}: ${e?.message ?? e}`); }
+  }
+  expect(through.length === 0, through.join("; "));
+  await recordView(cara.c, "post", orbit.post);
+  expect((await markStorySeen(cara.c, orbit.story)) === false, "its Story was marked seen");
+  const left = await val(`select (select count(*) from public.post_likes where user_id = ${lit(cara.id)} and target_id = ${lit(orbit.post)})
+    + (select count(*) from public.post_comments where user_id = ${lit(cara.id)}) + (select count(*) from public.saved_listings where user_id = ${lit(cara.id)})
+    + (select count(*) from public.post_comment_votes where user_id = ${lit(cara.id)}) + (select count(*) from public.follows where follower_id = ${lit(cara.id)} and followee_id = ${lit(org.id)})
+    + (select count(*) from public.story_likes where user_id = ${lit(cara.id)}) + (select count(*) from public.story_views where viewer_id = ${lit(cara.id)})
+    + (select count(*) from public.post_views where viewer_id = ${lit(cara.id)} and target_id = ${lit(orbit.post)})
+    + (select count(*) from public.messages where sender_id = ${lit(cara.id)} and shared_post is not null)
+    + (select count(*) from public.reports where reporter_id = ${lit(cara.id)} and target_id in (${lit(orbit.post)}, ${lit(orbit.comment)}))`);
+  expect(Number(left) === 0, `${left} rows were written`);
+});
+await check("…while a student's own post takes a like, a comment, a vote and a card as before, and the person it named is not refused", async () => {
+  await likePost(cara.c, cara.id, "post", bobPost);
+  const mine = await addComment(cara.c, cara.id, "post", bobPost, `Me too ${run}`);
+  expect(mine?.id && mine.author?.id === cara.id, "the comment did not come back with its author");
+  const bobs = (await sql(`select id from public.post_comments where user_id = ${lit(bob.id)} and target_id = ${lit(bobPost)} limit 1`))[0]?.id;
+  if (bobs) await voteComment(cara.c, bobs, 1);
+  await sendMessage(cara.c, { conversationId: studentsChat, senderId: cara.id, content: "", sharedPost: { target_type: "post", target_id: bobPost, kind: "post", path: `/posts/${bobPost}`, title: null, caption: "Bob's", image_url: null, author: { id: bob.id, name: "Bob", avatar_url: null } } });
+  await unlikePost(cara.c, cara.id, "post", bobPost);
+  // Ann, whom it named, still reads its post: her like is taken, and taken back.
+  await likePost(ann.c, ann.id, "post", orbit.post);
+  await unlikePost(ann.c, ann.id, "post", orbit.post);
+});
+
 if (withBuzzRule) {
   await check("closed again, it is refused Buzz just the same", async () => {
     const wrong = await buzzRefusals(org.c);
     expect(wrong.length === 0, wrong.join("; "));
   });
 }
+await check("the account opens again by its owner's road (named again, accepted, verified): hidden until the third, then students read all of it again and its post takes a like again", async () => {
+  await hourPassed();
+  await setOrganizationAccountOwner(org.c, annName);
+  expect(same(await orbitAs(cara.c), NONE), "named, not yet accepted: a student reads it");
+  expect((await respondToOrganizationOwnership(ann.c, orgId, true)) === "accepted", "not accepted");
+  expect(same(await orbitAs(cara.c), NONE), "accepted, not yet verified: a student reads it");
+  await rpc(staff.c, "events_console_set_organization", { p_org: orgId, p_verified: true, p_note: `Rehearsal ${run}` });
+  for (const [name, c] of [["Cara", cara.c], ["Bob", bob.c]]) {
+    const got = await orbitAs(c);
+    expect(same(got, ALL), `open again, ${name} reads: ${JSON.stringify(got)}`);
+  }
+  expect((await getProfile(cara.c, org.id))?.id === org.id, "its profile is still hidden");
+  expect((await val(`select status from public.events where id = ${lit(ev.org)}`)) === "scheduled", "its event still waits");
+  await likePost(cara.c, cara.id, "post", orbit.post);
+  await unlikePost(cara.c, cara.id, "post", orbit.post);
+});
 
 // --- Cleanup -----------------------------------------------------------------------------------------------------------------
 await check("everything made is deleted; every table's row count is as at the start", async () => {
@@ -598,6 +706,7 @@ await check("everything made is deleted; every table's row count is as at the st
     await sql(`delete from public.buzz_rate_log where user_id in (${ours})`).catch(() => undefined);
   }
   if (chat) await sql(`delete from public.conversations where id = ${lit(chat)}`);
+  if (studentsChat) await sql(`delete from public.conversations where id = ${lit(studentsChat)}`);
   await sql(`delete from public.events where id in (${events}) or author_id in (${ours})`);
   await sql(`delete from public.post_likes where user_id in (${ours})`);
   await sql(`delete from public.feed_posts where author_id in (${ours})`);
@@ -628,5 +737,5 @@ if (RESTORE) {
     expect((await val("select count(*)::int from information_schema.columns where table_schema = 'public' and table_name = 'events' and column_name = 'author_id'")) === 0, "events.author_id is still there");
   });
 }
-console.log(`${failures ? "✗" : "✓"} organization accounts and students' events on staging: ${passes} passed, ${failures} failed`);
+console.log(`${failures ? "✗" : "✓"} organization accounts and students' events on staging: ${passes} passed, ${failures} failed${skips ? `, ${skips} SKIPPED and not verified (it sends email: ${mail.why})` : ""}`);
 process.exit(failures ? 1 : 0);

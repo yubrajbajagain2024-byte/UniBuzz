@@ -21,12 +21,20 @@
 //
 // It ends with the owner stepping down, which closes the account again, and with what the organization posted on the
 // way closing with it: a student's Home and the post it commented on open without it (they broke, on a post with no
-// author to read, until migration 82 hid a closed organization's posts and comments with its profile).
+// author to read, until migration 82 hid a closed organization's posts and comments with its profile). A second
+// student keeps two tabs open from before the closing, Home and the organization's post: a like and a comment sent
+// from them afterwards are refused by the database and do not stay, and reloaded both are without the post.
 // STOP_AFTER="<words of a check's name>" ends the walk after that check and leaves the accounts as they then are.
+//
+// Two forms here make Auth send an email to a made-up address (the sign-up form, and the change of the sign-in address):
+// they are submitted only while the staging project's mail is caught by a sandbox and the site is a local build
+// (scripts/mail-sandbox.mjs). Otherwise each is reported as skipped, never as passed; the walk goes on, since the codes
+// of the change come from the account tool either way.
 import fs from "node:fs";
 import { execFileSync } from "node:child_process";
 import { chromium } from "playwright";
 import { totp } from "../../../supabase/tests/staging/mfa.mjs";
+import { mailSandbox } from "../../../scripts/mail-sandbox.mjs";
 
 const BASE = (process.env.BASE ?? "http://localhost:3062").replace(/\/$/, "");
 const PRODUCTION = "dskbzoqreandwwpxiplh";
@@ -41,9 +49,13 @@ if (S.url.includes(PRODUCTION)) throw new Error("The state file names production
 const A = S.accounts, ORG = S.ids.organization, ORG_NAME = A.org.name;
 fs.mkdirSync(SHOTS, { recursive: true });
 
-let failures = 0, passes = 0, production = 0;
+let failures = 0, passes = 0, production = 0, skips = 0;
 const notes = [];
 const ok = (n) => { passes++; console.log(`  ✓ ${n}`); };
+/** A step that was not run: said so, and counted apart from what passed. */
+const skip = (n, why) => { skips++; console.log(`  – SKIPPED, not run: ${n} (${why})`); };
+const mail = await mailSandbox({ ref: process.env.STAGING_SUPABASE_REF, token: process.env.SUPABASE_ACCESS_TOKEN, site: BASE });
+console.log(`  mail: ${mail.ok ? mail.why : `the forms that send an email are not submitted: ${mail.why}`}`);
 const fail = (n, e) => { failures++; console.log(`  ✗ ${n}: ${String(e?.message ?? e).split("\n")[0].slice(0, 400)}`); };
 // STOP_AFTER="<words of a check's name>" ends the walk after that check and leaves the accounts as they then are, for a
 // look at the app or the portal in that state (say "its account is open": verified, its owner in place, reading Orbit).
@@ -118,7 +130,8 @@ await check("the sign-up page offers Student or Organization, and the organizati
   for (const id of ["name", "kind", "universityId", "email", "password", "owner", "website", "phone", "address", "description", "services"]) expect(await page.locator(`#${id}`).count() === 1, `no field #${id}`);
   await shot(page, "01-signup-organization");
 });
-await check("a full form is taken and says a confirmation link was sent, or the mailer's limit is said in words", async () => {
+if (!mail.ok) skip("a full form is taken and says a confirmation link was sent, or the mailer's limit is said in words", mail.why);
+else await check("a full form is taken and says a confirmation link was sent, or the mailer's limit is said in words", async () => {
   const page = people.nobody;
   await page.fill("#name", `Form Club ${S.run}`);
   await page.selectOption("#kind", "club");
@@ -352,6 +365,11 @@ await check("an outside address is refused by the form itself; a university one 
   await form.locator("button[type=submit]").first().click();
   await form.getByText("Use an address at your own university's domain.").waitFor();
   await shot(page, "13-email-outside-refused");
+  // A university address makes Auth send its codes by email: asked through the form only where the mail is caught.
+  if (!mail.ok) {
+    skip("a university address asked through the form: what Supabase Auth answers", mail.why);
+    return;
+  }
   await form.locator("#new-email").fill(NEW_EMAIL);
   await form.locator("button[type=submit]").first().click();
   await page.waitForFunction(() => /We sent a code|Too many|invalid|rate limit|Error/i.test(document.querySelector('[data-testid="organization-email"]')?.innerText ?? ""), null, { timeout: 60000 });
@@ -543,6 +561,25 @@ await check("staff agree in place of the owner; the account goes back to Ann onc
   await shot(people.cara, "18-handover-by-staff-done");
 });
 
+// --- Two tabs a student keeps open from before the closing -------------------------------------------------------------------
+const STALE_WORDS = `Still on? ${S.run}`;
+const likeIn = (scope) => scope.locator('button[aria-label="Like"], button[aria-label="Unlike"]').first();
+let staleHome = null, stalePost = null;
+await check("before the closing, a student has Home, with the organization's post in the feed, and the post's own page open in two tabs", async () => {
+  const bob = await as("bob");
+  staleHome = await bob.context().newPage();
+  stalePost = await bob.context().newPage();
+  for (const tab of [staleHome, stalePost]) {
+    tab.setDefaultTimeout(45000);
+    tab.on("request", (r) => { if (r.url().includes(PRODUCTION)) production++; });
+  }
+  await open(staleHome, "/");
+  expect((await text(staleHome)).includes(POST_WORDS), "the organization's post is not on the student's Home");
+  await open(stalePost, orgPost);
+  expect((await text(stalePost)).includes(POST_WORDS), "the organization's post does not open for the student");
+  expect((await likeIn(stalePost).getAttribute("aria-pressed")) === "false", "the student had liked it already");
+});
+
 // --- The owner steps down ----------------------------------------------------------------------------------------------------
 await check("the owner steps down: the account is closed again, its event and its profile gone for students", async () => {
   const ann = await open(people.ann, `/organizations/${ORG}`);
@@ -576,9 +613,38 @@ await check("…and what it posted closes with it: a student's Home and the post
   await open(people.ann, orgPost);
   expect((await text(people.ann)).includes(POST_WORDS) && !(await errorScreen(people.ann)), "the person it named no longer reads its post");
 });
+await check("…and the two tabs opened before the closing take nothing to it: a like on the kept post and on the kept Home does not stay, a comment is not kept; reloaded, both are without the post", async () => {
+  // Neither tab was reloaded: each still shows the post, and what it sends meets the database's refusal.
+  expect((await text(stalePost)).includes(POST_WORDS) && (await text(staleHome)).includes(POST_WORDS), "a tab lost the post without a reload");
+  await likeIn(stalePost).click();
+  await stalePost.waitForTimeout(3500);
+  expect((await likeIn(stalePost).getAttribute("aria-pressed")) === "false", "the like stayed on, on the post's own page");
+  const box = stalePost.locator('textarea[aria-label="Write a comment"]').first();
+  if (!(await box.count())) await stalePost.locator('button[aria-label="Comment"]').first().click();
+  await box.waitFor();
+  await box.fill(STALE_WORDS);
+  await stalePost.locator('button[aria-label="Post comment"]').first().click();
+  await stalePost.waitForTimeout(3500);
+  note(`after the refused comment the post's page says: ${((await text(stalePost)).split("\n").find((l) => /not available|went wrong|try again|couldn't|could not/i.test(l)) ?? "(nothing about it)").trim().slice(0, 160)}`);
+  await shot(stalePost, "21-stale-post-refused");
+  // The card on Home: the nearest thing around the post's words that holds a heart.
+  const card = staleHome.getByText(POST_WORDS).first().locator('xpath=ancestor::*[.//button[@aria-label="Like" or @aria-label="Unlike"]][1]');
+  await likeIn(card).click();
+  await staleHome.waitForTimeout(3500);
+  expect((await likeIn(card).getAttribute("aria-pressed")) === "false", "the like stayed on, on Home");
+  await shot(staleHome, "21-stale-home-refused");
+  // Reloaded: Home without it, its page not found; and the person it named, who still reads it, finds no comment kept.
+  await open(staleHome, "/");
+  expect(!(await errorScreen(staleHome)) && !(await text(staleHome)).includes(POST_WORDS), "reloaded, Home still shows the post or did not open");
+  await open(stalePost, orgPost);
+  expect(await gone(stalePost), "reloaded, the post's page still opens for the student");
+  await open(people.ann, orgPost);
+  const forAnn = await text(people.ann);
+  expect(forAnn.includes(POST_WORDS) && !forAnn.includes(STALE_WORDS), "the comment sent from the kept tab was written");
+});
 
 await browser.close();
 console.log(`  ${production === 0 ? "✓" : "✗"} requests to production: ${production}`);
 if (notes.some((n) => n.startsWith("page error"))) for (const n of notes.filter((x) => x.startsWith("page error"))) console.log(`  ! ${n}`);
-console.log(`${failures || production ? "✗" : "✓"} organization accounts in a browser: ${passes} passed, ${failures} failed (screenshots in apps/web/e2e/screenshots/organization-accounts/)`);
+console.log(`${failures || production ? "✗" : "✓"} organization accounts in a browser: ${passes} passed, ${failures} failed${skips ? `, ${skips} SKIPPED and not verified (they send email: ${mail.why})` : ""} (screenshots in apps/web/e2e/screenshots/organization-accounts/)`);
 process.exit(failures || production ? 1 : 0);

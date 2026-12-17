@@ -3,6 +3,8 @@
 //
 //   BASE=http://localhost:3061 SUPABASE_ACCESS_TOKEN=… STAGING_SUPABASE_REF=<ref> node apps/web/e2e/signed-in-only.mjs
 //
+// mail: none. /signup and /forgot-password are opened and their password fields tried, never submitted; the accounts
+// are made by the admin API, which sends nothing, and the one form it submits is Log in.
 // with `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `NEXT_PUBLIC_SITE_URL=$BASE` of the staging project
 // in the site's environment, and 79 applied there (supabase/tests/staging/signed-in-only.mjs). PLAYWRIGHT_CHANNEL=chrome
 // uses the installed Chrome. Signed out: every student page sends the visitor to /login (remembering the page), the

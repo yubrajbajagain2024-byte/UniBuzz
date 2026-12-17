@@ -8,8 +8,13 @@
 // callback route, log in; Forgot password; the recovery link landing on /reset-password with its session in the fragment,
 // a mismatch refused, the password changed, the fragment gone from the address bar; the new password logs in and the old
 // does not; the same link again, the page opened by hand and a refused link through the callback all say what to do.
+//
+// Two forms here make Auth send an email to a made-up address (/signup and /forgot-password): they are submitted only
+// while the staging project's mail is caught by a sandbox and the site is a local build (scripts/mail-sandbox.mjs).
+// Otherwise each is reported as skipped, never as passed, and the account is made with the admin API instead.
 import { chromium } from "playwright";
 import { createClient } from "@supabase/supabase-js";
+import { mailSandbox } from "../../../scripts/mail-sandbox.mjs";
 
 const BASE = (process.env.BASE ?? "http://localhost:3061").replace(/\/$/, "");
 const REF = process.env.STAGING_SUPABASE_REF;
@@ -35,8 +40,11 @@ const run = Date.now().toString(36);
 const email = `web-auth-${run}@txstate.edu`;
 const password = `First-${run}-pass!`;
 const newPassword = `Second-${run}-pass!`;
-let failures = 0, passes = 0;
+let failures = 0, passes = 0, skips = 0;
 const ok = (n) => { passes++; console.log(`  ✓ ${n}`); };
+/** A step that was not run: said so, and counted apart from what passed. */
+const skip = (n, why) => { skips++; console.log(`  – SKIPPED, not run: ${n} (${why})`); };
+const mail = await mailSandbox({ ref: REF, token: TOKEN, site: BASE });
 const fail = (n, e) => { failures++; console.log(`  ✗ ${n}: ${String(e?.message ?? e).split("\n")[0].slice(0, 400)}`); };
 async function check(name, fn) { try { await fn(); ok(name); } catch (e) { fail(name, e); } }
 const expect = (cond, message) => { if (!cond) throw new Error(message); };
@@ -51,10 +59,16 @@ async function fresh() {
 }
 const text = (page) => page.locator("main").innerText();
 console.log(`Website at ${BASE} on staging ${project.name}: registration, login and recovery (run ${run})`);
+console.log(`  mail: ${mail.ok ? mail.why : `the forms that send an email are not submitted: ${mail.why}`}`);
 
 let userId = null;
 const first = await fresh();
-await check("/signup makes the account and says a confirmation link was sent (or that the mailer's limit was hit, in words)", async () => {
+if (!mail.ok) {
+  skip("/signup makes the account and says a confirmation link was sent (or that the mailer's limit was hit, in words)", mail.why);
+  const made = await admin.auth.admin.createUser({ email, password, email_confirm: false, user_metadata: { full_name: `Web ${run}` } });
+  if (made.error) throw new Error(made.error.message);
+  userId = made.data.user.id;
+} else await check("/signup makes the account and says a confirmation link was sent (or that the mailer's limit was hit, in words)", async () => {
   await first.page.goto(`${BASE}/signup`);
   await first.page.fill("#fullName", `Web ${run}`);
   await first.page.fill("#email", email);
@@ -104,7 +118,8 @@ await check("/login with the password signs in; a wrong password says they don't
   await page.waitForURL((u) => !u.pathname.endsWith("/login"), { timeout: 30000 });
   await ctx.close();
 });
-await check("/forgot-password, linked from /login, answers the same whether or not the account exists", async () => {
+if (!mail.ok) skip("/forgot-password, linked from /login, answers the same whether or not the account exists", mail.why);
+else await check("/forgot-password, linked from /login, answers the same whether or not the account exists", async () => {
   const { ctx, page } = await fresh();
   await page.goto(`${BASE}/login`);
   await page.getByRole("link", { name: "Forgot password?" }).click();
@@ -178,5 +193,5 @@ await check("no request went to production; the account is deleted", async () =>
     if (error) throw new Error(error.message);
   }
 });
-console.log(`${failures ? "✗" : "✓"} website auth and recovery on staging: ${passes} passed, ${failures} failed`);
+console.log(`${failures ? "✗" : "✓"} website auth and recovery on staging: ${passes} passed, ${failures} failed${skips ? `, ${skips} SKIPPED and not verified (they send email: ${mail.why})` : ""}`);
 process.exit(failures ? 1 : 0);
