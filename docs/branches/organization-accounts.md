@@ -220,6 +220,44 @@ password ask for "Email".
 - **The new read rule's cost was not measured.** `organization_author_visible()` is asked once for each post, comment
   and Story row read, as the block rule (`is_blocked_either_way()`) already is, and looks one profile up by its key.
   Staging's tables are small; nobody timed a feed on a large one with and without it.
+- **A like, a comment or a reply onto what a closed organization posted is still accepted: not fixed, the owner's
+  decision** (found 2026-12-16 after the fix; tried offline with temporary probes that were not kept: the like, the
+  comment and the reply in this repository's order and in production's, the rest in this repository's only). The fix
+  hides the rows from students; it does not refuse a write aimed at one. A student who still holds the id (a screen
+  opened before the account closed, the app's kept copy, an old link) can like and comment on the hidden post, save
+  and report it, and reply to or vote on the hidden comment under a student's post: `can_see_feed_post_id()` and
+  CampConnect Admin's `target_visible()` both run with the definer's rights and do not ask
+  `organization_author_visible()`. Nothing is revealed by it. The rows are the student's own,
+  read by the closed account, the person it named and staff, and by everyone again once the account opens. Closing
+  it means changing migration 82 in place once more (it is applied nowhere), which repeats the staging rehearsal.
+- **A screen that is already open keeps what it had** (read from the code on 2026-12-16 by a search of both apps;
+  not tried on a screen). Neither app keeps feed rows on disk or shares them between people, and neither refreshes a
+  list on its own: the website's Home, Reels and profile grids hold their rows until the page is opened again; the
+  app's For you until it is pulled down; the app's post screen shows its kept copy for 15 seconds, and for as long as
+  the network fails. A post's card shared into a chat is a copy stored on the message: it keeps the words, the
+  picture and the author's name, and a tap on it leads to "not found" (website) or "This post is no longer
+  available" (app). A student's reply under a hidden comment is shown as a comment of its own. For you pages by
+  position, so a row that disappears from an earlier page makes the next page skip one. A refused like goes back
+  without a message. None of it throws.
+- **What the fix was not rehearsed for on staging** (as of 2026-12-16; offline it was): a staff member hiding or
+  unverifying the organization through the console or the portal; its Reel in the Reels feed; its Story through the
+  apps' Story queries and the tray; the account opening again, by staff or by its owner's road; a list held on a
+  screen from before the closing, on the website and in the app; the app's own screens for a link to a hidden post or
+  Reel; a reply under a hidden comment; Saved, the Liked tab and a shared card; and `signed-in-only.mjs`, the portal's
+  and the business scripts after the queries' `!inner`. Covered there: the owner stepping down, the feed by author,
+  by id, Home's first page and the following feed, comments and their previews, the "Liked by" face, the Story row.
+- **Staging's built-in mailer was restricted by Supabase for bounced emails** (the owner, 2026-12-16), **and our own
+  test runs sent them.** Staging's Auth log (about one day is kept) shows five emails sent in the last 23 hours, all
+  "Change email address", all to made-up `…-club@txstate.edu` addresses of that day's rehearsals and browser
+  scenario: the university's real mail server refuses each. The steps that make Auth send to a made-up address:
+  `supabase/tests/staging/organization-accounts.mjs` (the change of address), `apps/web/e2e/organization-accounts.mjs`
+  (the sign-up form and the change-of-address form), `apps/web/e2e/password-recovery.mjs` and
+  `supabase/tests/staging/auth-recovery.mjs` (sign-up and Forgot password). No email-related test runs on staging
+  until it has a mailer that delivers to no real mail server ("Next steps"). Staging's Auth settings as read that day
+  (read-only): the built-in mailer, two emails an hour, confirmation required, both addresses confirm a change, codes
+  and links good for one hour, eight-digit codes; the Site URL and the redirect list name `localhost:3010` only (the
+  browser scenarios run on 3062); every template is a link, and "Change email address" prints no code although the
+  apps confirm that change by code.
 - **Buzz in the database is migration 83**, live on production since 2026-12-16 (applied alone, ahead of 82) and on
   `main` since PR #151: it refuses business and organization accounts at every Buzz function and server write. This
   branch has it from `main`, and adds the organization accounts' own checks to its suite
@@ -357,6 +395,28 @@ password ask for "Email".
 - An EAS update from this branch needs PR #142's packages first (docs/branches/mobile-expo-58-patches.md).
 
 ## Checks
+
+### The review after the fix (2026-12-16, evening; offline and read-only, nothing applied or changed anywhere)
+
+On the tree at `8178c90`. No setting of production or staging was changed, and no migration applied.
+
+- **Offline, the suite alone:** `supabase/tests/organization-accounts.test.mjs` now reads the organization's Reel
+  through `reels_feed()` beside the other five, and opens the account again by the owner's road (named again,
+  accepted, verified: hidden until the third, then everything back for students and its event scheduled again):
+  ✅ 220 in both orders, the rollback restoring 81 exactly. Not committed as of this writing; the whole `db:test` was
+  not run again (only this suite changed).
+- **Offline, probes that were not kept** (PGlite; the first in this repository's order only, the second in both): a
+  closed organization's content is absent from `reels_feed()`, `discover_feed()`, `discover_search_posts()` and
+  `following_posts()` for a student; a student's post loses the hidden comment from its count and keeps the hidden
+  like in its count; the hidden post's own engagement reads 0 and 0. Writes onto the hidden rows are accepted
+  ("Known gaps").
+- **Both apps' code read** for what a screen does with a row that is gone (a search by a second session, with file
+  and line for each; nothing was run): "Known gaps".
+- **Staging, read-only:** its Auth settings and its last day of Auth logs ("Known gaps", the mailer).
+- **Production, read-only, through the public sign-up settings every visitor's browser reads** (the app's public
+  key): email sign-in on and every other provider off, sign-up open, an email confirmation required. **Not read:**
+  its mail provider, templates, the change-of-address rule, rate limits, code lifetime, Site URL and redirect list.
+  Those need the owner's token for that one read ("Next steps").
 
 ### The fix for what a closed organization posted (2026-12-16; offline, then staging 22:44 to 22:59 UTC)
 
@@ -631,15 +691,22 @@ All on 2026-12-16, on the tree as it was then (`main` at `5b18ff1`, with migrati
 
 1. Done on 2026-12-16: the blocker fixed, with the offline suites and a staging rehearsal of that text ("Checks").
    Any further change to migration 82 repeats that rehearsal.
-2. The owner's read of production's Auth settings (their token, read-only): whether the "Change email address" email
-   prints the code, whether both addresses confirm, which sender. Changing the template waits on what that shows.
-3. **The test with a real mailbox stays pending until the email template and the mailer are ready** (the owner,
+2. The read of production's Auth settings (read-only, approved by the owner on 2026-12-16; it waits for a token
+   issued for that one read): the mail provider and sender, whether the "Change email address" email prints the
+   code, whether both addresses confirm, the limits, the code's lifetime, the Site URL and the redirect list.
+   Changing a template waits on what that shows.
+3. **A mailer for staging that reaches no real mail server, before any email-related test** ("Known gaps"): the
+   owner's choice and the owner's change to staging's settings. Until then the scripts' mail-sending steps are not
+   run.
+4. The owner's decision on the writes onto hidden content ("Known gaps"), then one more staging round for what the
+   fix was not rehearsed for there.
+5. **The test with a real mailbox stays pending until the email template and the mailer are ready** (the owner,
    2026-12-16). It is the one way left to see what Supabase Auth answers an account that asks it directly for the
    refused change of address (known gaps), and whether a code email goes out before that answer. It is also where a
    sign-up through the website's and the app's forms can be watched going through, which staging's mailer limit
    prevented on 2026-12-16.
-4. Each with the owner's approval, one at a time: a backup and 82 on production, applied alone, as the text
+6. Each with the owner's approval, one at a time: a backup and 82 on production, applied alone, as the text
    rehearsed in step 1 (83 is recorded after it, so `db:setup` would refuse it without `ALLOW_OUT_OF_ORDER=1`), the merge
    (which deploys both sites), the app's update (after PR #142's packages, which the owner is holding as of
    2026-12-16).
-5. Android and a real device, VoiceOver included: no session has looked at either.
+7. Android and a real device, VoiceOver included: no session has looked at either.
