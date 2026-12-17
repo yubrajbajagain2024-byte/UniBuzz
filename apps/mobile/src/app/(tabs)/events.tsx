@@ -33,7 +33,7 @@ const FLOAT = discoveryBarHeight("messages");
  * and Clear. The button opens EventFilterSheet (When, any number of event types, and Your interests) and counts the
  * choices in force. Official is what the campus's own calendars and its verified clubs, departments and organizations
  * publish (migration 61); Unofficial is what students post themselves, under their own name (migration 82). For you
- * ranks the official events for the person; the other two are time order under day headings. The floating "+" posts an
+ * ranks both for the person; the other two are time order under day headings. The floating "+" posts an
  * event: the person's own, or one for an organization they belong to. Everyone's events for someone without a campus;
  * the campus's clock for the times (lib/campus-time-zone).
  */

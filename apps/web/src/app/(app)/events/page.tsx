@@ -4,15 +4,15 @@ import { Bookmark, CalendarPlus, CalendarX2 } from "lucide-react";
 import {
   EVENT_DATE_FILTERS,
   EVENTS_PAGE_SIZE,
-  FOR_YOU_EVENTS_POOL,
   eventDateRange,
+  forYouEvents,
   getForYouContext,
   getSavedEventIds,
   getUniversityTimeZone,
   groupEventsByDay,
   isEventCategory,
   listEvents,
-  rankEvents,
+  listForYouEvents,
   type EventDateFilter,
   type EventSection,
   type EventSummary,
@@ -35,9 +35,11 @@ const WHEN = new Set<string>(EVENT_DATE_FILTERS.map((f) => f.value));
 
 /**
  * Events, the website's fourth tab (migration 61): For you, ranked for the signed-in student from their interests,
- * follows, saves and what is soon; Official (the campus calendars and verified organizations) and Unofficial (students'
- * own, migration 82), each in time order under day headings; all narrowed by the when and category pills and the search box. The campus is the student's own (every campus signed out). Everything is server-rendered from
- * the address, so a filtered view can be shared as a link.
+ * follows, saves and what is soon, official and students' events together (each card says whose it is); Official (the
+ * campus calendars and verified organizations) and Unofficial (students' own, migration 82), each in time order under
+ * day headings; all narrowed by the when and category pills and the search box. The campus is the student's own (every
+ * campus signed out). Everything is server-rendered from the address, so a filtered view can be shared as a link, and
+ * a new event is on the page the next time it is asked for (createEventAction revalidates it).
  */
 export default async function EventsPage({ searchParams }: { searchParams: Promise<{ [key: string]: string | string[] | undefined }> }) {
   const params = await searchParams;
@@ -64,10 +66,10 @@ export default async function EventsPage({ searchParams }: { searchParams: Promi
   let hasMore = false;
   let ctx: ForYouContext = {};
   if (view === "foryou") {
-    // For you ranks official events only: a student's own event is found under Unofficial.
-    const [pool, context] = await Promise.all([listEvents(supabase, { ...filters, official: true, limit: FOR_YOU_EVENTS_POOL }), user ? getForYouContext(supabase, user.id).catch(() => ({}) as ForYouContext) : Promise.resolve({} as ForYouContext)]);
+    // Every event the student may see is eligible, official or a student's own (the owner's request, 2026-12-17).
+    const [pool, context] = await Promise.all([listForYouEvents(supabase, filters), user ? getForYouContext(supabase, user.id).catch(() => ({}) as ForYouContext) : Promise.resolve({} as ForYouContext)]);
     ctx = context;
-    events = rankEvents(pool, ctx, nowMs);
+    events = forYouEvents(pool, ctx, nowMs);
   } else {
     // One row more than the page: whether there is a next page, without a count.
     const rows = await listEvents(supabase, { ...filters, official: view === "official", limit: EVENTS_PAGE_SIZE + 1, offset: (page - 1) * EVENTS_PAGE_SIZE });
@@ -104,7 +106,7 @@ export default async function EventsPage({ searchParams }: { searchParams: Promi
         <EmptyState
           icon={CalendarX2}
           title={narrowed ? "No events match" : view === "unofficial" ? "No student events yet" : "No upcoming events yet"}
-          description={narrowed ? "Try another day, category or search." : view === "unofficial" ? "Planning something? Post it: it shows here at once, under your name." : "Events from the campus calendars and verified organizations show up here as they are published."}
+          description={narrowed ? "Try another day, category or search." : view === "unofficial" ? "Planning something? Post it: it shows here at once, under your name." : view === "official" ? "Events from the campus calendars and verified organizations show up here as they are published." : "Events from the campus calendars, verified organizations and students show up here as they are published."}
           action={
             narrowed ? (
               <Link href={eventsHref({ view })} className={buttonClasses({ variant: "outline", size: "sm" })}>

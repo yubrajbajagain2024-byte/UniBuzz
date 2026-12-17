@@ -54,6 +54,32 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
 
 ## Open work, in priority order
 
+- **A published event that was not under Events** (2026-12-17; branch `events-appear-after-publishing`, a pull request
+  open, not merged; the website, the app and `packages/shared`, no migration). The owner published an event and did not
+  find it in the Events section. **Production's row was not read** (no session holds a production token), so which of
+  the causes below hid his event is not known from here; each was found in the code and is fixed on the branch.
+  **Found:** (1) in the app, the three lists read the database when they first open and on a pull, and nothing told
+  them an event was published, edited, cancelled or deleted on another screen: a new event was in none of them until
+  the app was restarted; (2) on both, the lists asked for events that start later or end later, so an event without an
+  end left every list the moment it started, and an all-day event posted for today without an end (what the app's form
+  sends) was never listed, while its own page said "Happening now"; (3) on both, For you asked for official events only
+  (the owner's rule of 2026-12-15), so a student's event was on Unofficial alone, and it took the 200 soonest official
+  events, which the calendars fill, so an organization's event a few weeks out never reached the ranking, not even for
+  its followers. **Not a fault:** the database saves a student's event as unofficial and scheduled on their campus, a
+  verified organization's as official and scheduled, a member's for a club staff have not verified as pending (its
+  members and staff see it), and refuses an organization account staff have not verified; the website's pages are
+  server-rendered and its publish action revalidates `/events`. **The branch:** the lists ask for what is not over by
+  the rule the pages already use (`unendedEventStarts`); For you takes every event the reader may see, official or a
+  student's, and asks for what people posted on its own (`listForYouEvents`, `forYouEvents`; the decision is revised in
+  [decisions.md](decisions.md)); the app's lists read again when an event is written
+  (`apps/mobile/src/lib/events-changed.ts`); [technical-reference.md](technical-reference.md), "Upcoming, and a new
+  event". **Checked:** the units, a new offline database suite that posts and reads with the apps' own queries under
+  row-level security, `npm run check` ([testing.md](testing.md)). **Not checked:** anything in a browser or the
+  simulator against a database (staging's saved token answered 401 on 2026-12-17), so that the real API reads the new
+  nested date filter as the suite's imitation does, and that the app's lists show a new event on the way back, are
+  proved by the code and the offline suites alone. **Open:** a staging run of both (a fresh staging token), the
+  owner's word to merge (it deploys both sites) and to publish the app's update to the testers' builds, and a read of
+  the owner's event on production if he wants its row checked (a fresh read-only token).
 - **Organization approvals, found from Users** (2026-12-17; branch `organization-approvals-in-users`, **merged as
   PR #155 on 2026-12-17 on the owner's word**, which deploys both sites; the staff app and `packages/shared` only, no
   migration; [history.md](history.md)). The owner signed an

@@ -269,8 +269,9 @@ export function organizationKindLabel(kind: string | null | undefined): string {
 }
 export const ORGANIZATION_KIND_VALUES = ORGANIZATION_KINDS.map((k) => k.value) as [OrganizationKind, ...OrganizationKind[]];
 /**
- * The Events tab's three pages: the ranked page (official events only), then in time order the official events (the
- * campus's calendars and verified organizations) and the unofficial ones (students' own).
+ * The Events tab's three pages: the ranked page (official and students' events together, each card saying whose it
+ * is), then in time order the official events (the campus's calendars and verified organizations) and the unofficial
+ * ones (students' own).
  */
 export const EVENT_SECTIONS = [
   { value: "foryou", label: "For you" },
@@ -290,7 +291,11 @@ export const ORGANIZATION_PHONE_MAX = 40;
 export const ORGANIZATION_ADDRESS_MAX = 240;
 /** A student posts at most this many events a day (the database refuses the next). */
 export const STUDENT_EVENTS_PER_DAY = 5;
-/** Events per page of the All list; For you ranks this many upcoming events at once. */
+/**
+ * Events per page of Official and Unofficial. For you asks for this many of the soonest official events and as many of
+ * what people posted (listForYouEvents), and shows at most this many once ranked (forYouEvents): a page's likes,
+ * comments and Going are read for 200 events in one call.
+ */
 export const EVENTS_PAGE_SIZE = 40;
 export const FOR_YOU_EVENTS_POOL = 200;
 /** How far ahead a feed sync takes events, and how far back it still updates them (an event that ran yesterday may be marked cancelled today). */

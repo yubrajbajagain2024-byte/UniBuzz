@@ -1,4 +1,4 @@
-import type { EventCategory } from "./constants";
+import { FOR_YOU_EVENTS_POOL, type EventCategory } from "./constants";
 import { addDays, dayKey, startOfDay, wallTimeOf, wallTimeToUtc } from "./events/time";
 
 export * from "./events/category";
@@ -122,6 +122,16 @@ export function eventEndMs(e: Pick<EventSummary, "starts_at" | "ends_at" | "all_
 
 export function isEventOver(e: Pick<EventSummary, "starts_at" | "ends_at" | "all_day">, nowMs: number): boolean {
   return eventEndMs(e) <= nowMs;
+}
+
+/**
+ * The latest instants an event without an end may have started at and be over by `nowMs`, by eventEndMs's rule: one
+ * for an event with hours, one for an all-day event. The lists ask the database for what started after them
+ * (listEvents), so an event its own page calls "Happening now" is in the lists too: before, one without an end left
+ * every list the moment it started, and an all-day one posted for today was never listed at all.
+ */
+export function unendedEventStarts(nowMs: number): { timed: number; allDay: number } {
+  return { timed: nowMs - DEFAULT_LENGTH_MS, allDay: nowMs - 86400_000 };
 }
 
 /**
@@ -264,9 +274,10 @@ export function eventScore(e: EventSummary, ctx: ForYouContext, nowMs: number): 
 
 /**
  * Upcoming events in For you order: by score, then time; what is over is left out; an event a calendar repeats (a daily
- * exhibit, a play's seven nights) appears once, at its best-scoring occurrence, since All events lists every one; among
- * the first five rows the same organization does not take a third row in a row while something else scores within a
- * point of it, so a busy club does not fill the top of the page.
+ * exhibit, a play's seven nights) appears once, at its best-scoring occurrence, since Official and Unofficial list
+ * every one; among the first five rows the same organization does not take a third row in a row while something else
+ * scores within a point of it, so a busy club does not fill the top of the page. Official and students' events are
+ * scored alike: a student's has no organization to follow or to be verified, and its card says whose it is.
  */
 export function rankEvents<T extends EventSummary>(events: T[], ctx: ForYouContext, nowMs: number): T[] {
   const scored = events
@@ -276,7 +287,8 @@ export function rankEvents<T extends EventSummary>(events: T[], ctx: ForYouConte
   const out: T[] = [];
   const titles = new Set<string>();
   const rest = scored.filter(({ e }) => {
-    const key = `${e.organization_id ?? e.feed_id ?? ""}|${e.title.trim().replace(/\s+/g, " ").toLowerCase()}`;
+    // Whose it is: the organization, the calendar, or the student (two students' "Study group" are two events).
+    const key = `${e.organization_id ?? e.feed_id ?? e.author_id ?? ""}|${e.title.trim().replace(/\s+/g, " ").toLowerCase()}`;
     if (titles.has(key)) return false;
     titles.add(key);
     return true;
@@ -291,6 +303,14 @@ export function rankEvents<T extends EventSummary>(events: T[], ctx: ForYouConte
     out.push(rest.splice(pick, 1)[0]!.e);
   }
   return out;
+}
+
+/**
+ * For you's page from its pool (listForYouEvents): ranked, and no longer than FOR_YOU_EVENTS_POOL, which is as many
+ * events as a page's likes, comments and Going are read for in one call.
+ */
+export function forYouEvents<T extends EventSummary>(pool: T[], ctx: ForYouContext, nowMs: number): T[] {
+  return rankEvents(pool, ctx, nowMs).slice(0, FOR_YOU_EVENTS_POOL);
 }
 
 /** Where an event lives on the website, for sharing. */

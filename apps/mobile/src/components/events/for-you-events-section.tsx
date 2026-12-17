@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, Text, View, type FlatList } from "react-native";
 import { useRouter } from "expo-router";
-import { eventDateRange, FOR_YOU_EVENTS_POOL, getForYouContext, listEvents, listOrganizations, rankEvents, type EventSummary, type ForYouContext, type Organization } from "@apartment-book/shared";
+import { eventDateRange, forYouEvents, getForYouContext, listForYouEvents, listOrganizations, type EventSummary, type ForYouContext, type Organization } from "@apartment-book/shared";
 import { Avatar } from "@/components/avatar";
 import { Icon } from "@/components/icon";
 import { ErrorBanner, Loading, useAppearingCells } from "@/components/ui";
@@ -15,6 +15,7 @@ import { supabase } from "@/lib/supabase";
 import { useTabBarInset } from "@/lib/tab-bar";
 import { useTabReselect } from "@/lib/tab-reselect";
 import { dismissInterestsPrompt, interestsPromptDismissed, onEventInterestsChanged } from "@/lib/event-interests";
+import { onEventsChanged } from "@/lib/events-changed";
 import { radius, space, textStyle } from "@/lib/theme";
 import { makeStyles, useColors } from "@/lib/theme-provider";
 import { EventCard, useToggleSavedEvent } from "./event-card";
@@ -27,13 +28,14 @@ const FEW_FOLLOWS = 3;
 const NO_CONTEXT: ForYouContext = {};
 
 /**
- * For you, the Events screen's first page: the campus's upcoming official events in the order the ranking puts them for this person
- * (rankEvents in packages/shared: picked interests, what they keep saving and opening, the organizations they follow,
- * how soon, how many others saved it), narrowed by the bar's filters like the All page. Signed out, or with nothing
- * known yet, it is soonest-and-most-saved first. Until interests are picked it asks once, in a single line that opens
- * Your interests and can be dismissed for good (lib/event-interests.ts); the filter sheet keeps Your interests after
- * that, and a save there re-ranks the page at once. While they follow few organizations, a row of the campus's to
- * follow sits at the top.
+ * For you, the Events screen's first page: the campus's upcoming events, official and students' own (each card says
+ * whose it is), in the order the ranking puts them for this person (rankEvents in packages/shared: picked interests,
+ * what they keep saving and opening, the organizations they follow, how soon, how many others saved it), narrowed by
+ * the bar's filters like the other two pages. Signed out, or with nothing known yet, it is soonest-and-most-saved
+ * first. Until interests are picked it asks once, in a single line that opens Your interests and can be dismissed for
+ * good (lib/event-interests.ts); the filter sheet keeps Your interests after that, and a save there re-ranks the page
+ * at once. An event published, edited or taken down on another screen is read again at once (lib/events-changed.ts).
+ * While they follow few organizations, a row of the campus's to follow sits at the top.
  */
 export function ForYouEventsSection({ active, topInset, onScroll, universityId, timeZone, q, dateFilter, categories }: EventsPageProps) {
   const colors = useColors();
@@ -48,8 +50,8 @@ export function ForYouEventsSection({ active, topInset, onScroll, universityId, 
     const now = Date.now();
     const range = eventDateRange(dateFilter, now, timeZone);
     const [events, ctx] = await Promise.all([
-      // Official events only (migration 82): what students post themselves has its own page, Unofficial.
-      listEvents(supabase, { universityId, official: true, from: iso(range.from), to: iso(range.to), categories, q: q || undefined, limit: FOR_YOU_EVENTS_POOL }),
+      // Every event the person may see is eligible, official or a student's own (the owner's request, 2026-12-17).
+      listForYouEvents(supabase, { universityId, from: iso(range.from), to: iso(range.to), categories, q: q || undefined }),
       me ? getForYouContext(supabase, me).catch(() => NO_CONTEXT) : Promise.resolve(NO_CONTEXT),
     ]);
     return { events, ctx, now };
@@ -61,6 +63,8 @@ export function ForYouEventsSection({ active, topInset, onScroll, universityId, 
   // Interests saved in Your interests (the prompt below, or the filter sheet): ranked again with them at once.
   const refreshQuery = query.refresh;
   useEffect(() => onEventInterestsChanged(() => void refreshQuery()), [refreshQuery]);
+  // An event published, edited or taken down on another screen: read the page again, so it is right on the way back.
+  useEffect(() => onEventsChanged(() => void refreshQuery()), [refreshQuery]);
   /** Whether this account dismissed the interests prompt on this phone (null until known, so it never flashes in). */
   const [promptDismissed, setPromptDismissed] = useState<boolean | null>(null);
   useEffect(() => {
@@ -76,7 +80,7 @@ export function ForYouEventsSection({ active, topInset, onScroll, universityId, 
   const ranked = useMemo(() => {
     if (!query.data) return [];
     const ctx: ForYouContext = { ...query.data.ctx, followedOrganizationIds: [...follows] };
-    return rankEvents(query.data.events, ctx, query.data.now);
+    return forYouEvents(query.data.events, ctx, query.data.now);
   }, [query.data, follows]);
 
   const inset = useMemo(() => listInset(topInset), [topInset]);

@@ -75,7 +75,7 @@ const ROLLBACK = "supabase/rollbacks/20261216000000_organization_accounts.down.s
 // Buzz is students' own (migration 83): later in the file order, live on production before 82.
 const BUZZ = "20261217000000_buzz_students.sql";
 const S = (rel) => import(new URL(`packages/shared/src/${rel}`, ROOT));
-const { createEvent, getEvent, getOrganizationAccount, getOrganizationWithOwner, listEvents, listOwnerInvitations, listHandoverInvitations, listSavedEvents, respondToOrganizationHandover, respondToOrganizationOwnership, saveOrganizationAccount, setOrganizationAccountOwner, toggleEventSave, withdrawOrganizationHandover } = await S("queries/events.ts");
+const { createEvent, getEvent, getOrganizationAccount, getOrganizationWithOwner, listEvents, listForYouEvents, listOwnerInvitations, listHandoverInvitations, listSavedEvents, respondToOrganizationHandover, respondToOrganizationOwnership, saveOrganizationAccount, setOrganizationAccountOwner, toggleEventSave, withdrawOrganizationHandover } = await S("queries/events.ts");
 const { getProfile } = await S("queries/profiles.ts");
 const { getFeedPost, listFeedPosts, listReels } = await S("queries/feed.ts");
 const { addComment, getPostPreviewsMany, likePost, listComments, unlikePost, voteComment } = await S("queries/engagement.ts");
@@ -91,7 +91,7 @@ const { createAvailabilityStore, isClosedAccountRefusal, isContentUnavailable } 
 const { watchOrganizationVisibility, ORGANIZATION_VISIBILITY_EVENT, ORGANIZATION_VISIBILITY_TOPIC } = await S("queries/organization-visibility.ts");
 const { refusedJoin } = await S("queries/presence.ts");
 const { shareFailureOf } = await S("share.ts");
-const { eventHost } = await S("events.ts");
+const { eventHost, startOfDay } = await S("events.ts");
 const { eventFormSchema, organizationSignUpMetadata, organizationSignUpSchema } = await S("schemas/events.ts");
 const { acceptBuzzGate, getBuzzFeed, getBuzzGate, getBuzzKarma, getBuzzMeta, getBuzzPostingStatus, getBuzzReplies, getBuzzThread, listMyBuzz, voteBuzzItem } = await S("buzz/queries.ts");
 const { buzzErrorMessage, isBuzzError, toBuzzError } = await S("buzz/helpers.ts");
@@ -286,6 +286,18 @@ await check("Official lists the organization's event and not the student's; Unof
   const unofficial = await listEvents(cara.c, { universityId: TX, official: false, q: run });
   expect(official.some((e) => e.id === ev.org) && !official.some((e) => e.id === ev.bob), `official: ${official.map((e) => e.title)}`);
   expect(unofficial.some((e) => e.id === ev.bob) && !unofficial.some((e) => e.id === ev.org), `unofficial: ${unofficial.map((e) => e.title)}`);
+});
+await check("from now on, through the API: an all-day event posted for today without an end is listed, and For you's pool holds the student's and the organization's events once each", async () => {
+  // What the app's form sends for "All day", today: the day's own midnight and no end. Until 2026-12-17 the lists asked
+  // only for events starting or ending later, and never showed it (supabase/tests/events-listing.test.mjs, offline).
+  const midnight = new Date(startOfDay(Date.now(), "America/Chicago")).toISOString();
+  const e = await createEvent(bob.c, eventFormSchema.parse({ title: `Bobcat day ${run}`, startsAt: midnight, category: "social", allDay: "on" }));
+  expect(e.all_day === true && e.ends_at === null && Date.parse(e.starts_at) <= Date.now(), JSON.stringify(e));
+  const from = new Date().toISOString();
+  const unofficial = await listEvents(cara.c, { universityId: TX, official: false, from, q: run });
+  expect(unofficial.some((x) => x.id === e.id) && unofficial.some((x) => x.id === ev.bob), `unofficial: ${unofficial.map((x) => x.title)}`);
+  const pool = await listForYouEvents(cara.c, { universityId: TX, from, q: run });
+  for (const id of [ev.org, ev.bob, e.id]) expect(pool.filter((x) => x.id === id).length === 1, `For you: ${pool.map((x) => x.title)}`);
 });
 await check("a saved event still comes with who posted it (the join inside a join)", async () => {
   await toggleEventSave(cara.c, cara.id, ev.bob);

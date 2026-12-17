@@ -1,6 +1,6 @@
 import type { EventCategory } from "../constants";
-import { EVENTS_PAGE_SIZE } from "../constants";
-import { affinityFrom, type EventOrganizationSummary, type EventPersonSummary, type EventSummary, type ForYouContext } from "../events";
+import { EVENTS_PAGE_SIZE, FOR_YOU_EVENTS_POOL } from "../constants";
+import { affinityFrom, unendedEventStarts, type EventOrganizationSummary, type EventPersonSummary, type EventSummary, type ForYouContext } from "../events";
 import type { EventFormInput, OrganizationDetailsInput, OrganizationFormInput } from "../schemas/events";
 import type { Client, Organization, ProfileSummary } from "../types/models";
 import { isMissingRelation } from "./profile-page";
@@ -33,7 +33,10 @@ function eventOf(row: EventQueryRow): EventSummary {
 
 export type EventFilters = {
   universityId?: string | null;
-  /** ISO instants: events starting in [from, to), plus those still running at `from`. */
+  /**
+   * ISO instants: events starting in [from, to), plus those still running at `from`: by their end, or without one for
+   * as long as eventEndMs takes them to run (two hours; an all-day event its whole day).
+   */
   from?: string;
   to?: string;
   category?: EventCategory | null;
@@ -43,6 +46,8 @@ export type EventFilters = {
   organizationId?: string;
   /** True: only official events (a campus calendar's and organizations'). False: only students' own. Unset: both. */
   official?: boolean;
+  /** True: only what people posted (organizations' and students' events), none of a calendar feed's. */
+  posted?: boolean;
   /** Only this student's own events (their profile's list). */
   authorId?: string;
   limit?: number;
@@ -67,13 +72,24 @@ export function eventsError(error: unknown): unknown {
 export async function listEvents(supabase: Client, filters: EventFilters = {}): Promise<EventSummary[]> {
   let query = supabase.from("events").select(EVENT_SELECT).order("starts_at", { ascending: true }).order("id", { ascending: true });
   if (filters.universityId) query = query.eq("university_id", filters.universityId);
-  if (filters.from) query = query.or(`starts_at.gte.${filters.from},ends_at.gte.${filters.from}`);
+  if (filters.from) {
+    const running = [`starts_at.gte.${filters.from}`, `ends_at.gte.${filters.from}`];
+    // An event without an end is still on for as long as its own page says so (eventEndMs): asked for here, or it
+    // would leave every list as it starts, and an all-day event would not be listed on its own day.
+    const fromMs = Date.parse(filters.from);
+    if (Number.isFinite(fromMs)) {
+      const open = unendedEventStarts(fromMs);
+      running.push(`and(ends_at.is.null,all_day.is.false,starts_at.gt.${new Date(open.timed).toISOString()})`, `and(ends_at.is.null,all_day.is.true,starts_at.gt.${new Date(open.allDay).toISOString()})`);
+    }
+    query = query.or(running.join(","));
+  }
   if (filters.to) query = query.lt("starts_at", filters.to);
   if (filters.category) query = query.eq("category", filters.category);
   if (filters.categories && filters.categories.length > 0) query = query.in("category", [...filters.categories]);
   if (filters.organizationId) query = query.eq("organization_id", filters.organizationId);
   if (filters.official === true) query = query.neq("source", "student");
   if (filters.official === false) query = query.eq("source", "student");
+  if (filters.posted === true) query = query.neq("source", "feed");
   if (filters.authorId) query = query.eq("author_id", filters.authorId);
   const q = filters.q?.trim();
   if (q) query = query.textSearch("tsv", q, { type: "websearch", config: "simple" });
@@ -86,6 +102,20 @@ export async function listEvents(supabase: Client, filters: EventFilters = {}): 
     throw eventsError(error);
   }
   return ((data ?? []) as unknown as EventQueryRow[]).map(eventOf);
+}
+
+/**
+ * For you's pool, which rankEvents then orders: the campus's soonest official events, and beside them what people
+ * posted, organizations and students alike, asked for on its own. One list by time filled up with the calendars'
+ * events of the coming days, so an organization's event a few weeks out never reached the ranking, not even for the
+ * people who follow it, and a student's event was not asked for at all (until 2026-12-17 For you was official events
+ * only). The database decides what the reader may see, as in every list: an organization's pending event shows to its
+ * own people alone. `filters` are the page's own (campus, dates, categories, search).
+ */
+export async function listForYouEvents(supabase: Client, filters: Omit<EventFilters, "official" | "posted" | "limit" | "offset"> = {}): Promise<EventSummary[]> {
+  const [official, posted] = await Promise.all([listEvents(supabase, { ...filters, official: true, limit: FOR_YOU_EVENTS_POOL }), listEvents(supabase, { ...filters, posted: true, limit: FOR_YOU_EVENTS_POOL })]);
+  const seen = new Set(official.map((e) => e.id));
+  return [...official, ...posted.filter((e) => !seen.has(e.id))];
 }
 
 export async function getEvent(supabase: Client, id: string): Promise<EventSummary | null> {
