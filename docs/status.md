@@ -54,7 +54,7 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
 
 ## Open work, in priority order
 
-- **The sign-up flow for students and professors** (2026-12-17; branch `signup-flow`, **a pull request open, not
+- **The sign-up flow for students and professors** (2026-12-17; branch `signup-flow`, **PR #158 open, not
   merged; migration 84 on no project**; [branches/signup-flow.md](branches/signup-flow.md) has what is built, what was
   checked and the release steps). Sign-up becomes role → account (the university shown from the email's domain, the
   address confirmed by a code) → studies → courses from the university's catalog → hometown and high school
