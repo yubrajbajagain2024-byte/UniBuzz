@@ -125,7 +125,7 @@ two-factor sign-in like the rest of the console.
 **Multi-campus.** Every event, feed and organization belongs to a university; every university has a time zone; the
 Events shows the signed-in student's campus. A new campus is a seed row with its zone.
 
-### Organization accounts and students' events (migration 82; as of 2026-12-16 not on production)
+### Organization accounts and students' events (migration 82; on production since 2026-12-17)
 
 **Two ways to sign up.** Sign-up has a Student | Organization choice (`/signup?as=organization`; the app's sign-up
 screen). An organization (a club, a student organization, a department or the university) gives its name, type,

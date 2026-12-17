@@ -528,17 +528,39 @@ which what was tapped leaves (`src/lib/content-availability.ts`).
   - *Production's Realtime was not looked at.* The announcement needs `realtime.send()` and the policies on
     `realtime.messages` that staging has (migration 82 asks for both with `to_regprocedure` / `to_regclass` and skips
     the announcement where they are missing: the content is then hidden as before, only not pushed to open screens).
-    A read-only look belongs to the step that applies 82 there.
+    A read-only look belongs to the step that applies 82 there. **Looked at on 2026-12-17, before 82 went live: both are there.**
 
-## The release (prepared 2026-12-17; nothing here has run on production)
+## The release (prepared, approved and run on 2026-12-17)
 
 The owner's brief of 2026-12-17: finish the original requirements without widening them, reuse the results already
 recorded, prepare every production step, and ask once for the whole release instead of once a step. Until that
 approval nothing below touches production, `main` or the testers' apps; PR #150 stays a draft and PR #142 as it is.
 **Approved by the owner on 2026-12-17 (about 09:00 UTC): every step below, in this order, without a further ask per
-step, stopping only for a failed check, a missing credential or a security risk. Not started as of that hour:** the
-Mac held no Resend API key, and the only production token on it was the spent one of 2026-12-16, which no session
-uses. Every step needs the fresh token, so none has run.
+step, stopping only for a failed check, a missing credential or a security risk.** The Resend API key and a fresh
+production token reached the Mac at 09:03 UTC, and the release ran from 09:07 UTC.
+
+### What ran on production (2026-12-17)
+
+1. **The look, 09:07 UTC.** 86 migrations recorded, 83 there, 82 absent; 9 accounts, no organization account;
+   `verify.mjs --live --except` 82: the same schema. Realtime has `realtime.send()` and `realtime.messages`, whose
+   two policies are the `presence:active` topic's. Auth's mail: Gmail's SMTP from a personal mailbox, "Change email
+   address" a link and no code, sign-up confirmation and both-address confirmation on.
+2. **The backup, 09:10 UTC.** `~/CampConnect-backups/2026-12-17-before-migration-82/`: 1,674 rows in 104 tables,
+   9 accounts, 108 files; all 218 checksums recomputed equal.
+3. **Migration 82, 09:10:43 UTC**, alone, in 1.3 s; every check of step 3 below passed (docs/migrations.md has them).
+   The rollback was not needed.
+4. **The mail, 09:13 UTC.** The key is a sending-only key, so Resend's API does not say whether the domain is
+   verified; instead one message went through Resend's SMTP from `noreply@unibuzz.win` to Resend's own test sink
+   (`delivered@resend.dev`; no person was written to) and was accepted. Then `scripts/mail-production.mjs --apply
+   --production`: host `smtp.resend.com`, port 465, sender `UniBuzz <noreply@unibuzz.win>`, "Change email address"
+   printing its code; read back, with confirmation at sign-up, both-address confirmation, the 8-digit codes, the
+   30 emails an hour and the Site URL as they were. What it replaced is kept in
+   `~/CampConnect-backups/2026-12-17-auth-mail-before-resend-….json` (no password in it). **Not yet seen: an email
+   of Auth's arriving in a real mailbox** (no session reads one, and no production account's mailbox is known to be
+   the owner's): the owner's two looks are in step 4 below.
+5. The merge and the app's update follow this commit; they are recorded by a docs-only pull request.
+
+The steps below are the plan as it was written before it ran.
 No blocker is known. Nothing was run again for this section except `npm run check`, a local bundle of the app and
 read-only looks (public DNS, EAS's lists, GitHub).
 
@@ -1242,7 +1264,7 @@ All on 2026-12-16, on the tree as it was then (`main` at `5b18ff1`, with migrati
    prevented on 2026-12-16.
 6. **The release, on one approval (the owner's brief of 2026-12-17):** "The release" above has the steps, what
    each checks and what only the owner can supply (a Resend API key, a fresh production token). Approved on
-   2026-12-17, about 09:00 UTC; waiting for those two credentials, nothing run.
+   2026-12-17, about 09:00 UTC, and run from 09:07 UTC: "The release", "What ran on production".
 7. Android and a real device, VoiceOver included: no session has looked at either. A device is also where the Story's
    heart can be tapped for its refusal ("Known gaps").
 8. With step 6's production step, read-only and first: whether production's Realtime has `realtime.send()` and takes
