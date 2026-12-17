@@ -524,3 +524,23 @@ its file in `branches/`.
   order), which holds those words to what the database takes. The branch was retired with the merge. Left: a run in a
   browser against a database (staging's saved token was refused that day), the owner's look on production, and an
   account whose sign-up could not keep its details going unmarked under Users ([status.md](status.md)).
+- **2026-12-17 11:52 UTC:** PR #156 (`events-appear-after-publishing`; Sunil, written by an AI session) merged on the
+  owner's word of that morning (merge once the staging run passes; merge `a73d93c`, no migration), deploying the
+  website and the Master Admin Portal: Vercel reported the portal's build done at 11:53 UTC and the website's at
+  11:54 UTC, and signed out the website's Log in answered 200, `/events` sent to Log in, and the portal's Log in
+  answered 200. The owner had published an event and not found it under Events. What it brought: the Events lists
+  keep an event without an end while it is on (an all-day one for its day), where they dropped it the moment it
+  started; For you ranks every event the reader may see, a student's and an organization's with the calendars'
+  (the owner's rule of 2026-12-15, official only, revised by him: [decisions.md](decisions.md)), and asks for what
+  people posted on its own, so the calendars' 200 soonest no longer crowd it out; the app's three lists read again
+  when an event is published, edited, cancelled or deleted, where they waited for a pull or a restart. Tests: five
+  unit tests, `supabase/tests/events-listing.test.mjs` (12 checks, production's order), and on staging before the
+  merge the API suite (39 passed, 1 skipped), the website in a browser (7 of 7) and the app on the simulator
+  ([testing.md](testing.md)). Production's row for the owner's own event was never read, so which cause hid it is
+  not known. The branch was retired with the merge.
+- **2026-12-17 11:57 UTC:** the app's update "Events: a published event shows at once, lists keep an event while it
+  is on, For you takes students' and organizations' events (PR #156)" published to the `preview` channel from the
+  owner's Mac at `a73d93c`, by the same approval: iOS group `36df8265` on runtime `13d1b42f…`, Android group
+  `f3d5f767` on runtime `cfe89d97…`, the runtimes of the testers' builds (`fingerprint:compare` matched the iPhone
+  build `02f69997` and the Android builds `0f72ddb9`, `acb51221` and `d3fb7af7`). Published with PR #142's packages
+  installed on the Mac, as the update before it; PR #142 itself was not touched. Not looked at on a tester's phone.
