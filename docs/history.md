@@ -479,3 +479,14 @@ its file in `branches/`.
   (`scripts/mail-production.mjs --apply --production`; the settings that decide who is confirmed untouched). Before
   it Resend accepted one message from that sender to its own test sink. The settings replaced are kept on the
   owner's Mac. Open that day: the owner's look at a real mailbox, and a DMARC record for `unibuzz.win`.
+- **2026-12-17 09:16 UTC:** PR #150 (`organization-accounts`) merged, by the same approval (merge `c888408`, its tree
+  the branch's at `86e37d2`), deploying the website and the Master Admin Portal; both production builds completed.
+  Seen after it, signed out: the website's public pages answer, every other page goes to Log in, and Sign up offers
+  "Register your organization"; the portal answers and sends its pages to its login; the API answers sign-up's three
+  calls and refuses the rest. No signed-in check ran against production.
+- **2026-12-17 09:20 UTC:** the app's update "Organization accounts and students' events (PR #150)" published to the
+  `preview` channel from the owner's Mac at `c888408`: iOS group `c1c76291` on runtime `13d1b42f…`, Android group
+  `92d7a8be` on runtime `cfe89d97…`, the runtimes of the testers' builds (`fingerprint:compare` matched both
+  minutes before; the Mac's installed packages are PR #142's, which stayed a draft and unmerged). The bundles name
+  production's project. After the release: every row count on production as before it but the migration's own row,
+  no organization account yet. The production token used for the release was for that release alone.

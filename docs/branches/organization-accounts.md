@@ -1,7 +1,8 @@
 # organization-accounts
 
 - **Owner:** Sunil. **As of 2026-12-16:** branched from `main` at `c390427`, with `main` at `5b18ff1` merged in the
-  same day (it brought migration 83); draft PR #150. Written by an AI session.
+  same day (it brought migration 83); PR #150, **merged 2026-12-17** (merge `c888408`) after migration 82 went live
+  ("The release"). Written by an AI session.
 - **Purpose:** organizations (clubs, departments, the university itself) get their own sign-up and login beside the
   student one, a profile like a student's, and official events; students may post events too, shown as unofficial.
   The owner's brief of 2026-12-15. It re-opens the decision of 2026-10-31 ("events come from two sources only"), at
@@ -558,7 +559,19 @@ production token reached the Mac at 09:03 UTC, and the release ran from 09:07 UT
    `~/CampConnect-backups/2026-12-17-auth-mail-before-resend-….json` (no password in it). **Not yet seen: an email
    of Auth's arriving in a real mailbox** (no session reads one, and no production account's mailbox is known to be
    the owner's): the owner's two looks are in step 4 below.
-5. The merge and the app's update follow this commit; they are recorded by a docs-only pull request.
+5. **The merge, 09:16:46 UTC.** PR #150 marked ready and merged (merge `c888408`); both production builds
+   completed. Signed out, the website's public pages answer, every other page goes to Log in, Sign up offers
+   "Register your organization", the portal answers; the API answers sign-up's three calls and refuses the rest.
+6. **The app's update, 09:20 UTC.** `fingerprint:compare` matched the testers' iOS and Android builds; published
+   from `main` at `c888408` to the `preview` channel: iOS group `c1c76291`, Android group `92d7a8be`, on the
+   testers' runtimes. PR #142 untouched.
+7. **After it.** Every row count on production as before the release but the migration's own row; no organization
+   account yet. The Resend key's file and the production token's file deleted from the Mac; the key itself stays
+   valid, since production's Auth signs in to Resend with it.
+
+**Open, and the owner's:** a password reset for his own account arriving from `noreply@unibuzz.win`; one organization
+signed up with a mailbox he controls, confirmed, and its address changed with both codes; this branch deleted and
+this file retired to docs/history.md.
 
 The steps below are the plan as it was written before it ran.
 No blocker is known. Nothing was run again for this section except `npm run check`, a local bundle of the app and
