@@ -490,3 +490,25 @@ its file in `branches/`.
   minutes before; the Mac's installed packages are PR #142's, which stayed a draft and unmerged). The bundles name
   production's project. After the release: every row count on production as before it but the migration's own row,
   no organization account yet. The production token used for the release was for that release alone.
+- **2026-12-17:** `organization-accounts` (Sunil, written by an AI session) retired after PR #150 (merge `c888408`)
+  and the docs-only PR #153 (merge `9c64bbe`), with `docs-organization-accounts-release`; both deleted at the owner's
+  word. What it brought: organization accounts beside students' (their own sign-up with any address, a named and
+  verified owner, a profile without Explore, class groups and Buzz, replies only in messages); Orbit by the account's
+  confirmed address (a university address posts and interacts, another reads and posts events; a university address
+  is kept, `organization_email_guard()`); a change of address confirmed by typed codes from both addresses; a
+  hand-over that takes the person named and the owner in place, or staff for the owner; Events in three tabs with
+  students' own, unofficial events and who posted each; a closed organization's content closing with it
+  (`organization_author_visible()`, the write rule with `hint = 'content_unavailable'`, the closing announced once
+  over Realtime so open screens drop it, "no longer available … Nothing was sent."); the staff views, with the
+  portal's Content → Organizations; migration 82 and its rollback; `scripts/mail-sandbox.mjs` (staging's mail caught
+  by a sandbox, and the guard that no test sends without asking it) and `scripts/mail-production.mjs` (production's
+  mail through Resend). Tests: `organization-accounts.test.mjs` (284 checks, both orders) and the rest of `db:test`
+  (78 suites), the unit tests in `packages/shared`, the account-access and test-mail guards, staging through the
+  apps' own code (`supabase/tests/staging/organization-accounts.mjs`, 41 passed and 1 skipped on the final text),
+  the website's and the portal's browser checks, three Maestro flows on an iPhone simulator. Left open: the owner's
+  two looks with real mailboxes (an email of Auth's arriving; an organization's change of address by its own
+  request, both codes: never seen leaving Auth, the sandbox's free plan taking one email at a time); a DMARC record
+  for `unibuzz.win` and Resend's daily limit; Android, a physical device and VoiceOver; an opening the app missed
+  shows after a restart; a card of a closed organization's post already in a chat keeps its snapshot; the portal's
+  audit page names an organization's actions by their code names. Its file's last version, with every check and
+  known gap: `git show 9c64bbe:docs/branches/organization-accounts.md`.
