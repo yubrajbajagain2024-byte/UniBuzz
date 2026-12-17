@@ -54,7 +54,7 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
 
 ## Open work, in priority order
 
-- **Organization approvals, found from Users** (2026-12-17; branch `organization-approvals-in-users`, PR open, **not
+- **Organization approvals, found from Users** (2026-12-17; branch `organization-approvals-in-users`, PR #155 open, **not
   merged, so not on production**; the staff app and `packages/shared` only, no migration). The owner signed an
   organization up on production after the release and found no way to review or approve it from the portal's Users
   page. What was true: the review existed (Support → Requests, and Content → Organizations), but nothing under Users
