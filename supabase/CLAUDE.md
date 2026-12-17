@@ -24,6 +24,11 @@ migration's production status is in [docs/migrations.md](../docs/migrations.md).
   returns when it opens again. A new table whose rows students read under their author's name takes the same policy, or
   a closed organization's row reaches a screen without its author; a function that hands out a name with the definer's
   rights asks it too (`can_view_profile_section()` does, for "Liked by").
+  **Hidden, it takes nothing new:** a like, comment, reply, vote, save, view, report, card in a chat or follow aimed at
+  it by a person who may not read it is refused by a `<table>_block_hidden_organization` trigger
+  (`block_hidden_organization_writes()`, which asks `organization_target_visible()`); its owner and staff pass, and
+  taking something back is never refused. A new table that holds an interaction with a post, a comment, a Story or an
+  account takes the trigger: the older checks (`can_see_feed_post()`, `target_visible()`) do not know this rule.
   **Orbit by address:** an organization posts and interacts on Orbit only while its account's confirmed address is at
   its own campus's domain (`organization_orbit_ok()`); otherwise it reads. A new table that holds an Orbit post or
   interaction takes the `*_block_organization_orbit` trigger (`block_organization_orbit_writes()`; events' likes and
@@ -105,7 +110,7 @@ Supabase's `auth` and `storage` schemas.
   app's own code (it applies 62 on staging when missing); `calls-paused.mjs`, every new call
   refused and open calls ended (it applies 66 on staging when missing); `auth-recovery.mjs`, sign-up, confirmation,
   login and password recovery through Supabase Auth and the apps' own code (links made with the
-  admin API; staging's built-in mailer allows two emails an hour); and
+  admin API; its three calls that send an email run only while staging's mail is caught, see below); and
   `ad-delivery.mjs`, an ad from a business's sign-up to students' first pages through the apps' own code, with
   `--keep` to leave the campaigns live three hours for the website (`apps/web/e2e/sponsored-ads.mjs`) and a phone
   (`student <label>` makes a fresh student per device, since impressions and clicks count once per student, ad and
@@ -144,6 +149,15 @@ Supabase's `auth` and `storage` schemas.
   migration that went live ahead of the release (58 to 61) to be applied on staging first.
   Staging's `media_jobs` and `platform_activity_daily` (pg_cron's count of the day's activity, every 15 minutes) grow
   on their own: leave them out of row-count comparisons.
+- **No test sends an email to an address nobody owns.** Test accounts use made-up addresses at a real domain, which
+  bounce: Supabase restricted staging's built-in mailer for it on 2026-12-16. A step that makes Auth send one (a
+  sign-up, a reset request, a change of address, a code, an invitation; by a call or by submitting a form) first asks
+  `mailSandbox()` in `scripts/mail-sandbox.mjs`, which passes only while the project's custom SMTP is Mailtrap's Email
+  Sandbox (it catches everything and delivers nothing) and never for production; otherwise the step is reported as
+  skipped, never as passed. Make accounts and links with the admin API (`createUser`, `generateLink`), which sends
+  nothing. `npm run check` fails on a script that sends without asking (`scripts/check-test-mail.mjs`). Never point a
+  test at production's mail provider. `node scripts/mail-sandbox.mjs` reports staging's state; `--apply` and
+  `--remove` change staging's Auth settings and need the owner's word.
 
 ## Production
 

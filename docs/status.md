@@ -73,7 +73,12 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
   hidden. What an organization account posted now shows only where its profile does (migration 82, changed in place
   once more), and the feed's queries ask for the author as a condition; offline suites pass, 82 as changed was
   rehearsed on staging again (34/34, the website 32/32, a student's Home seen opening in the app) and staging left as
-  found. Still not seen at all: a sign-up through the forms going through (staging's mailer limit), a real
+  found. A review after that fix found the hidden content still took writes (a like, a comment, a save, a report, a
+  card in a chat, a follow, from a screen that kept the id): closed the same evening in migration 82 itself, by a
+  trigger on each table that holds an interaction; offline suites pass, **that text is not rehearsed on staging yet**.
+  Staging's built-in mailer was restricted by Supabase for bounced emails that our own test runs sent: test scripts
+  now send an email only while the project's mail is caught by a sandbox, and staging's move to Mailtrap's Email
+  Sandbox waits for its SMTP login. Still not seen at all: a sign-up through the forms going through (staging's mailer limit), a real
   mailbox, Android, a device. State, open choices and gaps: [branches/organization-accounts.md](branches/organization-accounts.md).
 - **Signed in only and private uploads: follow-ups** (live since 2026-12-14, [history.md](history.md)): a recheck that
   old photo addresses stay refused signed out (the owner has the details); videos keep public Mux playback (signed

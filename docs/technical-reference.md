@@ -148,7 +148,11 @@ stepped down, staff unverified or hid its organization) keeps its rows, but stud
 Reels, Stories and comments are read only where its profile is (`organization_author_visible()`, a restrictive read
 policy on `feed_posts`, `post_comments` and `stories`), and so are its name under a post as "Liked by" and the parts
 of its profile (`can_view_profile_section()`). The person it named and staff still read them, as they read the
-profile; everything returns when the account opens again. The feed's and the comments' queries ask for the author as
+profile; everything returns when the account opens again. Hidden, it takes nothing new either: a like, a comment, a
+reply, a vote, a save, a view, a report, a card of it sent into a chat or a follow of the account, from anyone who
+may not read it, is refused as the row is written (`block_hidden_organization_writes()`, a trigger on `post_likes`,
+`post_comments`, `post_comment_votes`, `saved_listings`, `post_views`, `story_likes`, `story_views`, `reports`,
+`follows` and `messages`), which is what a screen opened before the closing meets; taking something back still works. The feed's and the comments' queries ask for the author as
 a condition of the row (`FEED_POST_SELECT` and `COMMENT_SELECT`, `!inner`), so a screen is never handed a post or a
 comment with nobody on it. Not hidden: a post's like count still includes the closed account's like, and a
 notification already delivered keeps the words it was written with.

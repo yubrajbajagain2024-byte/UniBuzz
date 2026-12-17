@@ -131,7 +131,7 @@ and "Next steps".
 
 | Part | State |
 | --- | --- |
-| Migration 82, `20261216000000_organization_accounts.sql`, with its rollback | Written. Rehearsed on staging seven times and rolled back each time. The last four (2026-12-16) had the kept university address and the two-person hand-over, on top of migration 83 as production will take it; the seventh (19:00 to 19:02 UTC, 32 of 32) ran the text as changed in place that day (`ed4401c`: the hand-over's hour counted in `organization_handover_asks`). Applied on staging three more times that day for the two looks at the screens and rolled back with 83 each time. **Changed in place once more that day** (what students read of a closed organization: "Known gaps", the first entry) and rehearsed as that text an eighth time (22:45 to 22:47 UTC, 34 of 34), then applied once more for the screens and rolled back with 83 at 22:59 UTC: **applied nowhere** |
+| Migration 82, `20261216000000_organization_accounts.sql`, with its rollback | Written. Rehearsed on staging seven times and rolled back each time. The last four (2026-12-16) had the kept university address and the two-person hand-over, on top of migration 83 as production will take it; the seventh (19:00 to 19:02 UTC, 32 of 32) ran the text as changed in place that day (`ed4401c`: the hand-over's hour counted in `organization_handover_asks`). Applied on staging three more times that day for the two looks at the screens and rolled back with 83 each time. **Changed in place once more that day** (what students read of a closed organization: "Known gaps", the first entry) and rehearsed as that text an eighth time (22:45 to 22:47 UTC, 34 of 34), then applied once more for the screens and rolled back with 83 at 22:59 UTC. **Changed in place a third time that evening** (what a closed organization posted takes nothing new: "Known gaps"), offline only so far: the text in the repository is not the text staging rehearsed, until the rehearsal in "Next steps". **Applied nowhere** |
 | `supabase/tests/organization-accounts.test.mjs` (in `db:test`) | See "Checks" |
 | `packages/shared` (types, schemas, queries, `eventHost`, the email change, `usesBuzz`; `account-access.ts`: what an account opens and the notices' words) | Written; unit tests in `packages/shared/tests/organization-accounts.test.mjs` |
 | Website | Written; typechecks, lints and builds. Seen in a browser against staging on 2026-12-16, before the fixes (23 of 23 checks) and after them (31 of 31: the fixes, the organization's own post, like and comment, and a hand-over declined, kept and refused; "Checks"). A student's Home and a post's page broke once an organization that had posted or commented was closed again: fixed, and seen fixed in the browser the same day (32 of 32, the last check; "Known gaps", "Checks") |
@@ -220,16 +220,37 @@ password ask for "Email".
 - **The new read rule's cost was not measured.** `organization_author_visible()` is asked once for each post, comment
   and Story row read, as the block rule (`is_blocked_either_way()`) already is, and looks one profile up by its key.
   Staging's tables are small; nobody timed a feed on a large one with and without it.
-- **A like, a comment or a reply onto what a closed organization posted is still accepted: not fixed, the owner's
-  decision** (found 2026-12-16 after the fix; tried offline with temporary probes that were not kept: the like, the
-  comment and the reply in this repository's order and in production's, the rest in this repository's only). The fix
-  hides the rows from students; it does not refuse a write aimed at one. A student who still holds the id (a screen
-  opened before the account closed, the app's kept copy, an old link) can like and comment on the hidden post, save
-  and report it, and reply to or vote on the hidden comment under a student's post: `can_see_feed_post_id()` and
-  CampConnect Admin's `target_visible()` both run with the definer's rights and do not ask
-  `organization_author_visible()`. Nothing is revealed by it. The rows are the student's own,
-  read by the closed account, the person it named and staff, and by everyone again once the account opens. Closing
-  it means changing migration 82 in place once more (it is applied nowhere), which repeats the staging rehearsal.
+- **A write aimed at what a closed organization posted was still accepted: fixed** (found 2026-12-16 after the read
+  fix, offline; fixed the same day on the owner's word, in migration 82 itself, which is applied nowhere). Hiding the
+  rows did not refuse a write aimed at one: a student who still held the id (a screen opened before the account
+  closed, the app's kept copy, an old link) could like, comment on, save and report the hidden post, reply to and
+  vote on the hidden comment, follow the hidden account, and send a card of its post or Story into a chat, where
+  `guard_message_story_card()` filled the card in with the account's name and picture. The older checks
+  (`can_see_feed_post()`, CampConnect Admin's `target_visible()`) run with the definer's rights and know nothing of
+  the organization rule.
+  - *The rule now:* `block_hidden_organization_writes()`, a trigger `<table>_block_hidden_organization` on
+    `post_likes`, `post_comments`, `post_comment_votes`, `saved_listings`, `post_views`, `story_likes`, `story_views`,
+    `reports`, `follows` and `messages`, asks as the row is written whether its writer may read what it points at
+    (`organization_target_visible()`: a post, a comment with the post it stands under, a Story; a follow asks about
+    the account). Refused: the like, the comment, the reply (to its comment, or to anyone's comment under its post),
+    the vote, the save, the report of a post, comment or Story (in Trust & Safety's own words, "That content isn't
+    available."), the Story like, the card, the follow. A view is dropped without a word. Nothing of an earlier
+    migration is replaced; the rollback drops the ten triggers and the two functions.
+  - *What it leaves alone, on purpose:* the account, the person it named and staff read hidden content and so pass
+    (staff's own report of a hidden post still reaches the queue, and a report made while the account was open stays
+    theirs to answer); every write aimed at a student's content; taking a like, a save, a vote or a follow back, and
+    deleting one's own comment under the hidden post (deletes are never asked); a report of the account's profile or
+    of a message it sent, which the reader still holds; an event's likes, comments and "going", which the events'
+    own read rule already refuses once the organization closes. A write with nobody signed in behind it (the
+    database's owner, the server) is not asked.
+  - *What holds it:* the offline suite, in this repository's order and in production's: open, all eleven writes are
+    accepted and both views count; hidden by staff, none is and no view counts; shown again, all are; after the
+    owner steps down each is refused by name, nothing is written, four reports are refused, a student's own post
+    takes everything as before, the person it named and staff pass, Bob takes back what he gave; open again by the
+    owner's road, all eleven are accepted again. Run against migration 82 as it was committed before, 38 of these
+    checks fail. **Not yet run on staging** ("Next steps"): the rehearsal script has the checks, through the apps' own
+    calls (`likePost`, `addComment`, `voteComment`, `toggleSaved`, `reportContent`, `followUser`, `likeStory`,
+    `sendMessage`, `recordView`, `markStorySeen`).
 - **A screen that is already open keeps what it had** (read from the code on 2026-12-16 by a search of both apps;
   not tried on a screen). Neither app keeps feed rows on disk or shares them between people, and neither refreshes a
   list on its own: the website's Home, Reels and profile grids hold their rows until the page is opened again; the
@@ -238,7 +259,8 @@ password ask for "Email".
   picture and the author's name, and a tap on it leads to "not found" (website) or "This post is no longer
   available" (app). A student's reply under a hidden comment is shown as a comment of its own. For you pages by
   position, so a row that disappears from an earlier page makes the next page skip one. A refused like goes back
-  without a message. None of it throws.
+  without a message. None of it throws. Since the write rule above, a tap on such a kept row is refused by the
+  database; what the screens then say was not looked at.
 - **What the fix was not rehearsed for on staging** (as of 2026-12-16; offline it was): a staff member hiding or
   unverifying the organization through the console or the portal; its Reel in the Reels feed; its Story through the
   apps' Story queries and the tray; the account opening again, by staff or by its owner's road; a list held on a
@@ -253,7 +275,17 @@ password ask for "Email".
   `supabase/tests/staging/organization-accounts.mjs` (the change of address), `apps/web/e2e/organization-accounts.mjs`
   (the sign-up form and the change-of-address form), `apps/web/e2e/password-recovery.mjs` and
   `supabase/tests/staging/auth-recovery.mjs` (sign-up and Forgot password). No email-related test runs on staging
-  until it has a mailer that delivers to no real mail server ("Next steps"). Staging's Auth settings as read that day
+  until it has a mailer that delivers to no real mail server ("Next steps"). **The owner's decision (2026-12-16):**
+  Mailtrap's Email Sandbox through custom SMTP for staging, never production's mail provider for automated tests,
+  and safeguards in every script that sends. **Done in the code:** `scripts/mail-sandbox.mjs` answers whether a
+  project's mail is caught (its custom SMTP host is the sandbox's; production never passes; a browser script also
+  needs a local build of the site); each of those steps asks it and is otherwise reported as skipped, never passed,
+  the account being made by the admin API so the rest still runs; `apps/mobile/e2e/run.sh` asks it for a flow marked
+  `# sends-email` (`05-password-recovery.yaml`); and `npm run check` fails on a test script that sends without asking
+  (`scripts/check-test-mail.mjs`, tried on a probe script and a probe flow, which it refused). **Not done:** staging's
+  settings are unchanged, since the sandbox's SMTP login is not on this Mac; `node scripts/mail-sandbox.mjs --apply`
+  sets it (host fixed to the sandbox's, the emails allowed an hour set explicitly, the local test sites added to the
+  redirect list) and was not run. Read-only it answers today: not caught, the built-in mailer. Staging's Auth settings as read that day
   (read-only): the built-in mailer, two emails an hour, confirmation required, both addresses confirm a change, codes
   and links good for one hour, eight-digit codes; the Site URL and the redirect list name `localhost:3010` only (the
   browser scenarios run on 3062); every template is a link, and "Change email address" prints no code although the
@@ -395,6 +427,40 @@ password ask for "Email".
 - An EAS update from this branch needs PR #142's packages first (docs/branches/mobile-expo-58-patches.md).
 
 ## Checks
+
+### The write rule and the mail safeguards (2026-12-16, late evening; offline only, nothing applied or changed anywhere)
+
+On the tree after `119dab8`, with what was committed afterwards. Production and staging were not touched: no setting
+changed, no migration applied, no email sent. Staging was read once (its Auth settings, by `scripts/mail-sandbox.mjs`).
+
+- **`supabase/tests/organization-accounts.test.mjs` alone, both orders:** ✅ 266, the rollback restoring 81 exactly (46
+  more than before: the eleven writes accepted while open and both views counting; none accepted and no view counting
+  while staff hide it; all accepted again when shown; each of the eleven refused by name after the owner steps down,
+  nothing written, four reports refused in Trust & Safety's words; a student's own post taking everything and its
+  report reaching the queue; the person it named and staff passing, an earlier report still open; Bob taking back
+  his like, save and follow; the ten triggers there and the two functions closed to every API role; all eleven
+  accepted again once the account is open by the owner's road). **Run against migration 82 as committed at
+  `119dab8`, 38 of them fail** (19 in each order), a Story card among the writes that went through.
+- **`npm run db:test`:** ✅ 78 suites, 3249 checks, 0 failures, exit 0, 2026-12-16 (one run of the whole script, 38 minutes, `npm run check`
+  running beside it for part of it). A comment in migration 82 was reworded while it ran; the suite alone passed
+  again on the final text (266, both orders).
+- **`npm run test:shared`:** ✅ 358/358. **`npm run test:moderation`:** ✅ 429/429.
+- **`npm run check`:** ✅ 9/9 tasks (typecheck, lint and build of every app; three from turbo's cache) and four guards: the route guard, images, 55 account-access rules, and the new test-mail guard.
+- **The mail guard** (`node scripts/check-test-mail.mjs`, now part of `npm run check`): ✅ four scripts ask the sandbox
+  before sending, two say why they send nothing, one app flow is marked, six checks of the rule itself; with a probe
+  script that calls `auth.signUp()` without asking and a probe flow that taps "Send reset link" unmarked, it fails on
+  both (the probes were deleted). `node scripts/mail-sandbox.mjs`, read-only, against staging: not caught, the
+  built-in mailer, two emails an hour (exit 1), which is why every mail step would be skipped there today.
+- **Security checks:** the uncommitted changes and the two new scripts scanned for tokens, keys, database URLs and the
+  staging ref: none. `npm audit --omit=dev`: 11 advisories in packages this branch did not change (1 critical,
+  `cross-spawn`; 3 high, `@expo/cli`, `ws`, `zod`; 7 moderate), all in Expo's tooling or its dependencies; the
+  lockfile is `main`'s, and the packages are PR #142's subject, which the owner is holding. Nothing was changed for
+  them. The database's own guards (`signed-in-only`, `permissions-audit`, `buzz-students`) are part of `db:test`.
+- **Written and not run** (they need staging, which waits for its mail sandbox: "Next steps"): the staging
+  rehearsal's new checks (the write rule through the apps' own calls, staff hiding and showing the organization
+  through the console's function, its Reel in the Reels feed and its Story in the tray's query, the account opening
+  again by the owner's road); the browser scenario's two kept tabs (a like and a comment sent after the closing from
+  a Home and a post page opened before it). Nothing of them is verified.
 
 ### The review after the fix (2026-12-16, evening; offline and read-only, nothing applied or changed anywhere)
 
@@ -690,23 +756,33 @@ All on 2026-12-16, on the tree as it was then (`main` at `5b18ff1`, with migrati
 ## Next steps
 
 1. Done on 2026-12-16: the blocker fixed, with the offline suites and a staging rehearsal of that text ("Checks").
-   Any further change to migration 82 repeats that rehearsal.
+   Any further change to migration 82 repeats that rehearsal: **82 was changed once more that evening (the write
+   rule), so the text in the repository is not the text staging rehearsed** until step 4 is done.
 2. The read of production's Auth settings (read-only, approved by the owner on 2026-12-16; it waits for a token
    issued for that one read): the mail provider and sender, whether the "Change email address" email prints the
    code, whether both addresses confirm, the limits, the code's lifetime, the Site URL and the redirect list.
    Changing a template waits on what that shows.
-3. **A mailer for staging that reaches no real mail server, before any email-related test** ("Known gaps"): the
-   owner's choice and the owner's change to staging's settings. Until then the scripts' mail-sending steps are not
-   run.
-4. The owner's decision on the writes onto hidden content ("Known gaps"), then one more staging round for what the
-   fix was not rehearsed for there.
+3. **Staging's mail into Mailtrap's Email Sandbox** (approved by the owner on 2026-12-16; it waits for the sandbox's
+   SMTP login in a file outside the repository): `node scripts/mail-sandbox.mjs --apply`, then its report. To read a
+   caught email from a test, Mailtrap's API token and the sandbox's id are needed too (its API, as its documentation
+   reads on 2026-12-16 and not tried: `GET https://mailtrap.io/api/sandboxes/<id>/messages?search=<address>`, the
+   body at `…/messages/<id>/body.txt`, the header `Api-Token`); that reader is not written. **The plan matters**
+   (Mailtrap's pricing page, the same day): the free plan takes one email per ten seconds, 50 a month, and keeps
+   ten; a change of address with both addresses confirming sends two emails at once, so the second would be refused
+   there, and a full round of the scripts sends about ten. The next plan takes ten per ten seconds and 500 a month.
+4. **Then the complete staging rehearsal** (approved, to follow step 3): 83 then 82 as it now reads, the rehearsal
+   script with its new checks of the write rule, and what the fix was not rehearsed for ("Known gaps"): a staff
+   member hiding and showing the organization, a Reel, Stories through the apps' queries, the account opening again,
+   a list held on a screen from before the closing on the website and in the app, the app's screens for a link to a
+   hidden post, a reply under a hidden comment, Saved, the Liked tab and a shared card, and sign-up, confirmation,
+   Forgot password and the change of address with the emails caught. Staging restored afterwards.
 5. **The test with a real mailbox stays pending until the email template and the mailer are ready** (the owner,
    2026-12-16). It is the one way left to see what Supabase Auth answers an account that asks it directly for the
    refused change of address (known gaps), and whether a code email goes out before that answer. It is also where a
    sign-up through the website's and the app's forms can be watched going through, which staging's mailer limit
    prevented on 2026-12-16.
 6. Each with the owner's approval, one at a time: a backup and 82 on production, applied alone, as the text
-   rehearsed in step 1 (83 is recorded after it, so `db:setup` would refuse it without `ALLOW_OUT_OF_ORDER=1`), the merge
+   rehearsed in step 4 (83 is recorded after it, so `db:setup` would refuse it without `ALLOW_OUT_OF_ORDER=1`), the merge
    (which deploys both sites), the app's update (after PR #142's packages, which the owner is holding as of
    2026-12-16).
 7. Android and a real device, VoiceOver included: no session has looked at either.

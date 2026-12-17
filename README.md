@@ -695,7 +695,8 @@ apartment-book/
 │  ├─ tests/                  # offline database tests in PGlite (npm run db:test)
 │  └─ seed.sql                # starter list of universities
 ├─ scripts/                   # supabase-setup.mjs (one-shot setup), e2e-check.mjs and e2e-home-feed.mjs (live backend checks),
-│                             # deploy-admin.mjs (the admin app's Vercel project), configure-auth-email.mjs (Auth email settings for staff invitations)
+│                             # deploy-admin.mjs (the admin app's Vercel project), configure-auth-email.mjs (Auth email settings for staff invitations),
+│                             # mail-sandbox.mjs (whether a project's Auth mail is caught by a sandbox; test scripts ask it before sending)
 ├─ turbo.json                 # Turborepo task pipeline (typecheck -> lint -> build, with caching)
 └─ package.json               # npm workspaces root
 ```
