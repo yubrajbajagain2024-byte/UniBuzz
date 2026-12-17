@@ -455,8 +455,65 @@ password ask for "Email".
   `business_hours_valid()`. `tests/business-hours.test.mjs` checks the refusal and the newest-first order.
 - **Old CampConnect Admin builds** read the same console functions; the new fields are additions.
 - An EAS update from this branch needs PR #142's packages first (docs/branches/mobile-expo-58-patches.md).
+- **Seen on 2026-12-17 while pressing the staff buttons and tapping in the app, none of it changed** ("Checks", the
+  first section): the Master Admin Portal can hide an organization that waits for verification but cannot restore it,
+  nor hide a verified one (its Support page lists no other; the website's console does both); in the app, a like or a
+  save that the database refuses springs back without a word, where a comment says "This post is not available."; and
+  a Home left open keeps a hidden organization's card, with its name and words, until the feed is refreshed (nothing
+  sent from it is kept). Each is the owner's to decide: a list of every organization in the portal, a word for the
+  refused tap, or neither.
 
 ## Checks
+
+### The staff buttons, and the app's screens left open (2026-12-17, 03:32 to 04:05 UTC; the evening of 2026-12-16 in Texas)
+
+On the tree after `a471372`, with what was committed afterwards, on the owner's word to run the two checks left from
+the rehearsal. Production was not touched. Staging: 83 then 82 applied for the run and rolled back after it, no setting
+changed; one sandbox email (the website's sign-up form). To keep the 8 GB Mac out of swap, the browser part ran with the
+simulator shut down, and the app part with both web servers stopped.
+
+- **Getting there:** `apps/web/e2e/organization-accounts.mjs` with `STOP_AFTER` at its own post, like and comment:
+  ✅ 22 passed, 0 failed, 1 skipped (the university address through the form: two emails at once), no request to
+  production. The organization was then open, verified, on its university address, with a post of its own.
+- **The staff buttons, in a browser** (`apps/web/e2e/organization-hide.mjs`, new; the website's and the portal's
+  production builds pointed at staging, on `localhost:3062` and `localhost:3063`): ✅ **8 passed, 0 failed, no request
+  to production.** After each button, what a student reads through the REST API (its profile, posts, comments,
+  Stories) and sees on the website (its post's page, its profile, Home):
+  - the console's **Hide**: the row says hidden and offers Restore; the student reads none of it, its post's page says
+    "Page not found", its profile and Home are without it. **Restore**: all of it back. **Unverify**: the account
+    closes, the student reads none of it;
+  - the portal's Support page lists it only now, among the organizations asking to be verified, with **Verify** and
+    **Hide**. Its Hide answers "Hidden", the organization leaves the portal's list and the console shows it hidden;
+    restored in the console, it is back in the portal's list; the portal's Verify answers "Verified", the account is
+    open and the student reads and sees all of it again.
+  - **Seen on the way, not changed: the portal cannot restore an organization or hide a verified one.** Its Support
+    page lists only organizations that are shown and not verified, so the Restore and Unverify that
+    `organization-review.tsx` can draw are never reached there; both are done in the website's console.
+- **The app, on screens left open** (Expo Go on the iPhone 16e simulator, iOS 26.3, Metro with staging's keys, Maestro
+  2.14.0; `apps/mobile/e2e/flows/07-organization-shown.yaml`, `08-organization-hidden.yaml` and
+  `e2e/organization-hidden.mjs`, all new; a student who follows it, liked its Reel, saved its post and commented on it):
+  - ✅ **07, 21 steps, three times** (before hiding, and twice after it was shown again): its Story in the tray and its
+    post on Home, its Reel on the profile's Liked tab, its post on the Saved screen, its Reel and its post's page.
+    Shown again, everything is back.
+  - ✅ **08, 43 steps**, run without reloading the app after staff hid the organization (the function behind the
+    console's Hide). On the post's page left open: a like springs back, a comment is answered "This post is not
+    available." and not added, taking the save back works and saving again springs back. The profile's Liked tab,
+    read again when shown, is without the Reel. Home as left: the tray has no Story of it, **the feed still shows its
+    card until refreshed**; a like from that card springs back and its profile opens as "Profile not found"; pulled
+    down, the card is gone. Opened anew: its Reel and its post say "This post is no longer available", its profile
+    "Profile not found", Saved is without its post.
+  - **In the database afterwards:** no like of its post, one comment (the one from before), no save (taken back on
+    purpose), the earlier like of its Reel kept. No error in Metro's log.
+  - **What a person meets, none of it changed:** a refused like or save springs back without a word, only the comment
+    says why; the card on a Home left open stays, with its name and words, until the feed is refreshed.
+- **Staging after** (04:05): the six test accounts deleted and every table's row count as at their start; 82 rolled
+  back, then 83; the schema equal to the snapshot taken before, 85 migrations, none of the write rule's functions or
+  triggers left, 12 accounts as before. Row counts as before but for the append-only logs (`audit_log` 55 to 66,
+  `staff_audit_log` 119 to 121) and `media_jobs`. The sandbox at 11 of its month's 50 emails. Both staging builds
+  removed, Metro and the servers stopped, the simulator shut down.
+- **Not run:** the profile's own Saved tab (a tap on it did not change the tab under Maestro; the Saved screen was
+  read); a Reel left open (only opened anew); a chat card, a Story left open, a report and a follow from a screen
+  left open; the website's console and the portal on a phone; flows 00 to 04; Android; a device.
 
 ### The app's password-recovery flow on the simulator (2026-12-17, about 02:20 to 03:00 UTC; the evening of 2026-12-16 in Texas)
 
@@ -497,8 +554,8 @@ student (made with the admin API, deleted afterwards) and no setting or migratio
     `~/.maestro/tests/<run>/`, not in `e2e/screenshots/`: that day's folders were removed.
 - **Afterwards:** the student logged out in the app and deleted, no `app-auth-…` account left on staging, Metro
   stopped, and the sandbox at **10 of its month's 50** emails (4 from this flow).
-- **Not run:** flows 00 to 04; the app's stale screens, Reels, Saved and Liked tab for a hidden organization; Android;
-  a device.
+- **Not run:** flows 00 to 04; the app's stale screens, Reels, Saved and Liked tab for a hidden organization (run
+  since: the section above); Android; a device.
 
 ### Staging's mail in the sandbox, and the rehearsal of the write rule (2026-12-17, 01:30 to 02:05 UTC; the evening of 2026-12-16 in Texas)
 
@@ -895,9 +952,9 @@ All on 2026-12-16, on the tree as it was then (`main` at `5b18ff1`, with migrati
    the website with kept tabs and the emails caught, four screens of the app, staging restored. **Left from it:**
    (a) a change of address by the account's own request, and Auth's answer to the refused one, which need a sandbox
    plan that takes two emails at once (the owner stays on the free plan, 2026-12-16), or the owner's word on another
-   way; (b) the app's stale screens, Reels, Saved and Liked tab for hidden content, which need taps on the simulator
-   (Maestro is on this Mac since 2026-12-17, and the app's password-recovery flow ran: "Checks"); (c) the console's
-   and the portal's own buttons for hiding an organization.
+   way. (b) and (c) are done since, on 2026-12-17 ("Checks", the first section): the app's screens left open, its
+   Reel, Saved and Liked for a hidden organization, and the console's and the portal's own buttons. What they showed
+   and nobody changed: the portal has no Restore, and a Home left open keeps the card until refreshed.
 5. **The test with a real mailbox stays pending until the email template and the mailer are ready** (the owner,
    2026-12-16). It is the one way left to see what Supabase Auth answers an account that asks it directly for the
    refused change of address (known gaps), and whether a code email goes out before that answer. It is also where a
