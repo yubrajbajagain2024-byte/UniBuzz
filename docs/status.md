@@ -74,12 +74,14 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
   [decisions.md](decisions.md)); the app's lists read again when an event is written
   (`apps/mobile/src/lib/events-changed.ts`); [technical-reference.md](technical-reference.md), "Upcoming, and a new
   event". **Checked:** the units, a new offline database suite that posts and reads with the apps' own queries under
-  row-level security, `npm run check` ([testing.md](testing.md)). **Not checked:** anything in a browser or the
-  simulator against a database (staging's saved token answered 401 on 2026-12-17), so that the real API reads the new
-  nested date filter as the suite's imitation does, and that the app's lists show a new event on the way back, are
-  proved by the code and the offline suites alone. **Open:** a staging run of both (a fresh staging token), the
-  owner's word to merge (it deploys both sites) and to publish the app's update to the testers' builds, and a read of
-  the owner's event on production if he wants its row checked (a fresh read-only token).
+  row-level security, `npm run check`, and on staging on 2026-12-17 (a fresh token from the owner): the API suite with
+  its new check (39 passed, 1 skipped: the real API takes the nested date filter), the website in a browser (7 of 7)
+  and the app on the simulator, where a published event was in Unofficial and For you on the way back with no pull
+  and no relaunch, and For you held students' and an organization's events, each labelled
+  ([testing.md](testing.md), "A published event under Events on the screens"). **Not checked:** an edit, a cancel and
+  a delete on a screen, Android, a real phone, VoiceOver. **Open:** the merge (it deploys both sites) and the app's
+  update to the testers' builds, both on the owner's word of 2026-12-17 once the checks passed, and a read of the
+  owner's own event on production if he wants its row checked (a fresh read-only token).
 - **Organization approvals, found from Users** (2026-12-17; branch `organization-approvals-in-users`, **merged as
   PR #155 on 2026-12-17 on the owner's word**, which deploys both sites; the staff app and `packages/shared` only, no
   migration; [history.md](history.md)). The owner signed an
