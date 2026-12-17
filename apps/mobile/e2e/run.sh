@@ -1,6 +1,8 @@
 #!/bin/sh
 # Relaunch the project in Expo Go on the booted simulator, then run the given Maestro flows.
 # Usage: e2e/run.sh e2e/flows/00-signed-out.yaml [more flows…]   (env: EMAIL, PASSWORD for login flows)
+# METRO_PORT (default 8081) is the dev server to relaunch on: 8082 for the flows that name the staging one.
+# Maestro needs Java 17 or newer: set JAVA_HOME when the Mac's own Java is older.
 set -e
 # A flow that makes Supabase Auth send an email carries the line "# sends-email": it runs only while the staging
 # project's mail is caught by a sandbox (scripts/mail-sandbox.mjs, with SUPABASE_ACCESS_TOKEN and STAGING_SUPABASE_REF
@@ -16,6 +18,6 @@ for arg in "$@"; do
 done
 xcrun simctl terminate booted host.exp.Exponent 2>/dev/null || true
 sleep 1
-xcrun simctl openurl booted "exp://127.0.0.1:8081"
+xcrun simctl openurl booted "exp://127.0.0.1:${METRO_PORT:-8081}"
 sleep 4
 exec "$HOME/.maestro/bin/maestro" test "$@"
