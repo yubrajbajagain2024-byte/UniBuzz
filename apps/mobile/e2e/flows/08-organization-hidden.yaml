@@ -1,0 +1,103 @@
+# An organization account hidden by staff while a student's app still has its screens open, on staging with migration
+# 82 applied. Run right after 07-organization-shown.yaml and `node e2e/organization-hidden.mjs hide`, with KEEP_APP=1 so
+# that nothing is reloaded: the post's page is still on screen, the profile and Home are as they were left.
+# What a screen left open still sends is refused by the database (migration 82's write rule) and the app takes it back:
+# a like and a save spring back, a comment is answered in words. What is read again (the tray, the Liked list, Home
+# once refreshed, every link opened anew) is without the organization.
+#   ORG, ORG_POST_TEXT, REEL_TEXT, ORG_POST, REEL, ORG_PROFILE: as printed by `node e2e/organization-hidden.mjs values`.
+# Run: KEEP_APP=1 METRO_PORT=8082 e2e/run.sh e2e/flows/08-organization-hidden.yaml -e ORG=… -e ORG_POST_TEXT=… \
+#        -e REEL_TEXT=… -e ORG_POST=… -e REEL=… -e ORG_PROFILE=…
+# Afterwards `node e2e/organization-hidden.mjs rows` must show no like of its post, one comment (the one from before)
+# and no save: the save is taken back here on purpose, which is always allowed, and `seed` puts it back.
+# It sends no email.
+appId: host.exp.Exponent
+---
+# The post's page, opened while the organization was shown.
+- assertVisible: "${ORG_POST_TEXT}"
+- assertVisible: "Post comment"
+# A like: the heart fills, the database refuses it, the heart empties again.
+- tapOn: "Like"
+- extendedWaitUntil:
+    visible: "Like"
+    timeout: 15000
+- assertNotVisible: "Unlike"
+# A comment: refused in the database's own words, and not added to the thread.
+- tapOn: "Write a comment Add comment…"
+- inputText: "Still on?"
+- tapOn: "Post comment"
+- extendedWaitUntil:
+    visible: "This post is not available."
+    timeout: 15000
+- assertVisible: "1 comment"
+# The bookmark: taking a save back is never refused; saving again is, and the bookmark empties again.
+- tapOn: "Unsave"
+- extendedWaitUntil:
+    visible: "Save"
+    timeout: 15000
+- tapOn: "Save"
+- extendedWaitUntil:
+    visible: "Save"
+    timeout: 15000
+- assertNotVisible: "Unsave"
+- takeScreenshot: e2e/screenshots/08-post-left-open
+# The student's profile, left on its Liked tab: read again when it is shown, without the Reel.
+- openLink: "exp://127.0.0.1:8082/--/profile"
+- extendedWaitUntil:
+    visible: "Liked, Only me"
+    timeout: 30000
+- extendedWaitUntil:
+    notVisible: "Reel: ${REEL_TEXT}.*"
+    timeout: 30000
+- takeScreenshot: e2e/screenshots/08-liked-hidden
+# Home as it was left: the tray is read again and has no Story of it; the feed keeps the card until it is refreshed
+# (seen 2026-12-17). From that card a like springs back and its profile is not found.
+- tapOn: "Home, tab, 1 of 5"
+- extendedWaitUntil:
+    visible: "Your story"
+    timeout: 30000
+- extendedWaitUntil:
+    notVisible: "${ORG}'s story"
+    timeout: 30000
+- assertVisible: "Post: ${ORG_POST_TEXT}"
+- tapOn:
+    text: "Like"
+    index: 0
+- extendedWaitUntil:
+    notVisible: "Unlike"
+    timeout: 15000
+- tapOn: "${ORG}'s profile"
+- extendedWaitUntil:
+    visible: "Profile not found"
+    timeout: 30000
+- tapOn: "Back"
+- extendedWaitUntil:
+    visible: "Your story"
+    timeout: 30000
+# Pulled down to refresh: the card is gone.
+- swipe:
+    start: "50%,35%"
+    end: "50%,85%"
+    duration: 600
+- extendedWaitUntil:
+    notVisible: "Post: ${ORG_POST_TEXT}"
+    timeout: 30000
+- takeScreenshot: e2e/screenshots/08-home-refreshed
+# Opened anew, by link: its Reel, its post, its profile, and the Saved screen without its post.
+- openLink: "exp://127.0.0.1:8082/--/reels/${REEL}"
+- extendedWaitUntil:
+    visible: "This post is no longer available"
+    timeout: 30000
+- openLink: "exp://127.0.0.1:8082/--/posts/${ORG_POST}"
+- extendedWaitUntil:
+    visible: "This post is no longer available"
+    timeout: 30000
+- openLink: "exp://127.0.0.1:8082/--/profile/${ORG_PROFILE}"
+- extendedWaitUntil:
+    visible: "Profile not found"
+    timeout: 30000
+- openLink: "exp://127.0.0.1:8082/--/saved"
+- extendedWaitUntil:
+    visible: "Saved"
+    timeout: 30000
+- assertNotVisible: "${ORG_POST_TEXT}"
+- takeScreenshot: e2e/screenshots/08-saved-hidden

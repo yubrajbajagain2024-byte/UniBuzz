@@ -48,3 +48,4 @@ supabase/tests/staging/.organization-e2e.json
 # That look's screenshots on the website (apps/web/e2e/organization-accounts.mjs writes them; the app's and the portal's
 # sit in their own git-ignored e2e/screenshots folders)
 apps/web/e2e/screenshots/organization-accounts/
+apps/web/e2e/screenshots/organization-hide/

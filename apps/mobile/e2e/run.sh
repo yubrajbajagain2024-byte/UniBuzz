@@ -16,8 +16,11 @@ for arg in "$@"; do
     }
   fi
 done
-xcrun simctl terminate booted host.exp.Exponent 2>/dev/null || true
-sleep 1
-xcrun simctl openurl booted "exp://127.0.0.1:${METRO_PORT:-8081}"
-sleep 4
+# KEEP_APP=1 leaves the app as it is, for a flow that reads screens an earlier flow left open.
+if [ -z "$KEEP_APP" ]; then
+  xcrun simctl terminate booted host.exp.Exponent 2>/dev/null || true
+  sleep 1
+  xcrun simctl openurl booted "exp://127.0.0.1:${METRO_PORT:-8081}"
+  sleep 4
+fi
 exec "$HOME/.maestro/bin/maestro" test "$@"
