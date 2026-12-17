@@ -329,10 +329,24 @@ password ask for "Email".
   replaces that trigger and keeps the cleared value, for `created_by` and for the new `owner_id` (tested). Whether
   production has such a row was not looked at (a read-only count, with the owner's approval); rows already wrong would
   need one `update` there.
-- **The "Change email address" email must print a code.** Staging's template prints a link only (read 2026-12-16), so
-  a real person changing the address there gets no code to type; production's template was not read. Changing a
-  project's template is a change to that project's Auth settings: production's needs the owner's approval. The
+- **The "Change email address" email must print a code, and on production it does not** (read 2026-12-16, below).
+  Production's template and staging's are the same text: a link (`{{ .ConfirmationURL }}`) and no code
+  (`{{ .Token }}`), while both projects ask both addresses to confirm. So an organization changing its address on
+  production today would get two emails with a link each and nothing to type into the apps' code fields; the link
+  itself was never followed in a test. Until the template prints the code, the apps' screen for this change does
+  not work for a real person. Changing a project's template is a change to that project's Auth settings:
+  production's needs the owner's approval, and staging's too (the sandbox approval covers its SMTP only). The
   rehearsal takes the codes from the admin API instead.
+- **Production's Auth settings, read once on 2026-12-16** (two GETs through the Management API with a token the
+  owner issued for that read; nothing written, no secret printed or kept). What bears on this branch: custom SMTP
+  is on, through Gmail's SMTP with a personal mailbox as the sender, not a transactional mail service and not
+  Resend; confirming the address is required to sign in; a change of address is confirmed by both addresses; codes
+  are eight digits and, like links, good for one hour; the only sign-in provider is email; no Auth hook is on;
+  every template is a link except the re-authentication code; the Site URL is the website and the redirect list is
+  its `/auth/callback` (and `localhost:3000`). Staging, read the same way that day, differs in three things only:
+  its mailer (built in), its emails allowed an hour, and its Site URL and redirect list; the templates are the
+  same by subject, length and variables. The limits and the hardening settings the read showed were reported to
+  the owner and are not repeated in this public repository.
 - **The screens were looked at twice against staging on 2026-12-16, before the fixes and after them ("Checks").
   Seen on the second look for the first time:** "Refuse" for a hand-over, in the console and in the portal; a
   hand-over declined by the person asked and kept by the owner in place; an organization's own post, like and comment,
@@ -430,8 +444,9 @@ password ask for "Email".
 
 ### The write rule and the mail safeguards (2026-12-16, late evening; offline only, nothing applied or changed anywhere)
 
-On the tree after `119dab8`, with what was committed afterwards. Production and staging were not touched: no setting
-changed, no migration applied, no email sent. Staging was read once (its Auth settings, by `scripts/mail-sandbox.mjs`).
+On the tree after `119dab8`, with what was committed afterwards as `961eda8`, `0cec937` and `2116af8`. Production and
+staging were not changed: no setting changed, no migration applied, no email sent. Each was read: staging's Auth
+settings by `scripts/mail-sandbox.mjs`, production's once, with a token issued for that read ("Known gaps").
 
 - **`supabase/tests/organization-accounts.test.mjs` alone, both orders:** ✅ 266, the rollback restoring 81 exactly (46
   more than before: the eleven writes accepted while open and both views counting; none accepted and no view counting
@@ -758,10 +773,12 @@ All on 2026-12-16, on the tree as it was then (`main` at `5b18ff1`, with migrati
 1. Done on 2026-12-16: the blocker fixed, with the offline suites and a staging rehearsal of that text ("Checks").
    Any further change to migration 82 repeats that rehearsal: **82 was changed once more that evening (the write
    rule), so the text in the repository is not the text staging rehearsed** until step 4 is done.
-2. The read of production's Auth settings (read-only, approved by the owner on 2026-12-16; it waits for a token
-   issued for that one read): the mail provider and sender, whether the "Change email address" email prints the
-   code, whether both addresses confirm, the limits, the code's lifetime, the Site URL and the redirect list.
-   Changing a template waits on what that shows.
+2. Done on 2026-12-16: the read of production's Auth settings ("Known gaps": the template prints no code; both
+   addresses confirm; the sender is a personal mailbox through Gmail's SMTP). **Owed from it, each on the owner's
+   word:** the "Change email address" template printing `{{ .Token }}` on production before organization accounts
+   open there (a production settings write), the same on staging for the rehearsal, and the owner's choice of a
+   mail provider for the launch. The token used for the read is to be revoked by the owner; no session uses it
+   again.
 3. **Staging's mail into Mailtrap's Email Sandbox** (approved by the owner on 2026-12-16; it waits for the sandbox's
    SMTP login in a file outside the repository): `node scripts/mail-sandbox.mjs --apply`, then its report. To read a
    caught email from a test, Mailtrap's API token and the sandbox's id are needed too (its API, as its documentation

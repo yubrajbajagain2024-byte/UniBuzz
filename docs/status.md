@@ -60,7 +60,7 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
   to agree as well, or staff for them; a university address never goes back to another kind) and with 82 on top of
   83, as production will take it (2026-12-16; staging left as found). **Not merged and not on production.** Before the merge, each with the owner's approval: a backup and
   migration 82, applied alone (migration 83, Buzz for students only, went live ahead of it on 2026-12-16 and is on
-  `main`; this branch has `main` merged in); the "Change email address" email printing its code on production. Then the merge, then the app's update (which needs PR #142's packages). The screens
+  `main`; this branch has `main` merged in); the "Change email address" email printing its code on production (read on 2026-12-16: it prints a link only, so the apps' code screen for that change does not work for a real person there yet). Then the merge, then the app's update (which needs PR #142's packages). The screens
   were looked at against staging twice on 2026-12-16. The first look (the website in a browser 23/23, the portal's
   hand-over card and the app on an iPhone simulator by hand) found every rule holding and ten things in the wording
   and the app's screens; all ten were fixed in the code the same day, each held by a test or a source guard (offline
@@ -78,7 +78,7 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
   trigger on each table that holds an interaction; offline suites pass, **that text is not rehearsed on staging yet**.
   Staging's built-in mailer was restricted by Supabase for bounced emails that our own test runs sent: test scripts
   now send an email only while the project's mail is caught by a sandbox, and staging's move to Mailtrap's Email
-  Sandbox waits for its SMTP login. Still not seen at all: a sign-up through the forms going through (staging's mailer limit), a real
+  Sandbox waits for its SMTP login. Production's Auth settings were read once that day (read-only): its mail goes out through Gmail's SMTP from a personal mailbox, which the owner is to decide on before the launch. Still not seen at all: a sign-up through the forms going through (staging's mailer limit), a real
   mailbox, Android, a device. State, open choices and gaps: [branches/organization-accounts.md](branches/organization-accounts.md).
 - **Signed in only and private uploads: follow-ups** (live since 2026-12-14, [history.md](history.md)): a recheck that
   old photo addresses stay refused signed out (the owner has the details); videos keep public Mux playback (signed
