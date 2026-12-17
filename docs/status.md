@@ -54,19 +54,31 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
 
 ## Open work, in priority order
 
-- **The sign-up flow for students and professors** (2026-12-17; branch `signup-flow`, **PR #158; migration 84 live on
-  production since 2026-12-17 23:26 UTC and the "Confirm signup" email printing its code since 23:27 UTC, by the
-  owner's approval of the release that day; the merge and the app's update follow**; [branches/signup-flow.md](branches/signup-flow.md) has what is built, what was
-  checked and the release steps). Sign-up becomes role → account (the university shown from the email's domain, the
-  address confirmed by a code) → studies → courses from the university's catalog → hometown and high school
-  (suggestions only unless shown) → profile, each later step skippable, then people and organizations to follow with
-  the reason for each; whoever skips a step gets "Finish your profile" on Home. Built on the website and in the app,
-  typechecked, linted, built, tested offline (every database suite, the shared units) and rehearsed on staging on
-  the website and in the app ([testing.md](testing.md)). **One piece of the feature is outstanding: the course
-  catalog.** Texas State's course list is not loaded and has no source file yet, so the course step takes a typed
-  code for now; that is a stopgap, not the catalog the feature asks for (the owner, 2026-12-17), and the step is
-  complete only once `scripts/import-course-catalog.mjs` has loaded the university's list. Still open for the owner:
-  whether professors are kept out of Buzz, and "2 shared courses" shown for friends-only classes.
+- **The sign-up flow for students and professors: released, with the course catalog outstanding** (2026-12-17;
+  branch `signup-flow`, **merged as PR #158 on the owner's approval of the release**, which deployed both sites;
+  migration 84 live on production since 23:26 UTC that day, the "Confirm signup" email printing its code since 23:27
+  UTC, the app's update on `preview` since 23:35 UTC; [history.md](history.md), [migrations.md](migrations.md)).
+  Sign-up is role → account (the university shown from the email's domain, the address confirmed by a code) →
+  studies → courses → hometown and high school (suggestions only unless shown) → profile, each later step skippable,
+  then people and organizations to follow with the reason for each; whoever skips a step gets "Finish your profile"
+  on Home. On the website and in the app; rehearsed on staging on both before the release
+  ([testing.md](testing.md)).
+  **Outstanding, the feature's one unfinished piece: the course catalog.** Texas State's course list is not loaded
+  and has no source file yet, so the course step takes a typed code. That is a stopgap, not the catalog the feature
+  asks for (the owner, 2026-12-17): the step is complete only once the university's course data exists and
+  `scripts/import-course-catalog.mjs <file> --domain txstate.edu --apply` has loaded it (a production write, on the
+  owner's word).
+  **Open decisions for the owner:** a professor's account is self-declared (shown as "Professor (self-reported)",
+  never as verified faculty) and opens everything a student's does, Buzz included: whether professors are kept out
+  of Buzz is not decided; a suggestion says "2 shared courses" for someone whose Classes are for friends only (the
+  codes are named only to someone who may open them).
+  **Left for later, not blockers:** the profile's Classes tab still adds a class by typed code; the Classes tab's
+  grouping and course chats' rollover count semesters only (nothing changes for Texas State; a trimester school
+  needs them taught its terms); the staff views do not label a professor; an account made by an app from before the
+  flow starts with it finished and gets Home's prompt instead; in the app a new member sees Home for a moment before
+  the flow opens. **Not checked:** the update on a tester's phone, VoiceOver on a real iPhone, Android; the
+  wordings added with the release were unit-tested and built, not walked on staging again; no account was signed up
+  on production (signed-in checks use staging's accounts).
 
 - **A published event that was not under Events** (2026-12-17; branch `events-appear-after-publishing`, **merged as
   PR #156 on 2026-12-17 on the owner's word**, which deployed both sites, and the app's update went to the testers'
@@ -521,9 +533,9 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
 
 | Item | Where it is written up |
 | --- | --- |
-| The sign-up flow (migration 84, not live as of 2026-12-17) confirms an address by an emailed code: a project whose "Confirm signup" email prints no `{{ .Token }}` leaves the code step with nothing to enter (the email's link still confirms). Production's prints the code above its link since 2026-12-17 23:27 UTC; staging's prints a link only (given the code for the rehearsal of that day, then restored), so a staging run needs `scripts/signup-code-email.mjs --apply` again; a new project needs it once | [branches/signup-flow.md](branches/signup-flow.md); `scripts/signup-code-email.mjs` |
-| **The sign-up flow's one outstanding piece:** Texas State's course catalog is not loaded and has no source file yet. Until it is, the course step takes typed codes (a stopgap, not the finished catalog), and "shared courses" match only on codes typed the same way | [branches/signup-flow.md](branches/signup-flow.md); `scripts/import-course-catalog.mjs` |
-| A professor's account is self-declared (students and staff share `@txstate.edu`): it is shown as "Professor (self-reported)", never as verified faculty, and it opens everything a student's does, Buzz included, as of migration 84 (whether to keep professors out of Buzz is undecided) | [branches/signup-flow.md](branches/signup-flow.md), "Open decisions" |
+| The sign-up flow (migration 84, not live as of 2026-12-17) confirms an address by an emailed code: a project whose "Confirm signup" email prints no `{{ .Token }}` leaves the code step with nothing to enter (the email's link still confirms). Production's prints the code above its link since 2026-12-17 23:27 UTC; staging's prints a link only (given the code for the rehearsal of that day, then restored), so a staging run needs `scripts/signup-code-email.mjs --apply` again; a new project needs it once | [migrations.md](migrations.md), row 84; `scripts/signup-code-email.mjs` |
+| **The sign-up flow's one outstanding piece:** Texas State's course catalog is not loaded and has no source file yet. Until it is, the course step takes typed codes (a stopgap, not the finished catalog), and "shared courses" match only on codes typed the same way | "Open work" above; `scripts/import-course-catalog.mjs` |
+| A professor's account is self-declared (students and staff share `@txstate.edu`): it is shown as "Professor (self-reported)", never as verified faculty, and it opens everything a student's does, Buzz included, as of migration 84 (whether to keep professors out of Buzz is undecided) | "Open work" above; [decisions.md](decisions.md) |
 | `db:setup` token mode resets the production auth Site URL to localhost by default | [supabase/CLAUDE.md](../supabase/CLAUDE.md) |
 | Supabase CLI history empty on production; `supabase db push` would re-run everything | `supabase/applied-outside-repo/README.md` |
 | Calls are paused and hidden for the launch (operating costs, 2026-11-02); switching them on also needs an Apple Developer Program membership (USD 99/yr), and the native ring (CallKit/PushKit, Android full-screen intent) is not built. Since migration 66 went live (2026-11-05) the database refuses new calls too; switching calls on takes its rollback as well as a build with `EXPO_PUBLIC_CALLS_ENABLED=1` | README §"Calls"; "Calls hidden for the launch" above |
