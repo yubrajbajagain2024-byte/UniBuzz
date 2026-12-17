@@ -104,6 +104,107 @@ export function organizationOrbitLabel(orbit: boolean): string {
 }
 
 /**
+ * Where an organization's registration stands for the staff who review it, and whose move it is. "decide": staff
+ * verify or decline it now. "waiting": someone else moves first. "approved" and "hidden": decided.
+ */
+export type OrganizationReviewStep = {
+  state: "decide" | "waiting" | "approved" | "hidden";
+  /** A few words for a badge beside the account, where there is no room for the sentence. */
+  short: string;
+  title: string;
+  detail: string;
+};
+
+/**
+ * What the staff views say about an organization's registration. An organization with its own sign-in (migration 82)
+ * is verified only once its address is confirmed and the verified student or staff member it named has accepted: the
+ * database refuses Verify before that (events_console_set_organization), so a staff view names what is missing and
+ * who it waits for instead of leaving a button that does nothing. An organization a student made (no account) has no
+ * such step. `o` is a row of events_console_organizations.
+ */
+export function organizationReviewStep(o: {
+  verified: boolean;
+  status: string;
+  account_id?: string | null;
+  account_confirmed?: boolean | null;
+  owner_status?: string | null;
+  owner_username?: string | null;
+}): OrganizationReviewStep {
+  const account = Boolean(o.account_id);
+  const owner = o.owner_username ? `@${o.owner_username}` : null;
+  if (o.status === "hidden") {
+    return {
+      state: "hidden",
+      short: "hidden",
+      title: "Declined or hidden by staff",
+      detail: `Students do not see it${account ? ", and its account is closed" : ""}. Restore shows it again as it was before: verified, or waiting for a decision.`,
+    };
+  }
+  if (o.verified) {
+    if (account && o.owner_status !== "accepted") {
+      return {
+        state: "waiting",
+        short: "closed: no owner",
+        title: "Verified, but nobody answers for it",
+        detail: "Its account is closed until an owner has accepted. Unverify it so that the organization can name another owner, and verify it again once they accept.",
+      };
+    }
+    return {
+      state: "approved",
+      short: "approved",
+      title: "Approved",
+      detail: account ? "Its account is open: students see its profile, its posts and its events." : "Students see its page, and its events are published.",
+    };
+  }
+  if (!account) {
+    return {
+      state: "decide",
+      short: "awaiting approval",
+      title: "Ready for your decision",
+      detail: "Verify approves it and publishes its pending events. Hide declines it; it can be restored later.",
+    };
+  }
+  if (o.account_confirmed === false) {
+    return {
+      state: "waiting",
+      short: "email not confirmed",
+      title: "Waiting for the organization to confirm its email",
+      detail: "It has not opened the confirmation link sent to its address. Until it does it cannot log in, and the owner it named is not asked.",
+    };
+  }
+  if (o.owner_status === "accepted") {
+    return {
+      state: "decide",
+      short: "awaiting approval",
+      title: "Ready for your decision",
+      detail: `${owner ?? "Its owner"} accepted. Verify approves it: its account opens and its pending events are published. Hide declines it; it can be restored later.`,
+    };
+  }
+  if (o.owner_status === "invited") {
+    return {
+      state: "waiting",
+      short: "waiting for its owner",
+      title: `Waiting for ${owner ?? "its owner"} to accept`,
+      detail: "They are asked the first time the organization logs in after confirming its email: the invitation is in their notifications and on the organization's page. Verify works once they accept.",
+    };
+  }
+  if (o.owner_status === "declined") {
+    return {
+      state: "waiting",
+      short: "owner declined",
+      title: owner ? `${owner} declined to be its owner` : "The owner it named declined",
+      detail: "The organization names another verified student or staff member on its Organization page. Verify works once that person accepts.",
+    };
+  }
+  return {
+    state: "waiting",
+    short: "no owner named",
+    title: "Waiting for the organization to name an owner",
+    detail: "The username it gave matched no verified student or staff account, or it gave none. It names one on its Organization page after logging in. Verify works once that person accepts.",
+  };
+}
+
+/**
  * What an empty list of conversations says. An organization is not told to message a listing's owner or to start a
  * chat: it does neither.
  */

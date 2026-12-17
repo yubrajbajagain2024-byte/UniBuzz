@@ -260,6 +260,36 @@ test("the staff views say which of the two an organization is in the same words"
   assert.equal(access.organizationOrbitLabel(false), "other email: reads Orbit");
 });
 
+test("a staff view says whose move an organization's registration waits for", () => {
+  const step = access.organizationReviewStep;
+  const waiting = { verified: false, status: "active", account_id: "acc", account_confirmed: true, owner_username: "ann" };
+  // Staff decide only once the address is confirmed and the owner accepted: the database refuses Verify before that.
+  assert.equal(step({ ...waiting, owner_status: "accepted" }).state, "decide");
+  assert.match(step({ ...waiting, owner_status: "accepted" }).detail, /^@ann accepted\. Verify approves it/);
+  for (const owner_status of ["invited", "declined", "none", undefined]) assert.equal(step({ ...waiting, owner_status }).state, "waiting", String(owner_status));
+  assert.equal(step({ ...waiting, owner_status: "invited" }).title, "Waiting for @ann to accept");
+  assert.equal(step({ ...waiting, owner_status: "declined" }).title, "@ann declined to be its owner");
+  assert.equal(step({ ...waiting, owner_status: "none", owner_username: null }).title, "Waiting for the organization to name an owner");
+  // An unconfirmed address comes first, whatever the owner answered: the account cannot log in yet.
+  for (const owner_status of ["accepted", "invited", "none"]) assert.equal(step({ ...waiting, account_confirmed: false, owner_status }).short, "email not confirmed");
+  // An organization a student made has no owner to wait for; neither has a database from before the accounts.
+  assert.equal(step({ verified: false, status: "active" }).state, "decide");
+  assert.equal(step({ verified: false, status: "active", account_id: null, owner_status: "none" }).state, "decide");
+  // Decided: approved, hidden (whatever else is true), and verified with nobody answering for it.
+  assert.equal(step({ ...waiting, verified: true, owner_status: "accepted" }).state, "approved");
+  assert.equal(step({ verified: true, status: "active" }).state, "approved");
+  assert.equal(step({ ...waiting, status: "hidden", owner_status: "accepted" }).state, "hidden");
+  assert.equal(step({ ...waiting, verified: true, status: "hidden", owner_status: "accepted" }).state, "hidden");
+  assert.equal(step({ ...waiting, verified: true, owner_status: "declined" }).state, "waiting");
+  assert.match(step({ ...waiting, verified: true, owner_status: "declined" }).detail, /^Its account is closed until an owner has accepted\. Unverify it/);
+  // Every answer has its words, and only "decide" tells staff to press a button now.
+  for (const o of [waiting, { ...waiting, owner_status: "accepted" }, { ...waiting, account_confirmed: false }, { ...waiting, status: "hidden" }, { verified: true, status: "active" }]) {
+    const s = step(o);
+    assert.ok(s.short && s.title && s.detail);
+    assert.equal(/^Ready for your decision$/.test(s.title), s.state === "decide");
+  }
+});
+
 test("an empty list of conversations never tells an organization to write first", () => {
   const organization = access.messagesEmptyText("organization");
   assert.doesNotMatch(organization, /listing owner|start a new chat/i);

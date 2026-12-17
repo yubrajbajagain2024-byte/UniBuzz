@@ -93,6 +93,45 @@ export const fetchConsoleUniversity = (id: string) => consoleFetch<ConsoleUniver
 // `handover: true` lists only the organizations with a hand-over waiting (migration 82).
 export const fetchConsoleOrganizations = (filter: { verified?: boolean; status?: string; q?: string; handover?: boolean } = {}) =>
   consoleFetch<ConsoleOrganization[]>("events_console_organizations", { p_filter: filter });
+/**
+ * The same list for the Users pages, which mark an organization's account and lead to its review: the people's
+ * functions (admin_users_list, admin_user_get) say nothing of an account's organization. A Users page is where
+ * accounts are suspended and must never fail over a badge: null where there is nothing to read (a database before
+ * the organizations, a caller the function answers "not found") and for any other failure, which is logged; the
+ * Organizations page, reading the same function, is where such a failure shows.
+ */
+async function organizationsForUsers(filter: { q?: string } = {}): Promise<ConsoleOrganization[] | null> {
+  const supabase = await createClient();
+  try {
+    return await consoleRpc<ConsoleOrganization[]>(supabase, "events_console_organizations", { p_filter: filter });
+  } catch (e) {
+    const error = toConsoleError(e);
+    if (error.code === "mfa_required") redirect("/security");
+    if (error.code !== "not_deployed" && error.code !== "not_found") console.error("Users: the organizations could not be read", error.code, error.message);
+    return null;
+  }
+}
+
+/**
+ * Every organization this member of staff answers for, for the Users page: it marks the accounts that are an
+ * organization's own sign-in (migration 82) and counts the organizations not approved yet. The database hands back
+ * 200 at most, those waiting for a decision first: past that many an approved organization's account may go
+ * unmarked among the people, never one that waits.
+ */
+export async function fetchOrganizationsForUsers(): Promise<ConsoleOrganization[]> {
+  return (await organizationsForUsers()) ?? [];
+}
+
+/**
+ * The organization this account signs in for, or null for everyone else. An organization account's profile carries
+ * its organization's name (organizations_sync_profile), so the name finds it however many organizations there are; a
+ * name with characters the database's search reads as wildcards is looked up in the whole list instead.
+ */
+export async function fetchOrganizationOfAccount(accountId: string, name: string | null | undefined): Promise<ConsoleOrganization | null> {
+  const q = (name ?? "").trim();
+  const list = await organizationsForUsers(q && !/[\\%_]/.test(q) ? { q } : {});
+  return list?.find((o) => o.account_id === accountId) ?? null;
+}
 export const fetchConsoleEvents = (filter: ConsoleEventsFilter = {}) => consoleFetch<{ items: ConsoleEvent[]; total: number }>("events_console_events", { p_filter: filter });
 
 // --- Universities (migration 70): students' requests, for owners and admins of the staff (ts_require_admin in SQL).

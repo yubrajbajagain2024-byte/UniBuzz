@@ -32,12 +32,15 @@ export const SECTIONS: readonly Section[] = [
     permission: "users.view",
     href: "/users",
     label: "Users",
-    description: "Accounts, suspensions, verification",
+    description: "Accounts, organization approvals, suspensions",
     match: ["/users"],
     tabs: [
       { href: "/users", label: "Accounts" },
       { href: "/users?filter=suspended", label: "Suspensions" },
       { href: "/users?filter=unverified", label: "Verification" },
+      // An organization that signed up is an account too, and staff look for its approval among the accounts: the
+      // tab leads to where it is given (the Content section's Organizations page, the ones not approved yet).
+      { href: "/organizations?show=awaiting", label: "Organization approvals", permission: "content.view" },
       { href: "/users?filter=staff", label: "Staff accounts", permission: "staff.view" },
     ],
   },
@@ -99,7 +102,7 @@ export const SECTIONS: readonly Section[] = [
     permission: "support.view",
     href: "/support",
     label: "Support",
-    description: "User requests, appeals, issues",
+    description: "Organization approvals, appeals, issues",
     match: ["/support"],
     tabs: [
       { href: "/support", label: "Requests" },

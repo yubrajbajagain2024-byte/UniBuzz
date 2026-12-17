@@ -1,14 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Search } from "lucide-react";
-import { isMissingFunctionError, listRestrictions, listUsers, searchUsers, type AdminUserRow, type UsersFilter } from "@apartment-book/shared";
-import { requireStaff } from "@/lib/admin";
+import { isMissingFunctionError, listRestrictions, listUsers, organizationReviewStep, searchUsers, type AdminUserRow, type UsersFilter } from "@apartment-book/shared";
+import { getStaffPermissions, requireStaff } from "@/lib/admin";
+import { fetchOrganizationsForUsers } from "@/lib/console/server";
 import { createClient } from "@/lib/supabase/server";
 import { errorMessage, firstParam } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SetupNotice } from "@/components/ui/setup-notice";
-import { UsersList } from "@/components/users/users-list";
+import { ORGANIZATION_APPROVALS_HREF, OrganizationApprovalsNotice } from "@/components/users/organization-approvals-notice";
+import { UsersList, type OrganizationMark } from "@/components/users/users-list";
 import { PageHeader } from "@/components/shell/page-header";
 import { SectionTabs } from "@/components/shell/section-tabs";
 
@@ -57,11 +59,25 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
       }));
     }
   }
+  // An organization's own account is listed among the people like any other, and nothing on its account approves it:
+  // each such account is marked with where its registration stands, and the organizations not approved yet are
+  // counted with the way to them. They are the Content area's: whoever may not open it (no role today) gets neither.
+  const organizations = (await getStaffPermissions()).includes("content.view") ? await fetchOrganizationsForUsers() : [];
+  const marks: Record<string, OrganizationMark> = {};
+  let unapproved = 0;
+  let ready = 0;
+  for (const o of organizations) {
+    const step = organizationReviewStep(o);
+    if (o.account_id) marks[o.account_id] = { state: step.state, short: step.short };
+    if (!o.verified && o.status === "active") unapproved++;
+    if (step.state === "decide") ready++;
+  }
 
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader title="Users" description="Find a person, see what they posted and were reported for, and suspend or unsuspend their account. Suspensions apply to the website and the app at once. Verification lists people whose email is unconfirmed or whose campus is unset." />
-      <SectionTabs section="users" />
+      <PageHeader title="Users" description="Find a person, see what they posted and were reported for, and suspend or unsuspend their account. Suspensions apply to the website and the app at once. Verification lists people whose email is unconfirmed or whose campus is unset; an organization that signed up is approved under Organization approvals." />
+      <SectionTabs section="users" counts={{ [ORGANIZATION_APPROVALS_HREF]: unapproved }} />
+      <OrganizationApprovalsNotice unapproved={unapproved} ready={ready} />
       <form action="/users" className="flex gap-2">
         <Input name="q" defaultValue={q} placeholder="Search by name or email" aria-label="Search people" className="max-w-md" />
         <Button type="submit" variant="secondary">
@@ -75,7 +91,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
         ) : null}
       </form>
       {q ? (
-        <UsersList key={`q:${q}`} initial={rows} filter="all" pageable={false} emptyTitle={`Nobody matches “${q}”`} emptyDescription="Try part of the name or the exact email address." />
+        <UsersList key={`q:${q}`} initial={rows} filter="all" pageable={false} organizations={marks} emptyTitle={`Nobody matches “${q}”`} emptyDescription="Try part of the name or the exact email address." />
       ) : (
         <>
           {needsMigration ? <SetupNotice migration="16" what="Browsing everyone (search and the suspended list still work)" /> : null}
@@ -85,6 +101,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
             initial={rows}
             filter={filter}
             pageable={!needsMigration}
+            organizations={marks}
             emptyTitle={filter === "suspended" ? "No suspended accounts" : filter === "staff" ? "No staff" : filter === "unverified" ? "Everyone is verified" : "No people yet"}
             emptyDescription={
               filter === "suspended"

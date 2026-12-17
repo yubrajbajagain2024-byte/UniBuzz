@@ -3,11 +3,11 @@
 import { useState } from "react";
 import Link from "next/link";
 import { ChevronRight, Users } from "lucide-react";
-import { listUsers, type AdminUserRow, type UsersFilter } from "@apartment-book/shared";
+import { listUsers, type AdminUserRow, type OrganizationReviewStep, type UsersFilter } from "@apartment-book/shared";
 import { createClient } from "@/lib/supabase/client";
 import { errorMessage } from "@/lib/utils";
 import { Avatar } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
+import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -17,7 +17,16 @@ import { RoleBadge } from "@/components/staff/role-badge";
 
 const PAGE = 50;
 
-export function UserRow({ user }: { user: AdminUserRow }) {
+/**
+ * An account that is an organization's own sign-in (migration 82), as the list of people marks it: that it is one,
+ * and where its registration stands (organizationReviewStep), so that nobody takes it for a student and its review
+ * is found from here. Its page carries the review itself.
+ */
+export type OrganizationMark = { state: OrganizationReviewStep["state"]; short: string };
+
+const MARK_TONES: Record<OrganizationMark["state"], BadgeTone> = { decide: "amber", waiting: "gray", approved: "green", hidden: "red" };
+
+export function UserRow({ user, organization }: { user: AdminUserRow; organization?: OrganizationMark }) {
   return (
     <li>
       <Link href={`/users/${user.userId}`} className="flex items-center gap-3 px-4 py-3 hover:bg-gray-50 sm:px-5">
@@ -27,6 +36,14 @@ export function UserRow({ user }: { user: AdminUserRow }) {
             <span className="truncate font-semibold text-gray-900">{user.fullName || "Unnamed"}</span>
             {user.staffRole ? <RoleBadge role={user.staffRole} /> : null}
             {user.suspended ? <Badge tone="red">Suspended</Badge> : null}
+            {organization ? (
+              <>
+                <Badge tone="purple">Organization</Badge>
+                <Badge tone={MARK_TONES[organization.state]} data-testid="organization-mark" data-state={organization.state}>
+                  {organization.short}
+                </Badge>
+              </>
+            ) : null}
           </div>
           <p className="truncate text-sm text-gray-600">{[user.email, user.universityName].filter(Boolean).join(" · ")}</p>
           <p className="text-xs text-gray-500">
@@ -45,8 +62,25 @@ export function UserRow({ user }: { user: AdminUserRow }) {
   );
 }
 
-/** People, newest first, with "Load older" paging (browsing) or a fixed set (search results). */
-export function UsersList({ initial, filter, pageable, emptyTitle, emptyDescription }: { initial: AdminUserRow[]; filter: UsersFilter; pageable: boolean; emptyTitle: string; emptyDescription: string }) {
+/**
+ * People, newest first, with "Load older" paging (browsing) or a fixed set (search results). `organizations`: the
+ * accounts that are an organization's, by id, for the mark beside them (older pages read the same record).
+ */
+export function UsersList({
+  initial,
+  filter,
+  pageable,
+  emptyTitle,
+  emptyDescription,
+  organizations = {},
+}: {
+  initial: AdminUserRow[];
+  filter: UsersFilter;
+  pageable: boolean;
+  emptyTitle: string;
+  emptyDescription: string;
+  organizations?: Record<string, OrganizationMark>;
+}) {
   const [items, setItems] = useState(initial);
   const [done, setDone] = useState(!pageable || initial.length < PAGE);
   const [loading, setLoading] = useState(false);
@@ -75,7 +109,7 @@ export function UsersList({ initial, filter, pageable, emptyTitle, emptyDescript
       <Card>
         <ul className="divide-y divide-gray-100">
           {items.map((user) => (
-            <UserRow key={user.userId} user={user} />
+            <UserRow key={user.userId} user={user} organization={organizations[user.userId]} />
           ))}
         </ul>
       </Card>

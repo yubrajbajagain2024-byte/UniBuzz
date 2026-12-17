@@ -512,3 +512,15 @@ its file in `branches/`.
   shows after a restart; a card of a closed organization's post already in a chat keeps its snapshot; the portal's
   audit page names an organization's actions by their code names. Its file's last version, with every check and
   known gap: `git show 9c64bbe:docs/branches/organization-accounts.md`.
+- **2026-12-17:** PR #155 (`organization-approvals-in-users`; Sunil, written by an AI session) merged on the owner's
+  word, a few hours after the organization-accounts release, deploying the website and the Master Admin Portal (no
+  migration; the merge's hash and the two builds are in git and on Vercel, not checked when this line was written).
+  The owner had signed an organization up on production and found no way to approve it under Users: the review was
+  under Support and Content only, and Verify stays off until the named owner has accepted. What it brought: the
+  portal's Users pages mark an account that is an organization's own sign-in, show a notice and the tab Organization
+  approvals with the count, and carry the review row and its buttons on the account's own page; every row that is not
+  approved says whose move it is (`organizationReviewStep()` in `packages/shared`); Support lists what staff can
+  decide now first. Tests: one unit test, and `supabase/tests/organization-approvals.test.mjs` (18 checks, production's
+  order), which holds those words to what the database takes. The branch was retired with the merge. Left: a run in a
+  browser against a database (staging's saved token was refused that day), the owner's look on production, and an
+  account whose sign-up could not keep its details going unmarked under Users ([status.md](status.md)).
