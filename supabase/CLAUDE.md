@@ -156,8 +156,11 @@ Supabase's `auth` and `storage` schemas.
   Sandbox (it catches everything and delivers nothing) and never for production; otherwise the step is reported as
   skipped, never as passed. Make accounts and links with the admin API (`createUser`, `generateLink`), which sends
   nothing. `npm run check` fails on a script that sends without asking (`scripts/check-test-mail.mjs`). Never point a
-  test at production's mail provider. `node scripts/mail-sandbox.mjs` reports staging's state; `--apply` and
-  `--remove` change staging's Auth settings and need the owner's word.
+  test at production's mail provider. Before it sends, a step takes its turn with `mailTurn(n)`: the sandbox's free
+  plan takes one email every ten seconds and 50 a month, so a step that sends two at once (a change of address, both
+  addresses confirming) is skipped there; `caughtMail()` reads the email's code and links. `node scripts/mail-sandbox.mjs`
+  reports staging's state; `--apply` and `--remove` change staging's Auth settings and need
+  the owner's word.
 
 ## Production
 

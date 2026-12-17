@@ -131,7 +131,7 @@ and "Next steps".
 
 | Part | State |
 | --- | --- |
-| Migration 82, `20261216000000_organization_accounts.sql`, with its rollback | Written. Rehearsed on staging seven times and rolled back each time. The last four (2026-12-16) had the kept university address and the two-person hand-over, on top of migration 83 as production will take it; the seventh (19:00 to 19:02 UTC, 32 of 32) ran the text as changed in place that day (`ed4401c`: the hand-over's hour counted in `organization_handover_asks`). Applied on staging three more times that day for the two looks at the screens and rolled back with 83 each time. **Changed in place once more that day** (what students read of a closed organization: "Known gaps", the first entry) and rehearsed as that text an eighth time (22:45 to 22:47 UTC, 34 of 34), then applied once more for the screens and rolled back with 83 at 22:59 UTC. **Changed in place a third time that evening** (what a closed organization posted takes nothing new: "Known gaps"), offline only so far: the text in the repository is not the text staging rehearsed, until the rehearsal in "Next steps". **Applied nowhere** |
+| Migration 82, `20261216000000_organization_accounts.sql`, with its rollback | Written. Rehearsed on staging seven times and rolled back each time. The last four (2026-12-16) had the kept university address and the two-person hand-over, on top of migration 83 as production will take it; the seventh (19:00 to 19:02 UTC, 32 of 32) ran the text as changed in place that day (`ed4401c`: the hand-over's hour counted in `organization_handover_asks`). Applied on staging three more times that day for the two looks at the screens and rolled back with 83 each time. **Changed in place once more that day** (what students read of a closed organization: "Known gaps", the first entry) and rehearsed as that text an eighth time (22:45 to 22:47 UTC, 34 of 34), then applied once more for the screens and rolled back with 83 at 22:59 UTC. **Changed in place a third time that evening** (what a closed organization posted takes nothing new: "Known gaps"), rehearsed on staging on 2026-12-17 (38 passed, 0 failed, one email step skipped; "Checks"), so the text in the repository is the text rehearsed. **Applied nowhere** |
 | `supabase/tests/organization-accounts.test.mjs` (in `db:test`) | See "Checks" |
 | `packages/shared` (types, schemas, queries, `eventHost`, the email change, `usesBuzz`; `account-access.ts`: what an account opens and the notices' words) | Written; unit tests in `packages/shared/tests/organization-accounts.test.mjs` |
 | Website | Written; typechecks, lints and builds. Seen in a browser against staging on 2026-12-16, before the fixes (23 of 23 checks) and after them (31 of 31: the fixes, the organization's own post, like and comment, and a hand-over declined, kept and refused; "Checks"). A student's Home and a post's page broke once an organization that had posted or commented was closed again: fixed, and seen fixed in the browser the same day (32 of 32, the last check; "Known gaps", "Checks") |
@@ -261,13 +261,15 @@ password ask for "Email".
   position, so a row that disappears from an earlier page makes the next page skip one. A refused like goes back
   without a message. None of it throws. Since the write rule above, a tap on such a kept row is refused by the
   database; what the screens then say was not looked at.
-- **What the fix was not rehearsed for on staging** (as of 2026-12-16; offline it was): a staff member hiding or
-  unverifying the organization through the console or the portal; its Reel in the Reels feed; its Story through the
-  apps' Story queries and the tray; the account opening again, by staff or by its owner's road; a list held on a
-  screen from before the closing, on the website and in the app; the app's own screens for a link to a hidden post or
-  Reel; a reply under a hidden comment; Saved, the Liked tab and a shared card; and `signed-in-only.mjs`, the portal's
-  and the business scripts after the queries' `!inner`. Covered there: the owner stepping down, the feed by author,
-  by id, Home's first page and the following feed, comments and their previews, the "Liked by" face, the Story row.
+- **What staging has still not rehearsed** (as of 2026-12-17; "Checks" has what it now has): the organization
+  hidden or unverified through the console's or the portal's screens (the console's function was called, not its
+  button); a list held on a screen from before the closing **in the app**, and the app's Reels, Saved, Liked tab and
+  shared card for hidden content (in the app only four screens were looked at, by direct link); a link to a hidden
+  Reel; and `signed-in-only.mjs`, the portal's and the business scripts after the queries' `!inner`. Covered on
+  2026-12-17: the write rule through the apps' own calls (a reply under a hidden comment, a save and a card in a chat
+  among them), staff hiding and showing through the console's function, the Reel in the Reels feed, the Story through
+  the tray's query, the account opening again by its owner's road, two tabs kept from before the closing on the
+  website, and the app's screens for a link to a hidden post and to the closed profile.
 - **Staging's built-in mailer was restricted by Supabase for bounced emails** (the owner, 2026-12-16), **and our own
   test runs sent them.** Staging's Auth log (about one day is kept) shows five emails sent in the last 23 hours, all
   "Change email address", all to made-up `…-club@txstate.edu` addresses of that day's rehearsals and browser
@@ -282,10 +284,20 @@ password ask for "Email".
   needs a local build of the site); each of those steps asks it and is otherwise reported as skipped, never passed,
   the account being made by the admin API so the rest still runs; `apps/mobile/e2e/run.sh` asks it for a flow marked
   `# sends-email` (`05-password-recovery.yaml`); and `npm run check` fails on a test script that sends without asking
-  (`scripts/check-test-mail.mjs`, tried on a probe script and a probe flow, which it refused). **Not done:** staging's
-  settings are unchanged, since the sandbox's SMTP login is not on this Mac; `node scripts/mail-sandbox.mjs --apply`
-  sets it (host fixed to the sandbox's, the emails allowed an hour set explicitly, the local test sites added to the
-  redirect list) and was not run. Read-only it answers today: not caught, the built-in mailer. Staging's Auth settings as read that day
+  (`scripts/check-test-mail.mjs`, tried on a probe script and a probe flow, which it refused). **Done on 2026-12-17 (UTC), on the owner's
+  approval: staging's Auth mail goes to Mailtrap's Email Sandbox** (`node scripts/mail-sandbox.mjs --apply`: the
+  sandbox's host and login, a sender that is nobody's, 30 emails an hour, the local test sites added to the redirect
+  list, and the "Change email address" email printing its code beside the link). The login was first checked without
+  sending anything (`--login`). **The sandbox's plan is the free one** (Mailtrap's pricing page, 2026-12-16, and the
+  sandbox's own counters): 50 emails a month, **one every ten seconds**, the last ten kept. So each sending step takes
+  its turn (`mailTurn()`: twelve seconds apart, the month's count read from the sandbox), and **a change of address by
+  the account's own request cannot be rehearsed on it**: with both addresses confirming Auth sends two emails together,
+  the sandbox refuses the second ("too many emails per second"), and Auth answers the request 500 "Error sending
+  email change email" with nothing left pending. That was tried once on purpose (a throwaway student, deleted): the
+  one email caught printed an eight-digit code, which proves the template, and that code was refused, the request
+  having failed. The refused email did not count against the month. A plan that takes two at once (Mailtrap's Basic,
+  ten per ten seconds) or staging's "secure email change" switched off for that step would let it run; neither is
+  decided. The rounds of 2026-12-17 used 6 of the month's 50. Staging's Auth settings as read that day
   (read-only): the built-in mailer, two emails an hour, confirmation required, both addresses confirm a change, codes
   and links good for one hour, eight-digit codes; the Site URL and the redirect list name `localhost:3010` only (the
   browser scenarios run on 3062); every template is a link, and "Change email address" prints no code although the
@@ -335,8 +347,12 @@ password ask for "Email".
   production today would get two emails with a link each and nothing to type into the apps' code fields; the link
   itself was never followed in a test. Until the template prints the code, the apps' screen for this change does
   not work for a real person. Changing a project's template is a change to that project's Auth settings:
-  production's needs the owner's approval, and staging's too (the sandbox approval covers its SMTP only). The
-  rehearsal takes the codes from the admin API instead.
+  production's needs the owner's approval. **Staging's prints the code since 2026-12-17** (approved by the owner;
+  `EMAIL_CHANGE_BODY` in `scripts/mail-sandbox.mjs` is the text, the link kept beside the code), seen in a caught
+  email. One thing to weigh before production takes the same text: a mail system that opens links to scan them (a
+  university's often does) can use a one-time link up before the person types the code, so the email may be better
+  with the code alone. The rehearsal still takes the codes from the admin API, since the request that would email
+  them cannot complete on the sandbox's free plan (the mail entry above).
 - **Production's Auth settings, read once on 2026-12-16** (two GETs through the Management API with a token the
   owner issued for that read; nothing written, no secret printed or kept). What bears on this branch: custom SMTP
   is on, through Gmail's SMTP with a personal mailbox as the sender, not a transactional mail service and not
@@ -441,6 +457,58 @@ password ask for "Email".
 - An EAS update from this branch needs PR #142's packages first (docs/branches/mobile-expo-58-patches.md).
 
 ## Checks
+
+### Staging's mail in the sandbox, and the rehearsal of the write rule (2026-12-17, 01:30 to 02:05 UTC; the evening of 2026-12-16 in Texas)
+
+On the tree after `f2ac55e`, with what was committed afterwards. Production was not touched. The staging token and
+ref, and the sandbox's login and API token, came from the owner's files and are in no file of the repository.
+
+- **Before anything was changed:** the sandbox took the SMTP login over TLS with no message sent, and Mailtrap's API
+  answered with its counters (0 sent, ten kept at most): `node scripts/mail-sandbox.mjs --login`.
+- **Staging's settings changed, on the owner's approval** (`--apply`): Auth mail to the sandbox, 30 emails an hour,
+  the local test sites in the redirect list, the "Change email address" email printing its code. Nothing else.
+- **Auth through the apps' code** (`supabase/tests/staging/auth-recovery.mjs`, no migration needed): ✅ **16 passed,
+  0 failed, 1 skipped.** The first emails this project's tests ever had caught: the sign-up's confirmation and the
+  reset email, each to the made-up address and from staging's sender, and the links **in them** confirmed the
+  address and landed on `/reset-password` with a session. A second sign-up of the confirmed address sent nothing.
+  Skipped: the change of address by the account's own request (two emails at once; "Known gaps", the mailer).
+- **That change tried once on purpose**, outside the scripts, on a throwaway student: Auth answered 500 "Error
+  sending email change email" in 1.3 s; the new address's email was caught, printing an eight-digit code and Auth's
+  link; the current address's was not; nothing was left pending; the code was refused. The account was deleted.
+- **Staging before the rehearsal:** healthy, 85 migrations, neither 82 nor 83, no test account, the schema equal in
+  all twelve parts to the snapshot of 22:59 UTC.
+- **Migration 82 as it now reads** (`supabase/tests/staging/organization-accounts.mjs --restore`, 01:46 to 01:48,
+  83 applied alone first in 1.0 s, 82 in 1.3 s): ✅ **38 passed, 0 failed, 1 skipped.** New and passing: what a
+  student sends a closed organization's content through the apps' own calls (a like, a comment, a reply to its
+  comment under a student's post, a vote, a save, a report, a follow, a Story like, a card of its post and of its
+  Story in a chat) is refused and a view does not count, while a student's own post takes all of it and the person
+  it named still likes its post; staff hide and show the organization through the console's function; its Reel in
+  the Reels feed and its Story in the tray's query, read open and gone closed; the account open again by its owner's
+  road. Skipped: Auth's answer to the account's own request for the refused change (two emails at once). **The run
+  three minutes before it failed 8 of 38**, on this script's own expectation (it counted the Reel among the posts
+  listed by author, which lists posts): the first failure left the organization hidden and the other seven followed
+  from that. What that run read was right; the expectation was corrected and nothing else.
+- **The website** (01:49 to 01:56; a production build at `localhost:3062`, 82 applied again on top of 83, the account
+  tool's accounts): ✅ **34 passed, 0 failed, 1 skipped, no request to production.** New: the sign-up form went
+  through for the first time ("We sent a confirmation link", the email caught with Auth's link); a student's two
+  tabs kept from before the closing, Home and the organization's post, take nothing to it afterwards (a like on each
+  and a comment do not stay) and reloaded are without the post. Skipped: the university address asked through the
+  form (two emails at once). `apps/web/e2e/password-recovery.mjs` on the same build: ✅ **10/10**, the confirmation
+  link from the caught email opened in the browser that signed up (landing signed in on the new student's profile
+  settings) and the reset link from the caught email opening the form.
+- **The app** (Expo Go on the iPhone 16e simulator, Metro with staging's keys, the organization closed with its post,
+  comment and like still stored; a student signed in; each screen opened once, by direct link): Home opens; the link
+  to its post shows "This post is no longer available"; the student's post it commented on shows "No comments yet"
+  (and a like count of 1, the known gap); the link to its profile shows "Profile not found". No error in Metro's
+  log. Nothing was tapped: no stale screen, Reels, Saved or Liked tab was looked at.
+- **Staging after** (about 02:03): the six test accounts deleted and every table's row count as at their start; 82
+  rolled back, then 83; **the schema equal to the snapshot in all twelve parts**, 85 migrations, neither 82 nor 83,
+  no test account, none of the write rule's functions or triggers left. Row counts as before but for the append-only
+  logs (`audit_log` 44 to 55, `staff_audit_log` 113 to 119) and `media_jobs`, which grows on its own. **Staging's
+  Auth mail stays on the sandbox**, which had taken 6 of its month's 50 emails.
+- **Not run:** the app's password-recovery flow (Maestro is not installed on this Mac); the console's and the
+  portal's screens for hiding an organization; `signed-in-only.mjs`, the portal's and the business scripts; a real
+  mailbox; Android and a device. `npm run db:test` was not run again: no SQL changed since the run above.
 
 ### The write rule and the mail safeguards (2026-12-16, late evening; offline only, nothing applied or changed anywhere)
 
@@ -772,27 +840,21 @@ All on 2026-12-16, on the tree as it was then (`main` at `5b18ff1`, with migrati
 
 1. Done on 2026-12-16: the blocker fixed, with the offline suites and a staging rehearsal of that text ("Checks").
    Any further change to migration 82 repeats that rehearsal: **82 was changed once more that evening (the write
-   rule), so the text in the repository is not the text staging rehearsed** until step 4 is done.
+   rule), and that text was rehearsed on staging on 2026-12-17 (step 4).**
 2. Done on 2026-12-16: the read of production's Auth settings ("Known gaps": the template prints no code; both
    addresses confirm; the sender is a personal mailbox through Gmail's SMTP). **Owed from it, each on the owner's
    word:** the "Change email address" template printing `{{ .Token }}` on production before organization accounts
    open there (a production settings write), the same on staging for the rehearsal, and the owner's choice of a
    mail provider for the launch. The token used for the read is to be revoked by the owner; no session uses it
    again.
-3. **Staging's mail into Mailtrap's Email Sandbox** (approved by the owner on 2026-12-16; it waits for the sandbox's
-   SMTP login in a file outside the repository): `node scripts/mail-sandbox.mjs --apply`, then its report. To read a
-   caught email from a test, Mailtrap's API token and the sandbox's id are needed too (its API, as its documentation
-   reads on 2026-12-16 and not tried: `GET https://mailtrap.io/api/sandboxes/<id>/messages?search=<address>`, the
-   body at `…/messages/<id>/body.txt`, the header `Api-Token`); that reader is not written. **The plan matters**
-   (Mailtrap's pricing page, the same day): the free plan takes one email per ten seconds, 50 a month, and keeps
-   ten; a change of address with both addresses confirming sends two emails at once, so the second would be refused
-   there, and a full round of the scripts sends about ten. The next plan takes ten per ten seconds and 500 a month.
-4. **Then the complete staging rehearsal** (approved, to follow step 3): 83 then 82 as it now reads, the rehearsal
-   script with its new checks of the write rule, and what the fix was not rehearsed for ("Known gaps"): a staff
-   member hiding and showing the organization, a Reel, Stories through the apps' queries, the account opening again,
-   a list held on a screen from before the closing on the website and in the app, the app's screens for a link to a
-   hidden post, a reply under a hidden comment, Saved, the Liked tab and a shared card, and sign-up, confirmation,
-   Forgot password and the change of address with the emails caught. Staging restored afterwards.
+3. Done on 2026-12-17: staging's Auth mail goes to Mailtrap's Email Sandbox, its change-of-address email prints the
+   code ("Known gaps", the mailer). It stays that way; `node scripts/mail-sandbox.mjs --remove` undoes it.
+4. Done on 2026-12-17 as far as "Checks" says: 83 then 82 as it now reads, the rehearsal script with the write rule,
+   the website with kept tabs and the emails caught, four screens of the app, staging restored. **Left from it:**
+   (a) a change of address by the account's own request, and Auth's answer to the refused one, which need a sandbox
+   plan that takes two emails at once, or the owner's word on another way; (b) the app's password-recovery flow
+   (Maestro is not on this Mac) and the app's stale screens, Reels, Saved and Liked tab for hidden content, which
+   need taps on the simulator; (c) the console's and the portal's own buttons for hiding an organization.
 5. **The test with a real mailbox stays pending until the email template and the mailer are ready** (the owner,
    2026-12-16). It is the one way left to see what Supabase Auth answers an account that asks it directly for the
    refused change of address (known gaps), and whether a code email goes out before that answer. It is also where a

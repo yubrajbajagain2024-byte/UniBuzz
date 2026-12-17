@@ -75,11 +75,17 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
   rehearsed on staging again (34/34, the website 32/32, a student's Home seen opening in the app) and staging left as
   found. A review after that fix found the hidden content still took writes (a like, a comment, a save, a report, a
   card in a chat, a follow, from a screen that kept the id): closed the same evening in migration 82 itself, by a
-  trigger on each table that holds an interaction; offline suites pass, **that text is not rehearsed on staging yet**.
+  trigger on each table that holds an interaction; offline suites pass, and **that text was rehearsed on staging on 2026-12-17 (UTC)**:
+  38 passed, 0 failed through the apps' own calls, the website in a browser 34 passed, 0 failed, staging left as found.
   Staging's built-in mailer was restricted by Supabase for bounced emails that our own test runs sent: test scripts
-  now send an email only while the project's mail is caught by a sandbox, and staging's move to Mailtrap's Email
-  Sandbox waits for its SMTP login. Production's Auth settings were read once that day (read-only): its mail goes out through Gmail's SMTP from a personal mailbox, which the owner is to decide on before the launch. Still not seen at all: a sign-up through the forms going through (staging's mailer limit), a real
-  mailbox, Android, a device. State, open choices and gaps: [branches/organization-accounts.md](branches/organization-accounts.md).
+  now send an email only while the project's mail is caught by a sandbox, and **staging's Auth mail goes to Mailtrap's
+  Email Sandbox since 2026-12-17** (the owner's account, free plan), its "Change email address" email printing the code.
+  With it a sign-up through the forms, its confirmation link and the reset link were seen going through for the first
+  time (the emails caught, their links opened). **Not verified: a change of address by the account's own request**, which
+  sends two emails at once; the free plan takes one every ten seconds and Auth answers 500 (tried once). Production's Auth
+  settings were read once on 2026-12-16 (read-only): its mail goes out through Gmail's SMTP from a personal mailbox;
+  the owner will use Resend for production's mail (said 2026-12-16; not set up as far as this repository knows). Still not seen at all: a real
+  mailbox, the app's password-recovery flow with a caught email (Maestro is not on the Mac), Android, a device. State, open choices and gaps: [branches/organization-accounts.md](branches/organization-accounts.md).
 - **Signed in only and private uploads: follow-ups** (live since 2026-12-14, [history.md](history.md)): a recheck that
   old photo addresses stay refused signed out (the owner has the details); videos keep public Mux playback (signed
   playback is the owner's call); the Help & Support page needs a real contact address.
