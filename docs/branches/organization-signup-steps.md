@@ -1,7 +1,8 @@
 # organization-signup-steps
 
-- **Owner:** Sunil. **As of 2026-12-18 (UTC):** branched from `main` at `d4937fb`. Written by an AI session. Not
-  pushed and no PR yet; migration 87 is on no project (not on staging, not on production).
+- **Owner:** Sunil. **As of 2026-12-18 (UTC):** branched from `main` at `d4937fb`. Written by an AI session. Pushed
+  on the owner's word as `ae22096`; **PR #162** is open, not merged. Migration 87 is on no project (not on staging,
+  not on production).
 - **Purpose:** the owner's request of 2026-12-18: an organization's sign-up **in the app** as a stepped flow like the
   student onboarding ("Step 4 of 6") instead of one long form, with three fixes (the owner found by a live search, the
   hours editor in the app, services as chips) and the pending status on a screen of its own.
@@ -90,8 +91,7 @@ below the fold with four kinds listed (the screen scrolls).
 
 ## Next steps
 
-1. The owner's word to commit, push and open the PR.
-2. A staging rehearsal of 87 and a signed-in walk of the app there (needs a fresh staging token; one sign-up email
+1. A staging rehearsal of 87 and a signed-in walk of the app there (needs a fresh staging token; one sign-up email
    through the mail sandbox).
-3. Production, each on the owner's approval: 87 applied alone with a backup, then the PR merged, then the app update
+2. Production, each on the owner's approval: 87 applied alone with a backup, then PR #162 merged, then the app update
    published. An update published before 87 still works, with the username field in place of the search.

@@ -55,16 +55,16 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
 ## Open work, in priority order
 
 - **The app's organization sign-up in steps: built, not released** (as of 2026-12-18 UTC; branch
-  `organization-signup-steps`, [branches/organization-signup-steps.md](branches/organization-signup-steps.md)).
+  `organization-signup-steps`, **PR #162** open; [branches/organization-signup-steps.md](branches/organization-signup-steps.md)).
   The owner's request: six short steps like the student onboarding instead of one long form (name and kind; sign-in
   email and its code; account owner; profile details; photo and hours; review and submit), each saved and resumed;
   the owner found by a live search with name, @username and photo (migration 87); the hours editor in the app;
   services as chips; the pending status on a screen of its own, apart from the editing forms. The website's
   one-page form is unchanged. **Checked offline only:** the database suite for 87 in both orders, the shared unit
-  tests, `npm run check`, and a walk of every screen in the Simulator against a stand-in backend
+  tests, the whole database suite (84 of 84), `npm run check`, and a walk of every screen in the Simulator against a stand-in backend
   ([testing.md](testing.md)). **Open:** 87 is on no project, so nothing ran against staging; a staging rehearsal
   and a signed-in walk there (a fresh staging token, one sign-up email through the mail sandbox); then, each on
-  the owner's approval, 87 on production with a backup, the merge, and the app update. No real phone, no VoiceOver.
+  the owner's approval, 87 on production with a backup, PR #162's merge, and the app update. No real phone, no VoiceOver.
 - **Professors without Buzz, hidden courses in suggestions, the check mark's words: released** (2026-12-18 UTC,
   the evening of 2026-12-17 in Texas; branch `professors-buzz-course-privacy`, **merged as PR #160 on the owner's
   approval of the release**, which deployed both sites; migrations 85 and 86 live on production since 02:01 UTC
