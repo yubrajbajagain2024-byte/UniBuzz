@@ -610,3 +610,43 @@ its file in `branches/`.
   the Android builds `0f72ddb9`, `acb51221` and `d3fb7af7`); both bundles name production's project alone and hold
   the new label and the professor's notice. Published with PR #142's packages installed on the Mac, as the updates
   before it; PR #142 itself was not touched. Not looked at on a tester's phone.
+- **2026-12-18 18:32 UTC (12:32 CST):** migrations 87 (`20261221000000_organization_owner_search.sql`: an
+  organization account that is not open finds the person to name as its owner by a live search) and 88
+  (`20261222000000_organization_photo_upload.sql`: such an account uploads its own picture) applied on production
+  with the owner's approval of the whole release, each alone (18:32:37 and 18:33:16 UTC), after a full backup
+  (`~/CampConnect-backups/2026-12-18-before-migration-87/`, 224 checksums recomputed equal) and ahead of PR #162's
+  merge. No data changed: 87 adds an empty table and 88 one clause to the uploads' insert rule. The reads before
+  and after: [migrations.md](migrations.md), rows 87 and 88. No rollback.
+- **2026-12-18 18:34 UTC:** PR #162 (`organization-signup-steps`; Sunil, written by an AI session) merged on that
+  approval (merge `0007335`), deploying the website and the Master Admin Portal: Vercel reported both production
+  builds successful by 18:37 UTC. Signed out, the website's Log in, Sign up and `/privacy` answered 200 and `/`
+  sent a visitor to Log in; the portal's Log in answered 200. No account was signed in or made on production.
+  What it brought, the owner's request of 2026-12-18 and nothing else: **the app's** organization sign-up as six
+  steps in the pattern of the student onboarding (name and kind; sign-in email and its code; account owner;
+  profile details; photo and hours; review and submit), each saved and resumed, with a Back button and a progress
+  line; the owner found by a live search showing name, @username and photo (migration 87: owner-eligible people of
+  the organization's own campus, four fields, six a search, thirty searches an hour and a hundred a day), where
+  the old field took a username and people typed a name; the hours editor in the app; services as chips; and the
+  pending status on a screen of its own, apart from the editing forms. Submitting is naming the owner: nobody is
+  told anything before it. The website's one-page form is unchanged. Rehearsed on staging before the merge, on
+  production's state and with everything put back after: the two API suites (19 of 19 and 11 of 11) and the app's
+  whole sign-up on the simulator by flows 14 to 17, from the emailed code to an open account. That walk found what
+  the offline checks could not, fixed before the merge: an organization that is not open yet could upload nothing,
+  in the forms released on 2026-12-17 as well (hence migration 88); step 1 could send a campus it did not show;
+  two lines said the sign-in address is never shown. The search was tightened before any project had it (no search
+  before the organization exists; another campus's staff only by their whole username). Tests: the two
+  migrations' suites in both orders and the rest of `db:test` (85 suites, 3,547 checks), the shared units (408),
+  `npm run check` ([testing.md](testing.md)). Not checked: anything signed in on production, a real phone,
+  VoiceOver, Android, the website's forms after 88 ([status.md](status.md)). The branch was retired with the
+  merge; its helpers (`supabase/tests/staging/organization-owner-search.mjs`, `organization-photo-upload.mjs`,
+  `apps/mobile/e2e/organization-signup-account.mjs`, the app's flows 14 to 17) stay for the next change to the
+  sign-up.
+- **2026-12-18 18:39 UTC:** the app's update "An organization's sign-up in six steps: the owner by search, hours
+  in the app, services as chips (PR #162)" published to the `preview` channel from the owner's Mac at `0007335`,
+  by the same approval: iOS group `0be0e21e` on runtime `13d1b42f…`, Android group `6a7e821e` on runtime
+  `cfe89d97…`, the runtimes of the testers' builds (`fingerprint:compare` matched the iPhone build `02f69997` and
+  the Android build `d3fb7af7` at `eaddad4`, whose files the merge commit holds unchanged). EAS loaded its
+  `preview` environment's public values for the export, and no local override file or variable was set; **the
+  published bundles themselves were not read** (the export folder was removed before a look, and EAS's CDN refuses
+  a download outside the app). Published from the packages installed on the Mac, whose native fingerprint is the
+  testers' builds', as the updates before it; PR #142 itself was not touched. Not looked at on a tester's phone.

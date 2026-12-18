@@ -25,25 +25,27 @@ import { supabase } from "@/lib/supabase";
 import { space, textStyle } from "@/lib/theme";
 import { makeStyles } from "@/lib/theme-provider";
 import { RunByRow } from "./organization-panel";
+import { OwnerPicker, type OwnerPick } from "./owner-picker";
 
 /**
- * A verified organization hands its account to someone else. Two people must agree: the person named, and the owner in
- * place (UniBuzz staff, for an owner who cannot be reached). The owner stays who it was, on the profile and on every
- * event, until both have. One request at a time; it can be taken back.
+ * A verified organization hands its account to someone else, found by name as its first owner was (owner-picker.tsx).
+ * Two people must agree: the person named, and the owner in place (UniBuzz staff, for an owner who cannot be reached).
+ * The owner stays who it was, on the profile and on every event, until both have. One request at a time; it can be
+ * taken back.
  */
 export function OrganizationHandoverSection({ state, refresh }: { state: OrganizationAccountState; refresh: () => Promise<void> }) {
   const styles = useStyles();
-  const [name, setName] = useState("");
+  const [pick, setPick] = useState<OwnerPick | null>(null);
   const [busy, setBusy] = useState(false);
   const next = state.next_owner;
   const owner = state.owner;
 
   async function ask() {
-    if (name.trim().length < 2) return Alert.alert("Almost there", "Enter their UniBuzz username.");
+    if (!pick) return;
     setBusy(true);
     try {
-      await setOrganizationAccountOwner(supabase, name);
-      setName("");
+      await setOrganizationAccountOwner(supabase, pick.username);
+      setPick(null);
       await refresh();
       hapticSuccess();
     } catch (e) {
@@ -82,16 +84,9 @@ export function OrganizationHandoverSection({ state, refresh }: { state: Organiz
         </>
       ) : (
         <>
-          <Field
-            label="Hand the account to"
-            value={name}
-            onChangeText={(v) => setName(v.replace(/^@+/, ""))}
-            autoCapitalize="none"
-            autoCorrect={false}
-            placeholder="their username"
-            hint="A verified student or staff account. They replace the owner once they and your owner have both agreed; staff agree for an owner who cannot be reached."
-          />
-          <Button title="Ask them" variant="secondary" loading={busy} onPress={() => void ask()} />
+          <Text style={styles.note}>To hand the account to someone else, find them here. They replace the owner once they and your owner have both agreed; staff agree for an owner who cannot be reached.</Text>
+          <OwnerPicker value={pick} onChange={setPick} excludeId={owner?.id} note="They are asked to take the account over, and your owner is asked to agree." />
+          {pick ? <Button title={`Ask ${pick.full_name || `@${pick.username}`}`} plain loading={busy} onPress={() => void ask()} testID="organization-handover-ask" /> : null}
         </>
       )}
     </FormSection>

@@ -17,8 +17,9 @@ src/app/create/   per-kind entry points: post, reel, buzz, apartment, roommate, 
 src/app/…         buzz, messages, posts, reels, apartments, roommates, marketplace, profile, follows,
                   call, snap, stories, topics, settings, notifications, saved, find-people, events
                   (an event, saved, interests, new, edit; the For you | Official | Unofficial screen is the tab),
-                  organizations (page, new, edit, members), organization (an organization account's own
-                  screen: its details, its owner or handing over, its sign-in email, what it waits for), (auth)/forgot-password,
+                  organizations (page, new, edit, members), organization (an organization account's editing
+                  forms: its details, photo and hours, its owner or handing over, its sign-in email; a closed account's
+                  sign-up steps and its pending screen stand in place of the tabs, `components/organization/`), (auth)/forgot-password,
                   reset-password (a recovery link that opens the app; Change password), welcome (the sign-up
                   flow's steps after the account: the tabs send a new student or professor there, migration 84)
 src/lib/          app-only helpers: calls.ts, home-scope.ts, stories-store.ts, event-saves-store.ts,
@@ -142,6 +143,12 @@ Why each exists: [docs/decisions.md](../../docs/decisions.md).
 - The sign-up flow in the app: flows 10 (it sends one email: staging's mail must be caught) then 11 on the screen 10
   left open (`KEEP_APP=1`), with the people, courses and organizations from `node e2e/signup-flow-account.mjs`
   (`seed`, `code`, `state`, `delete`); staging needs migration 84 and a "Confirm signup" email that prints its code.
+- An organization's sign-up in the app: flows 14 (it sends one email: staging's mail must be caught), 15 on the screen
+  14 left open (`KEEP_APP=1`), 16 after `run.sh`'s relaunch (it must open where 15 stopped) and 17 once for each
+  answer (`KEEP_APP=1`), with the people and the answers from `node e2e/organization-signup-account.mjs` (`seed`,
+  `values`, `code`, `state`, `answer`, `verify`, `delete`); staging needs migrations 82 and 87 and a "Confirm signup"
+  email that prints its code. No flow picks a photo (iOS's picker takes a tap by position only); a look at that step
+  needs migration 88 on staging and Expo Go allowed to read the Simulator's library.
 - Buzz without professors in the app: flows 12 (a professor: Orbit alone, the notice on Buzz's screens, no BUZZ in the
   camera) and 13 (a student keeps all of it), each signed in by the link of
   `node ../../supabase/tests/staging/professor-e2e-accounts.mjs login professor|student`; staging needs migration 85.

@@ -759,6 +759,32 @@ node e2e/signup-flow-account.mjs state "$EMAIL"         # what the database hold
 node e2e/signup-flow-account.mjs delete "$EMAIL"        # log out in the app first; the account and everything the seed made
 ```
 
+An organization's sign-up in steps (migrations 82 and 87) has four flows and a helper, on staging only, with both
+migrations applied there, the "Confirm signup" email printing its code and staging's mail caught by the sandbox (each
+run of 14 sends one email). The same two sheets of iOS's are answered as in flow 10. Flow 16 is run without
+`KEEP_APP`, so that `run.sh` relaunches the app: it must open on step 5, where 15 stopped. No flow picks a photo:
+iOS's own picker took a tap by position only; to look at that step, staging also needs migration 88 and Expo Go must
+be allowed to read the Simulator's library.
+
+```bash
+cd apps/mobile                                          # SUPABASE_ACCESS_TOKEN, STAGING_SUPABASE_REF, MAILTRAP_API_TOKEN and MAILTRAP_SANDBOX_ID in the environment; Metro on 8082 with staging's keys
+EMAIL="$(node e2e/organization-signup-account.mjs seed)"     # two students of the campus who could answer for the organization, the first with a photo; prints the address to sign up with; no email
+eval "$(node e2e/organization-signup-account.mjs values "$EMAIL")"   # ORG_NAME, SEARCH, OWNER, OWNER_NAME, OTHER, OTHER_NAME
+METRO_PORT=8082 e2e/run.sh e2e/flows/14-organization-signup-account.yaml -e EMAIL="$EMAIL" -e PASSWORD=… -e ORG_NAME="$ORG_NAME"   # "Register an organization" → the name and kind → the address and password → "Enter your code"
+CODE="$(node e2e/organization-signup-account.mjs code "$EMAIL")"     # the code in the caught email
+KEEP_APP=1 METRO_PORT=8082 e2e/run.sh e2e/flows/15-organization-signup-steps.yaml -e CODE="$CODE" -e SEARCH="$SEARCH" -e OWNER="$OWNER" -e OWNER_NAME="$OWNER_NAME" -e OTHER="$OTHER"   # the code → step 3, the search and the pick → step 4, about, services, website → step 5
+METRO_PORT=8082 e2e/run.sh e2e/flows/16-organization-signup-submit.yaml -e EMAIL="$EMAIL" -e ORG_NAME="$ORG_NAME" -e OWNER_NAME="$OWNER_NAME"   # relaunched: step 5 again, Back to step 4's answers, the hours sheet, the review and Edit, Submit → "Waiting for …"
+P=(-e OTHER="$OTHER" -e OTHER_NAME="$OTHER_NAME")       # given to every run of 17
+node e2e/organization-signup-account.mjs answer "$EMAIL" decline     # the person named answers, signed in as themselves
+KEEP_APP=1 METRO_PORT=8082 e2e/run.sh e2e/flows/17-organization-pending.yaml -e EXPECT="$OWNER_NAME declined" -e SHOT=declined "${P[@]}"   # Check again → declined → Choose another owner → "Ask …" → "Waiting for <the other>"
+node e2e/organization-signup-account.mjs answer "$EMAIL" accept
+KEEP_APP=1 METRO_PORT=8082 e2e/run.sh e2e/flows/17-organization-pending.yaml -e EXPECT="With staff for review" -e SHOT=accepted "${P[@]}"
+node e2e/organization-signup-account.mjs verify "$EMAIL"             # a staff member of the run, with a second factor, verifies it by the console's function
+KEEP_APP=1 METRO_PORT=8082 e2e/run.sh e2e/flows/17-organization-pending.yaml -e EXPECT="Create, .*" -e SHOT=open "${P[@]}"   # Check again → the tabs
+node e2e/organization-signup-account.mjs state "$EMAIL"              # what the database and the account's metadata hold: it only looks
+node e2e/organization-signup-account.mjs delete "$EMAIL"             # log out in the app first; the account, its organization, its files and the run's people
+```
+
 Buzz without professors (migration 85) has two flows and the website walk's accounts, on staging only, with
 migration 85 applied there. Neither sends an email or writes anything:
 

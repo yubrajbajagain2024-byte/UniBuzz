@@ -148,13 +148,38 @@ campus, an official email (any address, Gmail and Outlook included), a password,
 location, about text and services; and the UniBuzz username of its **account owner**, who must already have a verified
 student or staff account. The form's values travel as the account's metadata (`organizationSignUpMetadata`), from which
 the database's sign-up trigger makes a `profiles` row with `role = 'organization'` and an `organizations` row whose
-`account_id` is that profile. Hours (the business hours format) are added after signing in.
+`account_id` is that profile. Hours (the business hours format) are added after signing in. That one-page form is the
+website's; the app asks the same things in steps:
+
+**In the app, six steps** (PR #162, released 2026-12-18; `ORGANIZATION_STEPS` in
+`packages/shared/src/organization-signup.ts`, the screens in `apps/mobile/src/components/organization/`). Signed out
+(`signup/start.tsx`): 1, the name and kind, and the campus when there are several; 2, the sign-in email and password,
+where the account is made (`signUpOrganization`: the name, kind and campus as metadata and **no owner**, so nobody is
+asked yet), then the emailed code. Signed in, in place of the tabs (`organization-closed.tsx`, `signup/flow.tsx`): 3,
+the account owner; 4, profile details (about, services as chips, website, public contact email, phone, location); 5,
+photo and hours; 6, review and submit. Each step is kept as it is left: the signed-out answers on the device
+(`organization-signup-draft.ts`, never the password), the owner picked and the step reached in the account's own Auth
+metadata (`organization_owner`, `organization_step`; `saveOrganizationProgress`), the details, photo and hours in the
+organization's row (`organization_account_save`). **Submit names the owner** (`organization_account_set_owner`), which
+is what asks them: `organizationSubmitted()` is `owner_status` in invited, accepted or declined, and from then on the
+closed account sees the pending screen alone (`organization-pending.tsx`: what it waits for, Check again, Edit
+details, Log out), with the editing forms a tap away at `/organization`.
+The owner is found by a live search (`owner-picker.tsx`; migration 87's `organization_owner_search()`: owner-eligible
+people of the organization's own campus, and a member of staff from elsewhere only by their whole username; name,
+@username and photo, two characters or more, six a search, thirty searches an hour and a hundred a day; their photos
+open to the account only for people a search handed it that day, its owner and its hand-over person; live on
+production since 2026-12-18). On a project without 87 the picker takes the exact username instead. Hours are edited in a sheet (`hours-editor.tsx`, the helpers
+in `packages/shared/src/business-hours.ts`). The picture is uploaded by the account itself to
+`uploads/organizations/<its id>/` before it is approved, which migration 88 allows (that folder alone, twenty files
+while the account is closed; live on production since 2026-12-18); on a project without 88 the photo step says the upload was refused and the rest saves.
+The sign-up starts the public contact email as the sign-in address (migration 82), and steps 2 and 6 say so
+(`contactEmailLine()`); step 4 changes or empties it.
 
 **Opening the account.** The named owner is told only once the address is confirmed and the account signs in
 (`organization_account_open()`), and accepts or declines on the organization's page (`organization_owner_respond`).
 Staff verify the organization in the console after that; the database refuses to verify one whose owner has not
 accepted. Until both happened the account is closed: the website sends it to `/organization` and the app shows the
-same screen instead of the tabs (what is waiting, its details, naming another owner, Log out), its profile and its
+steps above until it has submitted, then its pending screen, instead of the tabs, its profile and its
 organization show to itself, its owner and staff only, and the database refuses it the student side. An owner who
 steps down unverifies the organization (its events wait) until another accepts and staff approve again.
 

@@ -18,7 +18,7 @@ import {
 } from "@apartment-book/shared";
 import { AuthLinks } from "@/components/auth-links";
 import { Icon } from "@/components/icon";
-import { OrganizationSignUpForm } from "@/components/organization/organization-signup-form";
+import { OrganizationSignUpStart } from "@/components/organization/signup/start";
 import { Button, Field, PasswordField, Screen } from "@/components/ui";
 import { errorText, useQuery } from "@/lib/hooks";
 import { SITE_URL, supabase } from "@/lib/supabase";
@@ -28,15 +28,15 @@ import { makeStyles, useColors } from "@/lib/theme-provider";
 /** Where the confirmation email's link lands on the website: the flow's steps after the account. */
 const CONFIRM_REDIRECT = `${SITE_URL}/auth/callback?next=${encodeURIComponent("/welcome")}`;
 
-type Stage = "role" | "account" | "code" | "organization" | "organization-sent";
+type Stage = "role" | "account" | "code" | "organization";
 
 /**
  * Create account, as a short flow (migration 84; the steps and their words are in packages/shared/src/onboarding.ts):
  * first who is signing up, a student or a professor (step 1), then the account: first and last name, university email
  * and password (step 2), with the university the address belongs to shown for confirmation, and the code from the
  * confirmation email. Entering the code signs the person in; the root layout's guards then open the app, which sends a
- * new member to the rest of the flow (app/welcome.tsx). An organization registers on its own form, reached from step 1
- * (components/organization/organization-signup-form.tsx), and ends on "Check your email".
+ * new member to the rest of the flow (app/welcome.tsx). An organization registers in steps of its own, reached from
+ * step 1: its first two are here (components/organization/signup/start.tsx), the rest once its address is confirmed.
  */
 export default function SignupScreen() {
   const colors = useColors();
@@ -134,18 +134,6 @@ export default function SignupScreen() {
       .
     </Text>
   );
-
-  if (stage === "organization-sent") {
-    return (
-      <Screen>
-        <View style={{ gap: 12, paddingTop: 24 }}>
-          <Text style={{ ...textStyle.title2, color: colors.text }}>Check your email</Text>
-          <Text style={{ color: colors.muted, fontSize: 16 }}>We sent a confirmation link to {email}. Open it, then come back and log in.</Text>
-          <Button title="Go to log in" size="large" onPress={() => router.replace("/(auth)/login")} />
-        </View>
-      </Screen>
-    );
-  }
 
   let body: React.ReactNode;
   if (stage === "role") {
@@ -253,26 +241,14 @@ export default function SignupScreen() {
       </>
     );
   } else {
-    body = (
-      <>
-        <Text style={{ ...textStyle.title1, color: colors.text }}>Register your organization</Text>
-        <OrganizationSignUpForm
-          onDone={(sentTo) => {
-            setEmail(sentTo);
-            go("organization-sent");
-          }}
-        />
-        <Button title="A student or a professor? Sign up here" variant="ghost" onPress={() => go("role")} />
-        {legal}
-        {logIn}
-      </>
-    );
+    // The organization's own steps: their frame carries Back (to this screen's first step), the count and Log in.
+    body = <OrganizationSignUpStart onExit={() => go("role")} onLogIn={() => router.replace("/(auth)/login")} legal={legal} />;
   }
 
   return (
     // The password sits in the lower half of the account step: the list brings the focused field above the keyboard.
     <Screen scroll keyboardInsets>
-      <View style={{ gap: 16, paddingTop: 12 }}>
+      <View style={{ gap: 16, paddingTop: stage === "organization" ? 0 : 12, paddingHorizontal: stage === "organization" ? 4 : 0 }}>
         {body}
         <AuthLinks />
         <View style={{ height: 24 }} />

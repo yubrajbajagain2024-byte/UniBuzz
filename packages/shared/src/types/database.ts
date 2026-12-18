@@ -2232,6 +2232,10 @@ export type Database = {
         Args: { p_username: string };
         Returns: Json;
       };
+      organization_owner_search: {
+        Args: { p_query: string };
+        Returns: Json;
+      };
       organization_owner_respond: {
         Args: { p_org: string; p_accept: boolean };
         Returns: Json;
