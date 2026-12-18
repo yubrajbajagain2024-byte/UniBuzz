@@ -54,8 +54,8 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
 
 ## Open work, in priority order
 
-- **Professors without Buzz, hidden courses in suggestions, the check mark's words: written and tested offline, not
-  released** (2026-12-17; branch `professors-buzz-course-privacy`, PR #160,
+- **Professors without Buzz, hidden courses in suggestions, the check mark's words: written, tested offline and on
+  staging, not released** (2026-12-17; branch `professors-buzz-course-privacy`, PR #160,
   [branches/professors-buzz-course-privacy.md](branches/professors-buzz-course-privacy.md)). The owner's three
   decisions after the sign-up flow's release:
   **1. Buzz stays students' own.** A member who signed up as a professor keeps everything else and has no Buzz:
@@ -74,9 +74,11 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
   who chose Professor by mistake needs the database's owner to change it (the choice, the next step and the notice
   say so). Telling faculty from students takes the university's records, which nothing reads.
   **What hidden courses still move:** a person's place in the list, as a hidden hometown does.
-  **Not done:** no staging rehearsal and no look at a professor's screens on a real project yet: its two staging
-  suites, its accounts helper, the website's walk and the app's two flows are written and have not run (staging has
-  none of 82 to 84 and needs a fresh token); VoiceOver was not listened to for the new label.
+  **Rehearsed on staging, 2026-12-17** (83, 82 and 84 applied there first, everything rolled back afterwards,
+  staging's schema identical to its start): 85 and 86 each applied alone and checked through the apps' own queries
+  (19/19 and 14/14), a professor's and a student's screens on the website (8/8) and in the app on the Simulator
+  (flows 12 and 13); results in [testing.md](testing.md).
+  **Not done:** VoiceOver was not listened to for the new label (the Simulator has none); no real phone was used.
   **Left as found:** an organization's rows wear the same check mark, which is not true of one registered with an
   address outside its university; the staff portal's "Verified students" count includes professors.
 - **The sign-up flow for students and professors: released, with the course catalog outstanding** (2026-12-17;

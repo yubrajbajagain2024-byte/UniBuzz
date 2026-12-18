@@ -1,6 +1,6 @@
 # The student's side of 12-professor-buzz.yaml, on staging with migration 85 applied: a student keeps Buzz. Home's row
-# has Buzz beside Orbit and it opens (the guidelines the first time, or the board), never the notice; the Privacy
-# screen keeps its Buzz section; and the camera keeps BUZZ beside SNAP, POST and REEL.
+# has Buzz beside Orbit, the camera keeps BUZZ beside SNAP, POST and REEL, Buzz opens (the guidelines the first time,
+# or the board), never the notice, and the Privacy screen keeps its Buzz section.
 # The student is signed in already: the dev-login link of
 # `node ../../supabase/tests/staging/professor-e2e-accounts.mjs login student`.
 # Run: METRO_PORT=8082 e2e/run.sh e2e/flows/13-student-buzz.yaml
@@ -12,6 +12,19 @@ appId: host.exp.Exponent
     timeout: 120000
 - assertVisible: "Orbit"
 - assertVisible: "Buzz"
+# A run's first tap is sometimes dropped: it is spent on the tab that is open already.
+- tapOn: "Orbit"
+- tapOn: "Create, .*"
+- extendedWaitUntil:
+    visible: "SNAP"
+    timeout: 15000
+- assertVisible: "BUZZ"
+- assertVisible: "POST"
+- assertVisible: "REEL"
+- tapOn: "Close the camera"
+- extendedWaitUntil:
+    visible: "Your story"
+    timeout: 15000
 - tapOn: "Buzz"
 - extendedWaitUntil:
     visible: "I understand|Search .* buzz"
@@ -23,15 +36,4 @@ appId: host.exp.Exponent
     visible: "My buzzes"
     timeout: 30000
 - assertVisible: "How Buzz anonymity works"
-- openLink: "exp://127.0.0.1:8082/--/"
-- extendedWaitUntil:
-    visible: "Create, .*"
-    timeout: 30000
-- tapOn: "Create, .*"
-- extendedWaitUntil:
-    visible: "SNAP"
-    timeout: 15000
-- assertVisible: "BUZZ"
-- assertVisible: "POST"
-- assertVisible: "REEL"
-- tapOn: "Close the camera"
+- takeScreenshot: e2e/screenshots/13-student-privacy

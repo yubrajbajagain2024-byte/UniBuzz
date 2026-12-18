@@ -1,7 +1,7 @@
 # `professors-buzz-course-privacy`
 
-Owner: Sunil. Branched from `main` at `d89defc` on 2026-12-17. State as of 2026-12-17: written, tested offline,
-pushed, PR #160 open; **nothing of it is on production**.
+Owner: Sunil. Branched from `main` at `d89defc` on 2026-12-17. State as of 2026-12-17: written, tested offline
+and on staging, pushed, PR #160 open; **nothing of it is on production**.
 
 ## Purpose
 
@@ -34,18 +34,26 @@ Three things the owner decided after the sign-up flow's release (PR #158, migrat
 ## Checked
 
 Results and dates are in [../testing.md](../testing.md): the two new PGlite suites in the repository's order and
-production's, the full database list, the shared unit tests, `npm run check`, and the staging checks once they run.
+production's, the full database list, the shared unit tests, `npm run check`, and on staging (2026-12-17):
+
+- 83, 82 and 84 applied to staging first (it had none), then `supabase/tests/staging/buzz-professors.mjs` (19/19)
+  and `follow-course-privacy.mjs` (14/14): each migration applied alone, checked through Auth, the REST API and the
+  apps' own queries, rolled back to the byte and applied again.
+- `apps/web/e2e/professor-buzz.mjs` against a local build pointed at staging: 8/8, no request to production. The
+  Buzz write API answered a professor 403 "Buzz is for students." for a buzz and for a reply.
+- The app in Expo Go on the iPhone 16e Simulator, its bundle naming staging only: flow 12 (a professor) and flow 13
+  (a student) pass.
+- Staging restored: the four accounts deleted, 86, 85, 84, 82 and 83 rolled back; against the snapshot taken at
+  the start, the same 85 migrations, 12 accounts, every row count (but `media_jobs`, which grows alone) and the
+  schema object by object.
+
+Seen on the way and left as found: on Home, an account whose pager of sections is off (a professor's, and an
+organization's since migration 82) opens a post when a sideways swipe runs across its photo, as a tap does; the
+swipe never reaches Buzz.
 
 ## Not done
 
-- **No staging rehearsal yet, and no professor's screen was looked at on a real project.** Everything it needs is
-  written (2026-12-17) and has not run: `supabase/tests/staging/buzz-professors.mjs` and
-  `follow-course-privacy.mjs` (85 and 86 applied alone, checked through the apps' own queries, rolled back to the
-  byte), `professor-e2e-accounts.mjs` (a student, a professor, two classmates), the website's walk
-  `apps/web/e2e/professor-buzz.mjs` and the app's flows 12 and 13. Staging has none of 82, 83 and 84 and its saved
-  token answers 401: the rehearsal needs a fresh token, then 83, 82, 84, 85 and 86 applied there and rolled back
-  afterwards, newest first.
-- VoiceOver was not listened to for the new label (the Simulator has none).
+- VoiceOver was not listened to for the new label (the Simulator has none), and no real phone was used.
 
 ## Limits, as they are
 

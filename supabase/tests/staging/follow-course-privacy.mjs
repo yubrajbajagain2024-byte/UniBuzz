@@ -134,7 +134,7 @@ const person = async (key, { codes = [], classes = null, professor = false } = {
   if (classes) await setProfileVisibility(a.c, a.id, "classes", classes);
   for (const code of codes) await addProfileClass(a.c, a.id, { term: TERM, code });
 };
-await check("a student with two courses this term and seven people around them sign in; a profile's Classes start as friends-only", async () => {
+await check("a student with two courses this term and six people around them sign in; a profile's Classes start as friends-only", async () => {
   await person("me", { codes: BOTH });
   await person("open2", { codes: [...BOTH, "MGEO 1310"], classes: "public" });
   await person("friends2", { codes: BOTH });
