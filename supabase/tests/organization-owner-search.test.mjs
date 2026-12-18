@@ -52,18 +52,22 @@ for (const live of [false, true]) {
   const AWAY = await person("maya@elsewhere.example.edu", "Maya Away", "mayaaway");
   const LATE = await person("mayb@txstate.edu", "Maya Unconfirmed", "mayalate", { confirmed: false });
   const STAFF = await person("mara@txstate.edu", "Mara Staff", "marastaff");
+  // A member of staff whose own campus is another one.
+  const FAR = await person("mark@elsewhere.example.edu", "Mark Faraway", "markfar");
   const ROOT = await mk("root@txstate.edu", "Rory Root");
   if (live) {
     await db.query("select public.admin_bootstrap_owner('root@txstate.edu')");
-    await db.query("insert into public.staff (user_id, role, granted_by) values ($1, 'admin', $2)", [STAFF.id, ROOT]);
+    for (const staff of [STAFF, FAR]) await db.query("insert into public.staff (user_id, role, granted_by) values ($1, 'admin', $2)", [staff.id, ROOT]);
   } else {
-    await db.query("insert into public.staff_members (user_id, role) values ($1, 'admin')", [STAFF.id]);
+    for (const staff of [STAFF, FAR]) await db.query("insert into public.staff_members (user_id, role) values ($1, 'admin')", [staff.id]);
   }
   const BIZ = await signup("maya.shop@gmail.com", { full_name: "Maya Shop", account_type: "business", business_name: "Maya's Shop" });
   const orgMeta = (name) => ({ full_name: name, account_type: "organization", organization_name: name, organization_kind: "club", organization_university_id: TX });
   const ORG = await signup("txst.robotics@gmail.com", orgMeta("Robotics Club"));
   const OTHER = await signup("txst.chess@gmail.com", orgMeta("Maya Chess Club"));
   const UNCONFIRMED = await signup("txst.late@gmail.com", orgMeta("Late Club"), false);
+  // Its name is taken on its campus, so the sign-up kept no organization for it.
+  const NOROW = await signup("txst.robots@gmail.com", orgMeta("Robotics Club"));
   const search = (who, q) => asVal(who, "select public.organization_owner_search($1)", [q]);
   const names = (list) => list.map((p) => p.username);
 
@@ -89,11 +93,23 @@ for (const live of [false, true]) {
     check(JSON.stringify(Object.keys(maya).sort()) === JSON.stringify(["avatar_url", "full_name", "id", "username"]), JSON.stringify(Object.keys(maya)));
     check(maya.id === MAYA.id && maya.full_name === "Maya Torres" && maya.avatar_url === BASE + MAYA.file, JSON.stringify(maya));
   });
-  await expectOk(t("left out: another campus's student, an unconfirmed one, a business, another organization; staff are found"), async () => {
+  await expectOk(t("left out: another campus's student, an unconfirmed one, a business, another organization; the campus's staff are found"), async () => {
     const all = names(await search(ORG, "may"));
     for (const out of ["mayaaway", "mayalate"]) check(!all.includes(out), `${out} was found`);
     check((await search(ORG, "Maya Shop")).length === 0 && (await search(ORG, "Maya Chess")).length === 0, "a business or an organization was found");
     check(JSON.stringify(names(await search(ORG, "mara"))) === JSON.stringify(["marastaff"]), "staff are not found");
+  });
+  await expectOk(t("nobody outside the campus is found by name: a student there not even by their whole username, a member of staff only by theirs"), async () => {
+    check((await search(ORG, "mayaaway")).length === 0 && (await search(ORG, "Maya Away")).length === 0, "a student of another campus was found");
+    for (const typed of ["mark", "markfa", "Mark Faraway", "faraway"]) check((await search(ORG, typed)).length === 0, `staff elsewhere found by "${typed}"`);
+    check(JSON.stringify(names(await search(ORG, "@MarkFar"))) === JSON.stringify(["markfar"]), "staff elsewhere not found by their whole username");
+  });
+  await expectOk(t("an account without its organization searches nobody, and its campus is not one to search by"), async () => {
+    check((await val("select count(*)::int from public.organizations where account_id = $1", [NOROW])) === 0, "the sign-up kept an organization");
+    let message = "";
+    try { await search(NOROW, "maya"); } catch (e) { message = e.message; }
+    check(/Finish your organization/.test(message), message || "answered");
+    check((await val("select count(*)::int from public.organization_owner_searches where account_id = $1", [NOROW])) === 0, "the refused search left a row");
   });
   await expectOk(t("what is typed is matched as it is (a % or _ finds only itself), and one character finds nobody and is not counted"), async () => {
     check((await search(ORG, "%%")).length === 0 && (await search(ORG, "__")).length === 0, "a wildcard matched");

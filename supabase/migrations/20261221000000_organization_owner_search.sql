@@ -13,9 +13,10 @@
 -- reader). It is also an account anyone can make with any confirmed address. So the search is a function of its own,
 -- and it hands out as little as the task needs:
 --
---   * only to a confirmed organization account, and only people who could be named as its owner
---     (organization_owner_eligible(): a confirmed student with a verified campus, or a member of staff), on the
---     organization's own campus (staff from anywhere);
+--   * only to a confirmed organization account that has its organization, and only people who could be named as
+--     its owner (organization_owner_eligible(): a confirmed student with a verified campus, or a member of staff),
+--     on the organization's own campus, which the account cannot change. Nobody is browsed by name outside it: a
+--     member of staff from elsewhere is found only by their whole username, as the old field took it;
 --   * only the three things every signed-in student already reads of them: full name, username, the photo's address;
 --   * only for two characters or more, matched from the start of the username or of a word of the name, six people a
 --     search;
@@ -75,6 +76,13 @@ begin
   if v_me is null or public.role_of(v_me) <> 'organization' or not public.account_confirmed(v_me) then
     raise exception 'Only an organization account can do this.' using errcode = '42501';
   end if;
+  -- The campus searched is the organization's, fixed once the organization exists. An account whose sign-up could not
+  -- keep its organization (a name already taken) finishes that first, as naming an owner asks too: until then its
+  -- campus may still be chosen (organization_account_save()), so it is not one to search by.
+  select o.university_id into v_campus from public.organizations o where o.account_id = v_me;
+  if not found then
+    raise exception 'Finish your organization''s details first.' using errcode = '22023';
+  end if;
   if char_length(v_q) < 2 then
     return '[]'::jsonb;
   end if;
@@ -93,9 +101,6 @@ begin
     raise exception 'You have searched many times. Try again in a while.' using errcode = '22023', hint = 'owner_search_limit';
   end if;
 
-  -- The campus is the organization's; before there is one (a name already taken at sign-up), the account's own.
-  select coalesce((select o.university_id from public.organizations o where o.account_id = v_me),
-                  (select p.university_id from public.profiles p where p.id = v_me)) into v_campus;
   -- What was typed is matched as it is: a % or _ in it finds only itself.
   v_like := replace(replace(replace(v_q, '\', '\\'), '%', '\%'), '_', '\_');
 
@@ -112,7 +117,9 @@ begin
       and p.role in ('student', 'admin')
       and (lower(p.username) like v_like || '%' or lower(p.full_name) like v_like || '%' or lower(p.full_name) like '% ' || v_like || '%')
       and public.organization_owner_eligible(p.id)
-      and (public.staff_role_of(p.id) is not null or public.verified_university(p.id) = v_campus)
+      -- Of the organization's campus; or a member of staff from elsewhere whose whole username was typed.
+      and (public.verified_university(p.id) = v_campus
+           or (public.staff_role_of(p.id) is not null and lower(p.username) = v_q))
     order by place, lower(p.full_name), p.id
     limit 6
   ) h;

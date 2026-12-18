@@ -77,11 +77,14 @@ export function OrganizationSignUpStart({ onExit, onLogIn, legal }: { onExit: ()
     setError(null);
   }, [name, kind, universityId, email, password, code]);
 
-  // With one campus open (Texas State today) there is nothing to choose.
+  // With one campus open (Texas State today) there is nothing to choose. The campus sent is always one the screen
+  // shows: a campus kept from an earlier visit that is no longer open for sign-ups is dropped, never sent unseen
+  // (the account would be made without its organization, and asked for its name again).
   const only = campuses.data?.length === 1 ? campuses.data[0]! : null;
+  const campusId = only ? only.id : campuses.data && !campuses.data.some((c) => c.id === universityId) ? null : universityId;
   useEffect(() => {
-    if (only) setUniversityId((current) => current ?? only.id);
-  }, [only]);
+    if (campuses.data && campusId !== universityId) setUniversityId(campusId);
+  }, [campuses.data, campusId, universityId]);
 
   function go(next: Stage, way: "forward" | "back") {
     setError(null);
@@ -91,7 +94,7 @@ export function OrganizationSignUpStart({ onExit, onLogIn, legal }: { onExit: ()
   }
 
   function toEmail() {
-    const parsed = organizationNameStepSchema.safeParse({ name, kind, universityId: universityId ?? "" });
+    const parsed = organizationNameStepSchema.safeParse({ name, kind, universityId: campusId ?? "" });
     if (!parsed.success) return setError(parsed.error.issues[0]?.message ?? "Check your details");
     setName(parsed.data.name);
     go("email", "forward");
@@ -103,7 +106,7 @@ export function OrganizationSignUpStart({ onExit, onLogIn, legal }: { onExit: ()
     setBusy(true);
     setError(null);
     try {
-      const result = await signUpOrganization(supabase, { name: name.trim(), kind, universityId: universityId ?? "", ...parsed.data }, CONFIRM_REDIRECT);
+      const result = await signUpOrganization(supabase, { name: name.trim(), kind, universityId: campusId ?? "", ...parsed.data }, CONFIRM_REDIRECT);
       if (result.status === "confirm") {
         setEmail(result.email);
         setCode("");
@@ -178,7 +181,7 @@ export function OrganizationSignUpStart({ onExit, onLogIn, legal }: { onExit: ()
             <Text style={{ ...textStyle.callout, color: colors.text }}>{only.name}</Text>
           </View>
         ) : (
-          <CampusChips campuses={campuses.data} value={universityId} onChange={setUniversityId} />
+          <CampusChips campuses={campuses.data} value={campusId} onChange={setUniversityId} />
         )}
       </StepFrame>
     );

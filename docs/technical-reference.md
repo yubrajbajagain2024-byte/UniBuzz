@@ -165,10 +165,15 @@ is what asks them: `organizationSubmitted()` is `owner_status` in invited, accep
 closed account sees the pending screen alone (`organization-pending.tsx`: what it waits for, Check again, Edit
 details, Log out), with the editing forms a tap away at `/organization`.
 The owner is found by a live search (`owner-picker.tsx`; migration 87's `organization_owner_search()`: owner-eligible
-people of the organization's campus, name, @username and photo, two characters or more, six a search, thirty searches
-an hour and a hundred a day; their photos open to the account only for people a search handed it that day, its owner
-and its hand-over person). On a project without 87 the picker takes the exact username instead. Hours are edited in a
-sheet (`hours-editor.tsx`, the helpers in `packages/shared/src/business-hours.ts`).
+people of the organization's own campus, and a member of staff from elsewhere only by their whole username; name,
+@username and photo, two characters or more, six a search, thirty searches an hour and a hundred a day; their photos
+open to the account only for people a search handed it that day, its owner and its hand-over person). On a project
+without 87 the picker takes the exact username instead. Hours are edited in a sheet (`hours-editor.tsx`, the helpers
+in `packages/shared/src/business-hours.ts`). The picture is uploaded by the account itself to
+`uploads/organizations/<its id>/` before it is approved, which migration 88 allows (that folder alone, twenty files
+while the account is closed); on a project without 88 the photo step says the upload was refused and the rest saves.
+The sign-up starts the public contact email as the sign-in address (migration 82), and steps 2 and 6 say so
+(`contactEmailLine()`); step 4 changes or empties it.
 
 **Opening the account.** The named owner is told only once the address is confirmed and the account signs in
 (`organization_account_open()`), and accepts or declines on the organization's page (`organization_owner_respond`).

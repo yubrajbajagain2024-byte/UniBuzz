@@ -1,0 +1,102 @@
+# An organization's sign-up in the app, picked up again: run.sh relaunches the app, which must open on step 5, where
+# 15-organization-signup-steps.yaml stopped, with every earlier answer kept (Back shows step 4's). Then the opening
+# hours in the app's own editor, the review with Edit, Submit, and the screen that waits for approval, on its own.
+#   ORG_NAME, OWNER_NAME: from `eval "$(node e2e/organization-signup-account.mjs values <address>)"`. EMAIL: the address.
+# Run: METRO_PORT=8082 e2e/run.sh e2e/flows/16-organization-signup-submit.yaml -e EMAIL=… -e ORG_NAME=… -e OWNER_NAME=…
+# It sends no email (the owner is asked by a notification). What it saved: `node e2e/organization-signup-account.mjs state <address>`.
+appId: host.exp.Exponent
+---
+- extendedWaitUntil:
+    visible: "Step 5 of 6"
+    timeout: 120000
+- assertVisible: "Photo and hours"
+- takeScreenshot: 16-resumed
+# A run's first tap is sometimes dropped: it is spent on the heading. Back: step 4 holds what was typed before the
+# relaunch, read from the organization's own row.
+- tapOn: "Photo and hours"
+- tapOn:
+    id: "organization-step-back"
+- extendedWaitUntil:
+    visible: "Step 4 of 6"
+    timeout: 15000
+- assertVisible: "We build robots and compete across Texas."
+- assertVisible: "Remove Tutoring"
+- assertVisible: "Remove Outreach"
+- takeScreenshot: 16-details-kept
+- scrollUntilVisible:
+    element:
+      id: "organization-continue"
+    direction: DOWN
+- tapOn:
+    id: "organization-continue"
+- extendedWaitUntil:
+    visible: "Step 5 of 6"
+    timeout: 20000
+# Step 5: the hours are edited here, in a sheet: switched on, Monday's copied to the weekdays, Done.
+- tapOn:
+    id: "hours-field"
+- extendedWaitUntil:
+    visible: "Show opening hours"
+    timeout: 10000
+- tapOn:
+    id: "hours-enabled"
+- extendedWaitUntil:
+    visible: "Monday"
+    timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: "hours-copy"
+    direction: DOWN
+- tapOn:
+    id: "hours-copy"
+- takeScreenshot: 16-hours-sheet
+- tapOn:
+    id: "hours-done"
+- extendedWaitUntil:
+    visible: "Step 5 of 6"
+    timeout: 10000
+- takeScreenshot: 16-hours-set
+- tapOn:
+    id: "organization-continue"
+- extendedWaitUntil:
+    visible: "Step 6 of 6"
+    timeout: 20000
+# Step 6: everything entered, each block with Edit; a step opened from here saves and comes back.
+- assertVisible: "Review and submit"
+- assertVisible: ${ORG_NAME}
+- assertVisible: ${EMAIL}
+- assertVisible: ${OWNER_NAME}
+- takeScreenshot: 16-review-top
+- tapOn: "Edit profile details"
+- extendedWaitUntil:
+    visible: "Step 4 of 6"
+    timeout: 15000
+- scrollUntilVisible:
+    element: "Save"
+    direction: DOWN
+- tapOn:
+    id: "organization-continue"
+- extendedWaitUntil:
+    visible: "Step 6 of 6"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: "organization-submit"
+    direction: DOWN
+- assertVisible: "Services: Tutoring, Workshops, Robot rentals, Outreach"
+- assertVisible: "We ask ${OWNER_NAME} to accept.*"
+- takeScreenshot: 16-review-bottom
+- tapOn:
+    id: "organization-submit"
+# Submitted: the forms are gone, and the account waits on a screen of its own.
+- extendedWaitUntil:
+    visible:
+      id: "organization-pending"
+    timeout: 30000
+- assertVisible: "Waiting for ${OWNER_NAME}"
+- assertVisible:
+    id: "organization-check"
+- assertVisible:
+    id: "organization-edit"
+- assertNotVisible: "Step .* of 6"
+- takeScreenshot: 16-pending

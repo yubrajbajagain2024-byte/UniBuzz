@@ -50,10 +50,11 @@ const STEP_COPY: Record<OrganizationStep, { title: string; body: string }> = {
 
 /**
  * A step's heading and the line under it. `confirmed` is the email step once the account exists: the address is
- * confirmed and shown, no longer asked for.
+ * confirmed and shown, no longer asked for. Whether the profile shows it is said beside it (contactEmailLine()): the
+ * sign-up starts the public contact email as this same address, until the profile's details change it.
  */
 export function organizationStepCopy(step: OrganizationStep, opts: { confirmed?: boolean } = {}): { title: string; body: string } {
-  if (step === "email" && opts.confirmed) return { title: "Sign-in email", body: "Confirmed. Your organization signs in with this address; it is never shown on your profile." };
+  if (step === "email" && opts.confirmed) return { title: "Sign-in email", body: "Confirmed. Your organization signs in with this address." };
   return STEP_COPY[step];
 }
 

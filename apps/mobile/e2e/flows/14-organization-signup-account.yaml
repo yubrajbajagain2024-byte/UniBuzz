@@ -1,0 +1,110 @@
+# An organization's sign-up in the app, signed out (migrations 82 and 87): "Register an organization" on sign-up's
+# first step, then its own steps 1 and 2: the name and kind, the address it signs in with and a password, and the
+# app's own request for the confirmation email. Against a project whose dev server the simulator is pointed at (the
+# staging one: never production). The code from that email and the signed-in steps are 15, 16 and 17.
+#   EMAIL: the address `node e2e/organization-signup-account.mjs seed` printed. PASSWORD: eight characters or more.
+#   ORG_NAME: from `eval "$(node e2e/organization-signup-account.mjs values <address>)"`.
+# Run: METRO_PORT=8082 e2e/run.sh e2e/flows/14-organization-signup-account.yaml -e EMAIL=… -e PASSWORD=… -e ORG_NAME=…
+# "Send code" makes Auth send an email to EMAIL, so run.sh runs this flow only while staging's mail is caught by a
+# sandbox, after the sandbox's turn (scripts/mail-sandbox.mjs; the line below is what it looks for).
+# sends-email
+appId: host.exp.Exponent
+---
+- openLink: "exp://127.0.0.1:8082/--/signup"
+- extendedWaitUntil:
+    visible: "Join UniBuzz"
+    timeout: 120000
+# A run's first tap is sometimes dropped: it is spent on the heading.
+- tapOn: "Join UniBuzz"
+- tapOn:
+    text: "Register an organization"
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    visible: "Step 1 of 6"
+    timeout: 30000
+- assertVisible: "Your organization"
+- assertVisible: "Log in"
+# Step 1: Continue without a name says what is missing, and typing clears it. The field is emptied first: what an
+# earlier visit typed is kept on the device.
+- tapOn:
+    id: "organization-name"
+- eraseText: 80
+- tapOn: "Your organization"
+- scrollUntilVisible:
+    element:
+      id: "organization-continue"
+    direction: DOWN
+- tapOn:
+    id: "organization-continue"
+- assertVisible: "Give the organization its name.*"
+- scrollUntilVisible:
+    element:
+      id: "organization-name"
+    direction: UP
+- tapOn:
+    id: "organization-name"
+- inputText: ${ORG_NAME}
+- tapOn: "Your organization"
+- tapOn:
+    id: "organization-kind-department"
+- assertNotVisible: "Give the organization its name.*"
+- takeScreenshot: 14-organization-name
+- scrollUntilVisible:
+    element:
+      id: "organization-continue"
+    direction: DOWN
+- tapOn:
+    id: "organization-continue"
+- extendedWaitUntil:
+    visible: "Step 2 of 6"
+    timeout: 15000
+# Step 2: Back keeps what step 1 holds.
+- tapOn:
+    id: "organization-step-back"
+- extendedWaitUntil:
+    visible: "Step 1 of 6"
+    timeout: 15000
+- assertVisible: ${ORG_NAME}
+- scrollUntilVisible:
+    element:
+      id: "organization-continue"
+    direction: DOWN
+- tapOn:
+    id: "organization-continue"
+- extendedWaitUntil:
+    visible: "Step 2 of 6"
+    timeout: 15000
+- assertVisible: "Sign-in email"
+- tapOn:
+    id: "organization-email"
+- eraseText: 60
+- inputText: ${EMAIL}
+- tapOn: "Sign-in email"
+- tapOn:
+    id: "organization-password"
+# For a new password iOS puts its own offer over the keyboard ("Use Strong Password?"): a system sheet Maestro cannot
+# see, which takes what is typed. Its X is at this point on the iPhone 16e, once the sheet has finished rising; the
+# second tap is on the field again, sheet or no sheet.
+- waitForAnimationToEnd
+- tapOn:
+    point: "353,476"
+- waitForAnimationToEnd
+- tapOn:
+    id: "organization-password"
+- inputText: ${PASSWORD}
+- tapOn: "Sign-in email"
+- takeScreenshot: 14-organization-email
+- tapOn:
+    id: "organization-create"
+# Sent, or the mailer's limit, said in the app's own words. iOS offers to keep the new password over that screen
+# ("Save Password?"), at once or a moment later: declined here when it is already up, and by the next flow otherwise.
+- extendedWaitUntil:
+    visible: "Enter your code|Too many tries|Not Now"
+    timeout: 30000
+- runFlow:
+    when:
+      visible: "Not Now"
+    commands:
+      - tapOn: "Not Now"
+- assertVisible: "Enter your code|Too many tries"
+- takeScreenshot: 14-organization-code

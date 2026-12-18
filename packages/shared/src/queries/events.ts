@@ -519,10 +519,11 @@ export const OWNER_SEARCH_MIN = 2;
 
 /**
  * The people an organization account could name as its owner whose username, or a word of whose name, starts with what
- * was typed: verified students of its campus and staff, six at most, an exact username first (migration 87). It is the
- * one way a closed account sees anyone, and it is limited to thirty searches an hour: a refusal for that reads true to
- * isOwnerSearchLimit(). Null where the database has no search yet (before migration 87): the form then takes the
- * username as typed.
+ * was typed: verified students and staff of its organization's own campus (a member of staff from elsewhere only for
+ * their whole username), six at most, an exact username first (migration 87). An account without its organization yet
+ * is refused: its campus is not settled. It is the one way a closed account sees anyone, and it is limited to thirty
+ * searches an hour: a refusal for that reads true to isOwnerSearchLimit(). Null where the database has no search yet
+ * (before migration 87): the form then takes the username as typed.
  */
 export async function searchOrganizationOwners(supabase: Client, query: string): Promise<EventPersonSummary[] | null> {
   const q = query.trim().replace(/^@+/, "").trim();

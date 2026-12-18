@@ -3,6 +3,7 @@ import { Alert, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewIn
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   APP_NAME,
+  contactEmailLine,
   hoursSummary,
   nextOrganizationStep,
   ORGANIZATION_EMAIL_COPY,
@@ -292,7 +293,11 @@ export function OrganizationSignUpFlow({ state, refresh }: { state: Organization
           </View>
         </View>
         <Text style={styles.small}>{state.orbit ? `A university address: once approved, your organization posts and interacts on Orbit like a student.` : ORGANIZATION_ORBIT_READ_ONLY}</Text>
-        <Text style={styles.small}>You can change it later in Organization details.</Text>
+        {/* The sign-up starts the public contact email as this same address: said here, and changed two steps on. */}
+        <Text style={styles.small} testID="organization-email-shown">
+          {contactEmailLine(contactEmail, email)} You choose what it shows in Profile details.
+        </Text>
+        <Text style={styles.small}>You can change the sign-in address later in Organization details.</Text>
       </View>
     );
     footer = primary("Continue", onward);
@@ -358,7 +363,7 @@ export function OrganizationSignUpFlow({ state, refresh }: { state: Organization
           <Text style={styles.value} numberOfLines={1}>
             {email}
           </Text>
-          <Text style={styles.small}>Confirmed. Not shown on your profile.</Text>
+          <Text style={styles.small}>Confirmed. {contactEmailLine(contactEmail, email)}</Text>
         </ReviewCard>
         <ReviewCard title="Account owner" onEdit={() => go("owner", "back", { editing: true })} testID="review-owner">
           {owner ? (
