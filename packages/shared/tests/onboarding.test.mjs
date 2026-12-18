@@ -53,6 +53,24 @@ test("student or professor: anything but professor is a student, and each step i
   assert.match(welcomeStepCopy("background", "student").body, /Optional/);
 });
 
+test("the course step is the profile's class form: its words name the section's chat, and nothing promises a private schedule", async () => {
+  const { welcomeStepCopy, signupClassesNote } = await load();
+  const { CLASS_CHAT_EXPIRY_NOTICE } = await import("../src/profile.ts");
+  const student = welcomeStepCopy("courses", "student");
+  assert.equal(student.title, "Your courses");
+  assert.match(student.body, /as you would on your profile/);
+  assert.match(student.body, /section puts you in that class's group chat/);
+  // The step takes days, times and a room now: the old promise would be false.
+  for (const role of ["student", "professor"]) assert.doesNotMatch(welcomeStepCopy("courses", role).body, /schedule stays yours|catalog/);
+  assert.match(welcomeStepCopy("courses", "professor").body, /section's group chat with its students/);
+  // The notice, word for word as the owner gave it.
+  assert.equal(CLASS_CHAT_EXPIRY_NOTICE, "Class group chats automatically expire at the end of the semester, so connect with your classmates and make friends before the semester ends!");
+  // Who sees what the form takes, by the Classes tab's own setting.
+  assert.equal(signupClassesNote("friends"), "Your friends can see your classes, with the section, times and room you add. You can change that on your profile's Classes tab.");
+  assert.match(signupClassesNote("public"), /^Everyone can see your classes, /);
+  assert.match(signupClassesNote("private"), /^Only you can see your classes, /);
+});
+
 test("a professor is told about Buzz where the choice is made and where it can still be changed", async () => {
   const { ACADEMIC_ROLE_OPTIONS, welcomeStepCopy } = await load();
   const option = (value) => ACADEMIC_ROLE_OPTIONS.find((o) => o.value === value);

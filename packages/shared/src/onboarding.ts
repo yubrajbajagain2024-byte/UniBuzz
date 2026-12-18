@@ -1,9 +1,10 @@
-import { PROFESSOR_LABEL } from "./profile";
+import { ownSectionNote, PROFESSOR_LABEL } from "./profile";
 import { FIRST_GRADUATION_YEAR, LAST_GRADUATION_YEAR } from "./settings";
+import type { ProfileVisibility } from "./types/models";
 
 /*
  * The sign-up flow for students and professors (migration 84), beyond the screens: its steps and their order, what
- * each asks and of whom, the terms a course is picked for, the words a suggestion is explained with, and the prompt
+ * each asks and of whom, a university's own terms, the words a suggestion is explained with, and the prompt
  * for what was skipped. Pure, so the website and the app say the same things and it is tested offline
  * (tests/onboarding.test.mjs). The reads and writes are in queries/onboarding.ts.
  *
@@ -78,9 +79,10 @@ export function welcomeStepCopy(step: WelcomeStep, role: AcademicRole): { title:
         ? { title: "Where do you teach?", body: `Your department shows under your name and helps your students and colleagues find you. UniBuzz does not verify who teaches: your profile says "${PROFESSOR_LABEL}". Professors do not open Buzz, which is students' own, and this choice is fixed once you finish signing up.` }
         : { title: "What are you studying?", body: "Your major and class year show under your name, and are how we find your classmates." };
     case "courses":
+      // The step is the profile's own "Add a class" form (the owner, 2026-12-18): the section is what opens a class's chat.
       return professor
-        ? { title: "The courses you teach", body: "Pick them from your university's catalog. You can add or change them later." }
-        : { title: "Your courses", body: "Pick the courses you're taking this term or next. People in the same course can find you; your schedule stays yours." };
+        ? { title: "The courses you teach", body: "Add them as you would on your profile. A section puts you in that section's group chat with its students. You can add or change them later." }
+        : { title: "Your courses", body: "Add the classes you're taking, as you would on your profile. Your section puts you in that class's group chat, and people in the same course can find you." };
     case "background":
       return { title: "Where are you from?", body: "Optional. We use these to suggest people and organizations to you, and you to people who share them, even while you keep them off your profile. You choose whether each one shows there." };
     case "profile":
@@ -235,6 +237,14 @@ export function courseTerms(system: TermSystem, date: Date = new Date()): string
 export function courseTermLabel(term: string, terms: readonly string[]): string {
   const at = terms.indexOf(term);
   return at === 0 ? `${term} · this term` : at === 1 ? `${term} · next term` : term;
+}
+
+/**
+ * Who sees what the course step takes, said under its form: the Classes tab's own line, and that the section, times and
+ * room go with it. (The step said "your schedule stays yours" while it took a course code alone.)
+ */
+export function signupClassesNote(visibility: ProfileVisibility): string {
+  return `${ownSectionNote("classes", visibility)}, with the section, times and room you add. You can change that on your profile's Classes tab.`;
 }
 
 /** A catalog course's title as a class keeps it (profile_classes takes 80 characters). */

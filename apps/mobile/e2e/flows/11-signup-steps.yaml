@@ -1,5 +1,6 @@
 # The sign-up flow in the app (migration 84), second half, on the code screen 10-signup-account.yaml left open: the
-# emailed code, then the steps: major and class year, a course picked from the catalog, hometown and high school with
+# emailed code, then the steps: major and class year, a class added with the profile's "Add a class" form (a catalog
+# course filling it in, the section typed, under the notice about class chats), hometown and high school with
 # their choices, a bio, people and organizations to follow with why, and Home's prompt for what was skipped (the photo).
 #   CODE: `node e2e/signup-flow-account.mjs code <address>`. YEAR: the class year the seed used (this year + 4).
 # Run: KEEP_APP=1 METRO_PORT=8082 e2e/run.sh e2e/flows/11-signup-steps.yaml -e CODE=… -e YEAR=…
@@ -39,21 +40,43 @@ appId: host.exp.Exponent
 - extendedWaitUntil:
     visible: "Step 4 of 6"
     timeout: 30000
-# Step 4: a term, and a course from the university's catalog.
-- assertVisible: ".*this term"
-- assertVisible: ".*next term"
+# Step 4: the profile's "Add a class" form, open from the start under the notice about class chats. A course from the
+# university's catalog fills in its subject, number and name; the section is typed; the class goes on the list.
+- assertVisible: "Class group chats automatically expire at the end of the semester.*"
+- assertVisible: "Add a class"
+- assertVisible: "Section"
 - tapOn:
     id: "welcome-course-search"
 - inputText: "MGEO33"
 - extendedWaitUntil:
     visible: "Ocean Chemistry"
     timeout: 20000
+# The keyboard is closed by a tap on words of the step, as on every step.
 - tapOn: "Your courses"
-- tapOn: "Add MGEO 3358"
+- tapOn: "Choose MGEO 3358"
+# The form starts over with the course in it, and the keyboard opens on the section.
 - extendedWaitUntil:
-    visible: "Remove MGEO 3358"
+    visible: "MGEO"
+    timeout: 10000
+- tapOn:
+    id: "class-section"
+- inputText: "001"
+- tapOn: "Add a class"
+- takeScreenshot: e2e/screenshots/11-courses-form
+- scrollUntilVisible:
+    element:
+      id: "class-save"
+    direction: DOWN
+- tapOn:
+    id: "class-save"
+- extendedWaitUntil:
+    visible: "MGEO 3358-001 added to .*"
     timeout: 20000
+- assertVisible: "Section 001"
 - takeScreenshot: e2e/screenshots/11-courses
+- scrollUntilVisible:
+    element: "Continue"
+    direction: DOWN
 - tapOn: "Continue"
 - extendedWaitUntil:
     visible: "Step 5 of 6"

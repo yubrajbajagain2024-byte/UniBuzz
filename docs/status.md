@@ -54,6 +54,23 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
 
 ## Open work, in priority order
 
+- **Sign-up's course step is the profile's "Add a class" form: written and checked offline, not released**
+  (2026-12-18; branch `signup-courses-like-add-class`, on the owner's Mac, not pushed;
+  [branches/signup-courses-like-add-class.md](branches/signup-courses-like-add-class.md)). The owner's request:
+  the step identical to "Add a class" (subject, course number, section, semester, optional days, times and
+  location), students put in their class group chats, and a notice that those chats expire with the semester.
+  **How:** on each platform the step mounts the Classes tab's own component, so the form, its rules and its list
+  are one thing. The section, required as on the profile, is what joins the chat: the database already does it when
+  a class is saved with one, so there is no migration. A student reads the notice above the form, word for word; a
+  professor (whose section joins its chat too, as from the profile today) reads it in the step's own words. A
+  catalog, once a university has one, is searched above the form and fills in the subject, number and name.
+  **Checked:** the shared unit tests, typecheck, lint and build ([testing.md](testing.md)); the step drawn and its
+  form driven with sample data and no backend, in the app on the Simulator and on the website in Chrome (the branch's
+  notes say what was seen).
+  **Not checked:** no class was saved through the step, so a class landing in its section's chat was not seen from
+  these screens, nor a catalog pick filling the form; the website's walk, the staging suite and the app's flow 11
+  were rewritten for the new step and not run (staging needs a fresh token). The release needs the owner's word: the
+  merge deploys the website, and the app's update is a publish.
 - **Professors without Buzz, hidden courses in suggestions, the check mark's words: released** (2026-12-18 UTC,
   the evening of 2026-12-17 in Texas; branch `professors-buzz-course-privacy`, **merged as PR #160 on the owner's
   approval of the release**, which deployed both sites; migrations 85 and 86 live on production since 02:01 UTC

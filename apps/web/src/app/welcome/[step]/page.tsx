@@ -2,15 +2,17 @@ import { notFound } from "next/navigation";
 import {
   academicRoleOf,
   classYearOptions,
-  courseTerms,
   getMyBackground,
-  getTermSystem,
+  groupClassesByTerm,
   isWelcomeStep,
   listOrganizationsToFollow,
   listPeopleToFollow,
   listProfileClasses,
   NO_BACKGROUND,
+  pickableTerms,
   searchCourseCatalog,
+  sectionVisibilityOf,
+  signupClassesNote,
   startYearOptions,
 } from "@apartment-book/shared";
 import { getCurrentProfile } from "@/lib/auth";
@@ -54,9 +56,11 @@ export default async function WelcomeStepPage({ params }: { params: Promise<{ st
       );
       break;
     case "courses": {
-      const terms = courseTerms(await getTermSystem(supabase, profile.university_id));
-      const [classes, courses] = await Promise.all([listProfileClasses(supabase, profile.id).catch(() => []), searchCourseCatalog(supabase, "", 12).catch(() => [])]);
-      body = <CoursesStep role={role} terms={terms} initialClasses={classes.filter((c) => terms.includes(c.term))} initialCourses={courses} />;
+      // The Classes tab's own form, list and semesters (profile/[id]/page.tsx). An empty search lists the catalog's
+      // start: nothing back means the university has no catalog yet, and the form stands alone.
+      const now = new Date();
+      const [classes, catalog] = await Promise.all([listProfileClasses(supabase, profile.id).catch(() => []), searchCourseCatalog(supabase, "", 1).catch(() => [])]);
+      body = <CoursesStep role={role} groups={groupClassesByTerm(classes, now)} terms={pickableTerms(now)} hasCatalog={catalog.length > 0} sees={signupClassesNote(sectionVisibilityOf(profile, "classes"))} />;
       break;
     }
     case "background":

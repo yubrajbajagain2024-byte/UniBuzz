@@ -6,23 +6,16 @@ import {
   academicProblem,
   academicRoleOf,
   academicSchema,
-  addProfileClass,
   backgroundProblem,
   backgroundSchema,
-  classCodeProblem,
-  classTitleFromCatalog,
   confirmSignUp,
-  courseTerms,
   createAccountSchema,
   finishOnboarding,
   flattenZodError,
   getAllowedEmailDomains,
   getProfile,
-  getTermSystem,
   nextWelcomeStep,
-  normalizeClassCode,
   optionalUrl,
-  removeProfileClass,
   resendSignUpCode,
   saveBackground,
   searchCourseCatalog,
@@ -32,7 +25,6 @@ import {
   updateProfileSettings,
   type CatalogCourse,
   type FieldErrors,
-  type ProfileClass,
   type WelcomeStep,
 } from "@apartment-book/shared";
 import { requireUser } from "@/lib/auth";
@@ -150,42 +142,14 @@ export async function saveAcademicAction(_prev: FormState, formData: FormData): 
   redirect(afterStep("academic"));
 }
 
-/** The picker's search in the caller's own university's catalog. Never fails the page: nothing found is an empty list. */
+/**
+ * The course step's search in the caller's own university's catalog. Never fails the page: nothing found is an empty
+ * list. A course picked fills in the class form; the class itself is added and removed by the Classes tab's own
+ * actions (actions/profile-page.ts), since the step mounts that tab's form.
+ */
 export async function searchCoursesAction(query: string): Promise<CatalogCourse[]> {
   await requireUser(stepPath("courses"));
   return searchCourseCatalog(await createClient(), String(query ?? ""), 12).catch(() => []);
-}
-
-/**
- * Adds a course to one of the terms the picker offers. From the catalog it carries the catalog's own code and title;
- * typed (a university with no catalog yet), the code is checked like any class's.
- */
-export async function addCourseAction(input: { term: string; code: string; title?: string | null }): Promise<{ added?: ProfileClass; error?: string }> {
-  const user = await requireUser(stepPath("courses"));
-  const supabase = await createClient();
-  const profile = await getProfile(supabase, user.id).catch(() => null);
-  const terms = courseTerms(await getTermSystem(supabase, profile?.university_id));
-  if (!terms.includes(input.term)) return { error: "Choose one of the terms offered." };
-  const problem = classCodeProblem(String(input.code ?? ""));
-  if (problem) return { error: problem };
-  try {
-    const added = await addProfileClass(supabase, user.id, { term: input.term, code: normalizeClassCode(input.code), title: input.title ? classTitleFromCatalog(input.title) : null });
-    revalidatePath(`/profile/${user.id}`);
-    return { added };
-  } catch (error) {
-    return { error: errorMessage(error, "Could not add that course.") };
-  }
-}
-
-export async function removeCourseAction(id: string): Promise<{ error?: string }> {
-  const user = await requireUser(stepPath("courses"));
-  try {
-    await removeProfileClass(await createClient(), String(id));
-    revalidatePath(`/profile/${user.id}`);
-    return {};
-  } catch (error) {
-    return { error: errorMessage(error, "Could not remove that course.") };
-  }
 }
 
 /** Hometown and high school, each with its own switch: shown on the profile, or (the default) for suggestions only. */

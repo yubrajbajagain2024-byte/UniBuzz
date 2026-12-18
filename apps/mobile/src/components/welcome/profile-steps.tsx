@@ -1,31 +1,28 @@
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import {
   academicProblem,
-  addProfileClass,
   BACKGROUND_VISIBILITY,
   backgroundProblem,
-  classCodeProblem,
-  classTitleFromCatalog,
+  CLASS_CHAT_EXPIRY_NOTICE,
   classYearOptions,
-  courseTermLabel,
-  courseTerms,
   getMyBackground,
-  getTermSystem,
   listProfileClasses,
   matchMajors,
-  normalizeClassCode,
-  removeProfileClass,
   saveBackground,
   searchCourseCatalog,
+  sectionVisibilityOf,
+  signupClassesNote,
   startYearOptions,
   type AcademicRole,
   type CatalogCourse,
+  type ClassPrefill,
   type ProfileClass,
   type ProfileWithUniversity,
 } from "@apartment-book/shared";
 import { Avatar } from "@/components/avatar";
 import { Icon } from "@/components/icon";
+import { ClassesSection } from "@/components/profile/classes-section";
 import { Button, Chip, Field } from "@/components/ui";
 import { errorText } from "@/lib/hooks";
 import { useSaveProfileSettings } from "@/lib/profile-settings";
@@ -116,60 +113,101 @@ function YearField({ label, hint, value, onChange, options, testID }: { label: s
 const SEARCH_DELAY_MS = 220;
 
 /**
- * Step 4: courses. A term (this one, the next, and on through the university's own calendar), then courses picked from
- * the university's catalog, so the same course has the same code on every profile and people in it can be matched.
- * Each pick is saved at once and can be taken back here. A university whose catalog is not loaded yet gets a box for
- * the course code instead.
+ * Step 4: courses. The same "Add a class" form as the profile's Classes tab, the very component (the owner,
+ * 2026-12-18): subject, course number and section, the days and times it meets, the room, a name and the semester,
+ * then the classes added so far, each with its Edit and Delete on a hold. The section is what puts the person in that
+ * section's group chat (the database does it as the class is saved), so a student is told here, in the owner's words,
+ * that those chats end with the semester. A university whose catalog is loaded (none is yet) also gets its search above
+ * the form, where a course picked fills in the subject, number and name.
  */
 export function CoursesStep({ profile, role, onDone }: StepProps) {
   const colors = useColors();
   const styles = useStyles();
-  const [terms, setTerms] = useState<string[] | null>(null);
-  const [term, setTerm] = useState("");
-  const [classes, setClasses] = useState<ProfileClass[]>([]);
-  const [first, setFirst] = useState<CatalogCourse[] | null>(null);
-  const [results, setResults] = useState<CatalogCourse[]>([]);
+  const [classes, setClasses] = useState<ProfileClass[] | null>(null);
+  const [hasCatalog, setHasCatalog] = useState(false);
+  const userId = profile.id;
+  const professor = role === "professor";
+
+  useEffect(() => {
+    let live = true;
+    // An empty search lists the catalog's start: nothing back means the university has no catalog yet.
+    void Promise.all([listProfileClasses(supabase, userId).catch(() => [] as ProfileClass[]), searchCourseCatalog(supabase, "", 1).catch(() => [] as CatalogCourse[])]).then(([mine, catalog]) => {
+      if (!live) return;
+      setClasses(mine);
+      setHasCatalog(catalog.length > 0);
+    });
+    return () => {
+      live = false;
+    };
+  }, [userId]);
+
+  if (classes === null) return <ActivityIndicator color={colors.brand} style={{ paddingVertical: space.xl }} />;
+  return (
+    <View style={{ gap: space.lg }}>
+      {/* The notice speaks of classmates: a professor, whose section also puts them in its chat, is told so by the step's own words. */}
+      {professor ? null : (
+        <View style={styles.notice} testID="welcome-class-chats">
+          <Icon name="chatbubbles-outline" size={18} color={colors.brand} />
+          <Text style={styles.noticeText}>{CLASS_CHAT_EXPIRY_NOTICE}</Text>
+        </View>
+      )}
+      <ClassesSection
+        own
+        flush
+        userId={userId}
+        classes={classes}
+        onChange={(change) => setClasses((list) => change(list ?? []))}
+        // Nothing added yet: the form is what the step is for. With classes there, it waits behind "Add class" as on the profile.
+        startOpen={classes.length === 0}
+        finder={hasCatalog ? (professor ? ProfessorCourseFinder : StudentCourseFinder) : undefined}
+      />
+      <Text style={styles.sees}>{signupClassesNote(sectionVisibilityOf(profile, "classes"))}</Text>
+      <Button title="Continue" size="large" onPress={onDone} />
+    </View>
+  );
+}
+
+/** The finder as the section mounts it: one per wording, so neither is made anew while the step draws. */
+function StudentCourseFinder({ onPick }: { onPick: (course: ClassPrefill) => void }) {
+  return <CourseFinder professor={false} onPick={onPick} />;
+}
+function ProfessorCourseFinder({ onPick }: { onPick: (course: ClassPrefill) => void }) {
+  return <CourseFinder professor onPick={onPick} />;
+}
+
+/**
+ * The university's catalog, searched by code or name, above the class form: a course picked fills in the form's
+ * subject, number and name, so the same course reads the same on every profile. The section, the days and the room
+ * are never the catalog's to say. Matches show once something is typed, so the form stays in sight.
+ */
+function CourseFinder({ professor, onPick }: { professor: boolean; onPick: (course: ClassPrefill) => void }) {
+  const colors = useColors();
+  const styles = useStyles();
   const [query, setQuery] = useState("");
-  const [typedCode, setTypedCode] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [results, setResults] = useState<CatalogCourse[] | null>(null);
   const [searching, setSearching] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Only the answer to the newest search is shown: an older one arriving late is dropped.
   const asked = useRef(0);
-  const universityId = profile.university_id;
-  const userId = profile.id;
-
-  useEffect(() => {
-    let live = true;
-    void (async () => {
-      const offered = courseTerms(await getTermSystem(supabase, universityId));
-      const [mine, catalog] = await Promise.all([listProfileClasses(supabase, userId).catch(() => []), searchCourseCatalog(supabase, "", 12).catch(() => [])]);
-      if (!live) return;
-      setTerms(offered);
-      setTerm((current) => current || offered[0] || "");
-      setClasses(mine.filter((c) => offered.includes(c.term)));
-      setFirst(catalog);
-      setResults(catalog);
-    })();
-    return () => {
-      live = false;
+  useEffect(
+    () => () => {
       if (timer.current) clearTimeout(timer.current);
-    };
-  }, [universityId, userId]);
-
-  if (terms === null || first === null) return <ActivityIndicator color={colors.brand} style={{ paddingVertical: space.xl }} />;
-  const hasCatalog = first.length > 0;
-  const inTerm = classes.filter((c) => c.term === term);
-  const picked = new Set(inTerm.map((c) => c.code));
+    },
+    [],
+  );
 
   function search(next: string) {
     setQuery(next);
     if (timer.current) clearTimeout(timer.current);
+    const mine = ++asked.current;
+    if (!next.trim()) {
+      setResults(null);
+      setSearching(false);
+      return;
+    }
     timer.current = setTimeout(() => {
-      const mine = ++asked.current;
       setSearching(true);
-      searchCourseCatalog(supabase, next, 12)
+      searchCourseCatalog(supabase, next, 8)
         .catch(() => [] as CatalogCourse[])
         .then((found) => {
           if (mine !== asked.current) return;
@@ -179,95 +217,45 @@ export function CoursesStep({ profile, role, onDone }: StepProps) {
     }, SEARCH_DELAY_MS);
   }
 
-  async function add(code: string, title: string | null) {
-    const problem = classCodeProblem(code);
-    if (problem) return setError(problem);
-    setError(null);
-    setSaving(true);
-    try {
-      const added = await addProfileClass(supabase, userId, { term, code: normalizeClassCode(code), title: title ? classTitleFromCatalog(title) : null });
-      setClasses((list) => [...list.filter((c) => c.id !== added.id), added]);
-      setTypedCode("");
-    } catch (e) {
-      setError(errorText(e, "Could not add that course."));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function remove(id: string) {
-    const before = classes;
-    setError(null);
-    setClasses((list) => list.filter((c) => c.id !== id));
-    try {
-      await removeProfileClass(supabase, id);
-    } catch (e) {
-      setClasses(before);
-      setError(errorText(e, "Could not remove that course."));
-    }
+  function choose(course: CatalogCourse) {
+    // The search is done with: the form, filled in, is what comes next.
+    asked.current += 1;
+    setQuery("");
+    setResults(null);
+    setSearching(false);
+    onPick({ code: course.code, title: course.title });
   }
 
   return (
-    <View style={{ gap: space.lg }}>
-      <View style={{ gap: space.sm }}>
-        <Text style={styles.label}>Term</Text>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }} accessibilityRole="radiogroup">
-          {terms.map((t) => (
-            <Chip key={t} label={courseTermLabel(t, terms)} active={t === term} onPress={() => setTerm(t)} />
-          ))}
-        </View>
-      </View>
-
-      {inTerm.length > 0 ? (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm }} accessibilityLabel={`Your courses for ${term}`} testID="welcome-picked">
-          {inTerm.map((c) => (
-            <Pressable key={c.id} onPress={() => void remove(c.id)} accessibilityRole="button" accessibilityLabel={`Remove ${c.code}`} style={({ pressed }) => [styles.picked, pressed && { opacity: 0.7 }]}>
-              <Text style={styles.pickedText}>{c.code}</Text>
-              <Icon name="close" size={14} color={colors.brand} />
-            </Pressable>
-          ))}
-        </View>
-      ) : null}
-
-      {hasCatalog ? (
-        <View style={{ gap: space.sm }}>
-          <Field label={role === "professor" ? "Find a course you teach" : "Find a course"} value={query} onChangeText={search} autoCapitalize="characters" autoCorrect={false} placeholder="CS 3358 or Data Structures" testID="welcome-course-search" />
-          {searching ? <ActivityIndicator color={colors.brand} /> : null}
-          {results.length > 0 ? (
-            <View style={styles.results} testID="welcome-course-results">
-              {results.map((course, i) => {
-                const has = picked.has(course.code);
-                return (
-                  <View key={course.id} style={[styles.result, i > 0 && styles.resultLine]}>
-                    <View style={{ flex: 1, gap: 2 }}>
-                      <Text style={styles.resultCode}>{course.code}</Text>
-                      <Text style={styles.resultTitle} numberOfLines={1}>
-                        {course.title}
-                      </Text>
-                    </View>
-                    {has ? (
-                      <Text style={styles.added}>Added</Text>
-                    ) : (
-                      <Button title="Add" size="compact" variant="secondary" disabled={saving} onPress={() => void add(course.code, course.title)} accessibilityLabel={`Add ${course.code}`} />
-                    )}
-                  </View>
-                );
-              })}
+    <View style={{ gap: space.sm }}>
+      <Field
+        label={professor ? "Find a course you teach" : "Find a course"}
+        value={query}
+        onChangeText={search}
+        autoCapitalize="characters"
+        autoCorrect={false}
+        placeholder="CS 3358 or Data Structures"
+        hint="Pick one to fill in its subject, number and name, then add your section."
+        testID="welcome-course-search"
+      />
+      {searching ? <ActivityIndicator color={colors.brand} /> : null}
+      {results === null ? null : results.length > 0 ? (
+        <View style={styles.results} testID="welcome-course-results">
+          {results.map((course, i) => (
+            <View key={course.id} style={[styles.result, i > 0 && styles.resultLine]}>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={styles.resultCode}>{course.code}</Text>
+                <Text style={styles.resultTitle} numberOfLines={1}>
+                  {course.title}
+                </Text>
+              </View>
+              <Button title="Choose" size="compact" variant="secondary" onPress={() => choose(course)} accessibilityLabel={`Choose ${course.code}`} />
             </View>
-          ) : (
-            <Text style={{ color: colors.muted }}>No course matches that. Try its code, like CS 3358.</Text>
-          )}
+          ))}
         </View>
       ) : (
-        // No catalog for this university yet: the code is typed, and checked like any class's.
-        <View style={{ gap: space.sm }}>
-          <Field label="Course code" value={typedCode} onChangeText={setTypedCode} autoCapitalize="characters" autoCorrect={false} placeholder="CS 3358" hint="Your university's course list is not loaded yet, so type the code as your schedule shows it." maxLength={16} onSubmitEditing={() => void add(typedCode, null)} testID="welcome-course-code" />
-          <Button title="Add course" variant="secondary" disabled={saving || !typedCode.trim()} onPress={() => void add(typedCode, null)} />
-        </View>
+        <Text style={{ color: colors.muted }}>No course matches that. Type its subject and number below instead.</Text>
       )}
-
-      {error ? <Text style={{ color: colors.red }}>{error}</Text> : null}
-      <Button title="Continue" size="large" onPress={onDone} />
     </View>
   );
 }
@@ -392,14 +380,14 @@ export function ProfilePhotoStep({ profile, onDone }: StepProps) {
 }
 
 const useStyles = makeStyles((colors) => ({
-  label: { fontSize: 13, fontWeight: "600", color: colors.muted },
-  picked: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, height: 34, borderRadius: radius.pill, backgroundColor: colors.brandSoft },
-  pickedText: { fontSize: 14, fontWeight: "700", color: colors.brand },
+  // The class chats' notice above the course step's form, and the line under it on who sees the classes.
+  notice: { flexDirection: "row", alignItems: "flex-start", gap: space.sm, padding: space.md, borderRadius: radius.md, borderCurve: "continuous", backgroundColor: colors.brandSoft },
+  noticeText: { flex: 1, fontSize: 14, lineHeight: 20, color: colors.text },
+  sees: { fontSize: 13, color: colors.muted },
   results: { backgroundColor: colors.card, borderRadius: radius.lg, borderCurve: "continuous", borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   result: { flexDirection: "row", alignItems: "center", gap: space.md, paddingHorizontal: space.md, paddingVertical: 10 },
   resultLine: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   resultCode: { fontSize: 15, fontWeight: "700", color: colors.text },
   resultTitle: { fontSize: 13, color: colors.muted },
-  added: { fontSize: 13, fontWeight: "700", color: colors.brand },
   photoRow: { flexDirection: "row", alignItems: "center", gap: space.lg },
 }));

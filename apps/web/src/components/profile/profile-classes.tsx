@@ -1,14 +1,16 @@
 "use client";
 
-import { useRef, useState, useTransition, type FormEvent } from "react";
+import { useRef, useState, useTransition, type ComponentType, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { GraduationCap, Plus, X } from "lucide-react";
-import { classCodeProblem, classDetails, classSectionProblem, classSubjectProblem, CLASS_LOCATION_MAX, courseNumberProblem, expandMeetings, joinClassCode, locationProblem, MAX_CLASS_MEETINGS, meetingsProblem, mergeMeetingSlots, shiftClockTime, weekdayLabel, WEEKDAYS, type ClassMeeting, type MeetingSlot, type ProfileClass, type Weekday } from "@apartment-book/shared";
+import { classCodeProblem, classDetails, classSectionProblem, classSubjectProblem, classTitleFromCatalog, CLASS_LOCATION_MAX, courseNumberProblem, expandMeetings, joinClassCode, locationProblem, MAX_CLASS_MEETINGS, meetingsProblem, mergeMeetingSlots, shiftClockTime, splitClassCode, weekdayLabel, WEEKDAYS, type ClassMeeting, type ClassPrefill, type MeetingSlot, type ProfileClass, type Weekday } from "@apartment-book/shared";
 import { addClassAction, removeClassAction } from "@/lib/actions/profile-page";
 import { cn } from "@/lib/utils";
 import { Spinner } from "@/components/ui/spinner";
 
 export type ClassGroup = { term: string; current: boolean; classes: ProfileClass[] };
+/** A catalog search drawn above the form (the sign-up step's): it hands the course picked to `onPick`. */
+export type CourseFinder = ComponentType<{ onPick: (course: ClassPrefill) => void }>;
 
 const CLASS_TITLE_MAX = 80;
 
@@ -18,10 +20,30 @@ const CLASS_TITLE_MAX = 80;
  * semester) and removes them here; the page re-renders with the list from the database after each change. Once a class
  * is in, the form closes and a line beside "Add class" says so; the button brings it back. The section puts them in that
  * section's course chat (the database creates it for the first classmate and adds the rest; removing the class leaves it).
+ *
+ * The sign-up flow's course step mounts this same component (the owner, 2026-12-18: the step is identical to "Add a
+ * class"), with three things of its own: `startOpen` shows the form from the start, `compact` fits it to the step's
+ * narrower card, which has its own padding, and `finder` draws the university's catalog search above the form, where a
+ * course picked fills in the subject, the number and the name (the section and the rest are still the person's to give).
  */
-export function ProfileClasses({ isOwner, groups, terms }: { isOwner: boolean; groups: ClassGroup[]; /** This semester first, then the next and the last one. */ terms: string[] }) {
+export function ProfileClasses({
+  isOwner,
+  groups,
+  terms,
+  startOpen = false,
+  compact = false,
+  finder: Finder,
+}: {
+  isOwner: boolean;
+  groups: ClassGroup[];
+  /** This semester first, then the next and the last one. */
+  terms: string[];
+  startOpen?: boolean;
+  compact?: boolean;
+  finder?: CourseFinder;
+}) {
   const router = useRouter();
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(isOwner && startOpen);
   const [subject, setSubject] = useState("");
   const [number, setNumber] = useState("");
   const [section, setSection] = useState("");
@@ -50,6 +72,19 @@ export function ProfileClasses({ isOwner, groups, terms }: { isOwner: boolean; g
     setNotice(null);
     // The input exists after this render.
     requestAnimationFrame(() => subjectRef.current?.focus());
+  }
+
+  /** A course picked in the catalog: the form opens with its subject, number and name, and the section is next. */
+  function pick(course: ClassPrefill) {
+    const code = splitClassCode(course.code);
+    setSubject(code.subject);
+    setNumber(code.number);
+    setTitle(course.title ? classTitleFromCatalog(course.title) : "");
+    setAdding(true);
+    setFormError(null);
+    setNotice(null);
+    // The input exists after this render.
+    requestAnimationFrame(() => sectionRef.current?.focus());
   }
 
   function closeForm() {
@@ -134,12 +169,14 @@ export function ProfileClasses({ isOwner, groups, terms }: { isOwner: boolean; g
   }
 
   return (
-    <div className="flex flex-col gap-4 px-4 py-4" data-testid="profile-classes">
+    <div className={cn("flex flex-col gap-4", !compact && "px-4 py-4")} data-testid="profile-classes">
+      {isOwner && Finder ? <Finder onPick={pick} /> : null}
       {isOwner ? (
         adding ? (
           <form onSubmit={submit} className="flex flex-col gap-3 rounded-xl bg-gray-50 p-3.5 ring-1 ring-gray-100" aria-label="Add a class" data-testid="profile-class-form">
-            <div className="grid gap-3 sm:grid-cols-[6rem_7rem_6rem_1fr_1fr]">
-              <label className="flex flex-col gap-1 text-sm font-medium text-gray-800">
+            {/* The profile's wide column takes the five boxes on one line; the sign-up step's card takes three and two. */}
+            <div className={cn("grid gap-3", compact ? "sm:grid-cols-6" : "sm:grid-cols-[6rem_7rem_6rem_1fr_1fr]")}>
+              <label className={cn("flex flex-col gap-1 text-sm font-medium text-gray-800", compact && "sm:col-span-2")}>
                 Subject
                 <input
                   ref={subjectRef}
@@ -157,7 +194,7 @@ export function ProfileClasses({ isOwner, groups, terms }: { isOwner: boolean; g
                   className="h-10 rounded-lg border border-gray-300 bg-white px-3 text-sm uppercase text-gray-900 placeholder:normal-case placeholder:text-gray-500 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100 aria-[invalid=true]:border-red-500"
                 />
               </label>
-              <label className="flex flex-col gap-1 text-sm font-medium text-gray-800">
+              <label className={cn("flex flex-col gap-1 text-sm font-medium text-gray-800", compact && "sm:col-span-2")}>
                 Course number
                 <input
                   ref={numberRef}
@@ -174,7 +211,7 @@ export function ProfileClasses({ isOwner, groups, terms }: { isOwner: boolean; g
                   className="h-10 rounded-lg border border-gray-300 bg-white px-3 text-sm uppercase text-gray-900 placeholder:normal-case placeholder:text-gray-500 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100"
                 />
               </label>
-              <label className="flex flex-col gap-1 text-sm font-medium text-gray-800">
+              <label className={cn("flex flex-col gap-1 text-sm font-medium text-gray-800", compact && "sm:col-span-2")}>
                 Section
                 <input
                   ref={sectionRef}
@@ -191,7 +228,7 @@ export function ProfileClasses({ isOwner, groups, terms }: { isOwner: boolean; g
                   className="h-10 rounded-lg border border-gray-300 bg-white px-3 text-sm uppercase text-gray-900 placeholder:normal-case placeholder:text-gray-500 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100"
                 />
               </label>
-              <label className="flex flex-col gap-1 text-sm font-medium text-gray-800">
+              <label className={cn("flex flex-col gap-1 text-sm font-medium text-gray-800", compact && "sm:col-span-3")}>
                 Location (optional)
                 <input
                   name="location"
@@ -203,7 +240,7 @@ export function ProfileClasses({ isOwner, groups, terms }: { isOwner: boolean; g
                   className="h-10 rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-900 placeholder:text-gray-500 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100"
                 />
               </label>
-              <label className="flex flex-col gap-1 text-sm font-medium text-gray-800">
+              <label className={cn("flex flex-col gap-1 text-sm font-medium text-gray-800", compact && "sm:col-span-3")}>
                 Class name (optional)
                 <input
                   name="title"

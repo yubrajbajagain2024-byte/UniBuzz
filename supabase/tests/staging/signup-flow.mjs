@@ -207,7 +207,7 @@ await check("academic: the major, the class year and the year started are saved"
 
 // --- Step 4: courses ----------------------------------------------------------------------------------------------------------------
 const COURSES = [{ code: "MGEO 3358", title: "Ocean Chemistry" }, { code: "MGEO 2471", title: "Sediments I" }, { code: "MGEO 1428", title: "Foundations of Marine Science" }];
-await check("courses: the catalog is written by its import alone, searched by code or title, and a picked course lands on the term's list", async () => {
+await check("courses: the catalog is written by its import alone, searched by code or title, and a picked course with its section lands on the term's list and in the section's chat", async () => {
   expect((await getTermSystem(me.c, TX)) === "semester", "the term system is not read");
   expect((await searchCourseCatalog(me.c, "")).every((c) => !c.code.startsWith("MGEO")), "the rehearsal's courses are already there");
   const wrote = await me.c.from("course_catalog").insert({ university_id: TX, code: "MGEO 9999", title: "Mine" });
@@ -217,9 +217,14 @@ await check("courses: the catalog is written by its import alone, searched by co
   const byCode = await searchCourseCatalog(me.c, "mgeo33");
   expect(byCode.length === 1 && byCode[0].code === "MGEO 3358", JSON.stringify(byCode));
   expect((await searchCourseCatalog(me.c, "sediments")).map((c) => c.code).join() === "MGEO 2471", "the title is not searched");
-  await addProfileClass(me.c, me.id, { term: TERM, code: byCode[0].code, title: classTitleFromCatalog(byCode[0].title) });
+  // As the step saves it, with the profile's "Add a class" form: the code and the name the catalog filled in, and the section the person typed.
+  await addProfileClass(me.c, me.id, { term: TERM, code: byCode[0].code, title: classTitleFromCatalog(byCode[0].title), section: "001" });
   const mine = await listProfileClasses(me.c, me.id);
-  expect(mine.length === 1 && mine[0].code === "MGEO 3358" && mine[0].term === TERM && mine[0].title === "Ocean Chemistry", JSON.stringify(mine));
+  expect(mine.length === 1 && mine[0].code === "MGEO 3358" && mine[0].term === TERM && mine[0].title === "Ocean Chemistry" && mine[0].section === "001", JSON.stringify(mine));
+  // The section put the student in its group chat, named as the database names it.
+  expect(mine[0].course_group_id, "the class joined no chat");
+  const chat = (await sql(`select v.name, (select count(*)::int from public.conversation_members m where m.conversation_id = v.id and m.user_id = ${lit(me.id)}) as member from public.course_groups g join public.conversations v on v.id = g.conversation_id where g.id = ${lit(mine[0].course_group_id)}`))[0];
+  expect(chat && chat.name === `MGEO 3358-001 · ${TERM}` && chat.member === 1, JSON.stringify(chat));
   expect((await getOnboardingState(me.c)).missing.join() === "background,profile", "the courses step still counts as empty");
 });
 
@@ -338,6 +343,8 @@ await check("everything made is deleted; every table's row count is as at the st
   await sql(`delete from public.organization_follows where organization_id in (${orgs})`);
   await sql(`delete from public.organizations where id in (${orgs})`);
   await sql(`delete from public.course_catalog where university_id = ${lit(TX)} and code in (${COURSES.map((c) => lit(c.code)).join(", ")})`);
+  // A class taken off its list leaves its section's chat, and a chat nobody is left in is deleted with it.
+  await sql(`delete from public.profile_classes where user_id in (${ours})`);
   if (await val("select to_regclass('public.audit_request_context') is not null")) await sql(`delete from public.audit_request_context where actor_id in (${ours})`);
   // The audit logs are append-only: this run's rows stay, and are counted so the comparison allows for them.
   const kept = {};

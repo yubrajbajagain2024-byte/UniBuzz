@@ -754,7 +754,7 @@ cd apps/mobile                                          # SUPABASE_ACCESS_TOKEN,
 EMAIL="$(node e2e/signup-flow-account.mjs seed)"        # a classmate with the same major, two people from the same hometown, two catalog courses, two organizations; prints the address to sign up with; no email
 METRO_PORT=8082 e2e/run.sh e2e/flows/10-signup-account.yaml -e EMAIL="$EMAIL" -e PASSWORD=…   # student or professor → the account, the university named from the address → "Enter your code"
 CODE="$(node e2e/signup-flow-account.mjs code "$EMAIL")"   # the code in the caught email
-KEEP_APP=1 METRO_PORT=8082 e2e/run.sh e2e/flows/11-signup-steps.yaml -e CODE="$CODE" -e YEAR=…   # the code, then major and class year (YEAR: this year + 4), a course from the catalog, hometown shown and high school kept, a bio, people and organizations with why, Home's prompt
+KEEP_APP=1 METRO_PORT=8082 e2e/run.sh e2e/flows/11-signup-steps.yaml -e CODE="$CODE" -e YEAR=…   # the code, then major and class year (YEAR: this year + 4), a class added with the "Add a class" form (a catalog course filling it in, section 001 typed) under the notice about class chats, hometown shown and high school kept, a bio, people and organizations with why, Home's prompt
 node e2e/signup-flow-account.mjs state "$EMAIL"         # what the database holds for the account: it only looks
 node e2e/signup-flow-account.mjs delete "$EMAIL"        # log out in the app first; the account and everything the seed made
 ```
