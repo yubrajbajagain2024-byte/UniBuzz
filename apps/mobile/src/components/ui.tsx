@@ -75,7 +75,8 @@ export function useAppearingCells() {
  * The app's one button, an iOS 26 capsule in every size: `regular` (44pt, the minimum touch target) for most actions,
  * `compact` (34pt) inside list rows, `large` (50pt) for the full-width action that ends a form or a sheet. Primary is
  * the aurora (solid brand blue when compact, since those repeat down a list), secondary the quiet grey fill, ghost
- * brand-coloured words, danger the red fill.
+ * brand-coloured words, danger the red fill. `plain` keeps a primary button solid brand blue at any size, for a screen
+ * that is meant to stay calm, where the one accent colour carries the action (the organization sign-up's steps).
  */
 export function Button({
   title,
@@ -85,8 +86,9 @@ export function Button({
   icon,
   style,
   disabled,
+  plain = false,
   ...props
-}: PressableProps & { title: string; variant?: "primary" | "secondary" | "ghost" | "danger"; size?: "compact" | "regular" | "large"; loading?: boolean; icon?: keyof typeof Ionicons.glyphMap; style?: StyleProp<ViewStyle>; ref?: Ref<ViewInstance> }) {
+}: PressableProps & { title: string; variant?: "primary" | "secondary" | "ghost" | "danger"; size?: "compact" | "regular" | "large"; loading?: boolean; icon?: keyof typeof Ionicons.glyphMap; style?: StyleProp<ViewStyle>; plain?: boolean; ref?: Ref<ViewInstance> }) {
   const styles = useStyles();
   const colors = useColors();
   const bg = variant === "primary" ? colors.brand : variant === "danger" ? colors.dangerFill : variant === "secondary" ? colors.border : "transparent";
@@ -97,7 +99,7 @@ export function Button({
     <AnimatedPressable
       accessibilityRole="button"
       disabled={disabled || loading}
-      style={[styles.button, size === "compact" ? styles.buttonCompact : size === "large" ? styles.buttonLarge : null, { backgroundColor: bg, opacity: disabled ? 0.5 : press.opacity, transform: [{ scale: press.scale }] }, variant === "primary" && size !== "compact" && styles.buttonAurora, style]}
+      style={[styles.button, size === "compact" ? styles.buttonCompact : size === "large" ? styles.buttonLarge : null, { backgroundColor: bg, opacity: disabled ? 0.5 : press.opacity, transform: [{ scale: press.scale }] }, variant === "primary" && size !== "compact" && !plain && styles.buttonAurora, style]}
       {...props}
       onPressIn={(e) => {
         press.onPressIn();

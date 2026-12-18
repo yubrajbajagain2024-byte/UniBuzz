@@ -10,7 +10,7 @@ import { useHomeRestingOnBuzz } from "@/components/home/buzz-top-bar";
 import { useCreateMenu } from "@/components/home/create-menu";
 import { isBusinessRole } from "@apartment-book/shared";
 import { BusinessAccountNotice } from "@/components/business-account-notice";
-import { OrganizationAccountPanel } from "@/components/organization/organization-account-panel";
+import { OrganizationClosedGate } from "@/components/organization/organization-closed";
 import { useOrganizationAccountGate } from "@/lib/organization-account";
 import { useSession } from "@/lib/session";
 import { auroraGradient } from "@/lib/theme";
@@ -136,9 +136,10 @@ export default function TabsLayout() {
   // A business account stays out of the student side: it is pointed to the business portal instead (after every hook).
   if (profile && isBusinessRole(profile.role)) return <BusinessAccountNotice />;
   // An organization account (migration 82) gets the tabs only once it is open: its owner accepted and staff approved it.
-  // Until then, and while that is still being read, it sees its own screen (what is waiting, its details, Log out), so
-  // no student screen shows first; the database refuses a closed account the student side whatever is on screen.
-  if (organization.isOrganization && !organization.state?.open) return <OrganizationAccountPanel closed />;
+  // Until then, and while that is still being read, it sees its own screens (the rest of its sign-up, a step at a
+  // time, then what it is waiting for, each with Log out), so no student screen shows first; the database refuses a
+  // closed account the student side whatever is on screen.
+  if (organization.isOrganization && !organization.state?.open) return <OrganizationClosedGate />;
   // A new student or professor finishes the sign-up flow first (migration 84; app/welcome.tsx): null means it is still
   // open, and "Finish later" there closes it. An account from before the flow carries a date, and a database without
   // the column answers undefined, so neither is sent away.

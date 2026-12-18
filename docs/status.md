@@ -54,6 +54,24 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
 
 ## Open work, in priority order
 
+- **The app's organization sign-up in steps: built and rehearsed on staging, not released** (as of 2026-12-18 UTC;
+  branch `organization-signup-steps`, **PR #162** open; [branches/organization-signup-steps.md](branches/organization-signup-steps.md)).
+  The owner's request: six short steps like the student onboarding instead of one long form (name and kind; sign-in
+  email and its code; account owner; profile details; photo and hours; review and submit), each saved and resumed;
+  the owner found by a live search with name, @username and photo (migration 87); the hours editor in the app;
+  services as chips; the pending status on a screen of its own, apart from the editing forms. The website's
+  one-page form is unchanged. **Checked:** offline (both migrations' suites in both orders, the shared unit tests,
+  the whole database suite, `npm run check`), and on staging on the owner's approval: migration 87 through the real
+  Auth, API and Storage (19 of 19), migration 88 through Storage's own policies (11 of 11), and the app's whole
+  sign-up in the Simulator from "Register an organization" to an open account, with the owner declining, another
+  chosen, accepting, and staff verifying ([testing.md](testing.md)). Staging was put back as it was.
+  **Found on staging and fixed on the branch:** an organization that is not open yet could not upload its picture at
+  all, the released forms included (migration 88: its own organizations folder, twenty files while closed); step 1
+  could send a campus it did not show; two lines said the sign-in address is never shown while the profile starts
+  with it as its contact email. The search was also tightened before any project had it: nobody outside the
+  organization's own campus by name, and no search before the organization exists.
+  **Open, on the owner's one approval:** a backup, 87 then 88 on production, PR #162's merge, the app update on
+  `preview`, the record. No real phone, no VoiceOver, no Android look; the website's forms were not re-walked.
 - **Professors without Buzz, hidden courses in suggestions, the check mark's words: released** (2026-12-18 UTC,
   the evening of 2026-12-17 in Texas; branch `professors-buzz-course-privacy`, **merged as PR #160 on the owner's
   approval of the release**, which deployed both sites; migrations 85 and 86 live on production since 02:01 UTC

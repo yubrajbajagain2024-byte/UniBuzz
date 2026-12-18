@@ -19,6 +19,11 @@ const SIGN_UP_FLOW = "migrations/20261218000000_signup_flow.sql";
 const SIGN_UP_FLOW_ROLLBACK = "rollbacks/20261218000000_signup_flow.down.sql";
 // Migrations 85 and 86 each replace one function over 84's columns and functions, so they go before 84 does.
 const AFTER_SIGN_UP_FLOW = ["20261219000000_buzz_professors", "20261220000000_follow_course_privacy"];
+// Migration 87 asks 82's organizations and its owner rule, so it goes before 82 does: first of all, being the newest.
+const OWNER_SEARCH = "20261221000000_organization_owner_search";
+// Migration 88 replaces a storage policy with one that asks the Business portal's helpers and counts for organization
+// accounts alone: nothing here depends on it, and it goes first and comes back last so the schema is 82's when 82 goes.
+const PHOTO_UPLOAD = "20261222000000_organization_photo_upload";
 
 const { db, mk, as, asAnon } = await boot();
 const one = async (p) => (await p).rows[0];
@@ -155,6 +160,8 @@ await expectOk("the rollback is refused while migration 82's organization hours 
 });
 
 await expectOk("the rollback removes the column, the check and its functions; the migration then applies again", async () => {
+  await db.exec(read(`rollbacks/${PHOTO_UPLOAD}.down.sql`));
+  await db.exec(read(`rollbacks/${OWNER_SEARCH}.down.sql`));
   for (const name of [...AFTER_SIGN_UP_FLOW].reverse()) await db.exec(read(`rollbacks/${name}.down.sql`));
   await db.exec(read(SIGN_UP_FLOW_ROLLBACK));
   await db.exec(read(ORGANIZATIONS_ROLLBACK));
@@ -169,6 +176,8 @@ await expectOk("the rollback removes the column, the check and its functions; th
   await db.exec(read(ORGANIZATIONS));
   await db.exec(read(SIGN_UP_FLOW));
   for (const name of AFTER_SIGN_UP_FLOW) await db.exec(read(`migrations/${name}.sql`));
+  await db.exec(read(`migrations/${OWNER_SEARCH}.sql`));
+  await db.exec(read(`migrations/${PHOTO_UPLOAD}.sql`));
   await mustChange(() => setHours(owner, HOURS));
 });
 

@@ -1,0 +1,67 @@
+# The screen an organization account waits on (16-organization-signup-submit.yaml leaves it open): "Check again" reads
+# what happened meanwhile. Run once after each answer `node e2e/organization-signup-account.mjs` gives for the people
+# around the account, with what the screen must then say:
+#   answer <address> decline   EXPECT="<OWNER_NAME> declined"   and OTHER, OTHER_NAME: the flow goes on to "Choose
+#                              another owner", finds the other person in the editing forms' search, asks them, and
+#                              comes back to "Waiting for <OTHER_NAME>"
+#   answer <address> accept    EXPECT="With staff for review"
+#   verify <address>           EXPECT="Create, .*"               the account is open: the tabs took the screen's place
+# Run: KEEP_APP=1 METRO_PORT=8082 e2e/run.sh e2e/flows/17-organization-pending.yaml -e EXPECT=… -e SHOT=… -e OTHER=… -e OTHER_NAME=…
+# (SHOT names the run's screenshots; OTHER and OTHER_NAME are given every time, and used only after a decline.)
+# It sends no email.
+appId: host.exp.Exponent
+---
+- extendedWaitUntil:
+    visible:
+      id: "organization-pending"
+    timeout: 60000
+# A run's first tap is sometimes dropped: it is spent on the heading.
+- tapOn:
+    id: "organization-pending-title"
+- tapOn:
+    id: "organization-check"
+- extendedWaitUntil:
+    visible: ${EXPECT}
+    timeout: 30000
+- takeScreenshot: 17-${SHOT}
+# Declined: the one thing to do is choose someone else, in the editing forms pushed over this screen.
+- runFlow:
+    when:
+      visible:
+        id: "organization-choose-owner"
+    commands:
+      - tapOn:
+          id: "organization-choose-owner"
+      - extendedWaitUntil:
+          visible: "Organization details"
+          timeout: 15000
+      - assertVisible: ".*Declined."
+      - tapOn:
+          id: "owner-search"
+      - inputText: ${OTHER}
+      - extendedWaitUntil:
+          visible:
+            id: "owner-result-${OTHER}"
+          timeout: 20000
+      - tapOn:
+          id: "owner-result-${OTHER}"
+      - extendedWaitUntil:
+          visible:
+            id: "organization-name-owner"
+          timeout: 10000
+      - assertVisible: "Ask ${OTHER_NAME}"
+      - takeScreenshot: 17-${SHOT}-other-chosen
+      - tapOn:
+          id: "organization-name-owner"
+      - extendedWaitUntil:
+          visible: ".*Asked. Waiting for their answer."
+          timeout: 20000
+      - takeScreenshot: 17-${SHOT}-other-asked
+      # The left-edge swipe pops the forms; the waiting screen under them already says who is asked now.
+      - swipe:
+          start: "1%,50%"
+          end: "85%,50%"
+      - extendedWaitUntil:
+          visible: "Waiting for ${OTHER_NAME}"
+          timeout: 20000
+      - takeScreenshot: 17-${SHOT}-waiting-again

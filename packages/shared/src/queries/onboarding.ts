@@ -15,6 +15,7 @@ import {
   type ShownBackground,
   type TermSystem,
 } from "../onboarding";
+import { organizationStartMetadata, type OrganizationStartInput } from "../schemas/events";
 import type { Client } from "../types/models";
 import type { Database } from "../types/database";
 import { isMissingInDatabase } from "./profile-page";
@@ -56,6 +57,21 @@ export async function signUpMember(
   const { data, error } = await supabase.auth.signUp({ email: input.email, password: input.password, options: { data: signUpMetadata(input), emailRedirectTo } });
   if (error) throw new Error(/database error saving new user/i.test(error.message) ? UNIVERSITY_EMAIL_REQUIRED : authErrorMessage(error.message));
   // Where addresses are confirmed, Supabase answers a sign-up for a registered address with a user that has no identities.
+  if (data.user && data.user.identities && data.user.identities.length === 0) throw new Error(ACCOUNT_EXISTS);
+  return data.session ? { status: "signed-in" } : { status: "confirm", email: input.email };
+}
+
+export const ORGANIZATION_SIGN_UP_REFUSED = "We could not create this account. Check the details and try again.";
+
+/**
+ * Makes an organization's account from the first two steps of its sign-up: its name, kind and campus travel as the
+ * account's metadata, from which the database makes the profile and the organization, with no owner yet (the stepped
+ * sign-up asks for one signed in, and tells them at Submit). The address is confirmed as a student's is: a code and a
+ * link, and confirmSignUp enters the code.
+ */
+export async function signUpOrganization(supabase: Client, input: OrganizationStartInput, emailRedirectTo: string): Promise<SignUpResult> {
+  const { data, error } = await supabase.auth.signUp({ email: input.email, password: input.password, options: { data: organizationStartMetadata(input), emailRedirectTo } });
+  if (error) throw new Error(/database error saving new user/i.test(error.message) ? ORGANIZATION_SIGN_UP_REFUSED : authErrorMessage(error.message));
   if (data.user && data.user.identities && data.user.identities.length === 0) throw new Error(ACCOUNT_EXISTS);
   return data.session ? { status: "signed-in" } : { status: "confirm", email: input.email };
 }

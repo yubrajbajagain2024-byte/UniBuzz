@@ -111,9 +111,13 @@ rule(`${APP}/app/organizations/[id].tsx`, (t) => {
   const style = /answers:\s*\{([^}]*)\}/.exec(t)?.[1] ?? "row";
   return answers.length >= 6 && answers.every((line) => !/flex:\s*1/.test(line)) && !/flexDirection:\s*"row"/.test(style) && (t.match(/<View style=\{styles\.answers\}>/g) ?? []).length === 3;
 }, "the Accept / Decline, Hand it over / Keep the account buttons must sit in the stacked `answers` column at full width");
-// Closed, the screen has no bar: the status bar's height is kept clear outside the scroll view.
-rule(`${APP}/components/organization/organization-account-panel.tsx`, (t) => t.includes("closed && { paddingTop: insets.top }") && !/contentContainerStyle=\{\{[^}]*insets\.top/.test(t), "the closed organization's screen must keep the status bar clear outside its scroll view, not as scrolling padding");
-rule(`${APP}/components/organization/organization-account-panel.tsx`, has("ownerFieldValue(state.owner?.username, o.owner_status)", "ownerFieldValue(namedOwner, ownerStatus)"), "the owner field must stop offering someone who declined or stepped down");
+// Closed, the account's screens (its sign-up's steps, then what it waits for) have no bar: the status bar's height is
+// kept clear outside the scroll view.
+for (const file of [`${APP}/components/organization/signup/flow.tsx`, `${APP}/components/organization/organization-pending.tsx`]) {
+  rule(file, (t) => t.includes("{ paddingTop: insets.top }") && !/contentContainerStyle=\{\{[^}]*insets\.top/.test(t), "the closed organization's screen must keep the status bar clear outside its scroll view, not as scrolling padding");
+}
+// The owner is found by a search that starts with nobody chosen: the form never offers again the person who said no.
+rule(`${APP}/components/organization/organization-account-panel.tsx`, has("const [pick, setPick] = useState<OwnerPick | null>(null)", "<OwnerPicker value={pick} onChange={setPick}"), "the owner search must start with nobody chosen, so it never offers again someone who declined or stepped down");
 rule(`${WEB}/components/organization/account-forms.tsx`, has("status === \"declined\" ? \"\""), "the website's owner field must stay empty after a decline");
 
 // --- 6. Log in, Messages, and the two addresses ---------------------------------------------------------------------

@@ -1,0 +1,116 @@
+# An organization's sign-up in the app, on the code screen 14-organization-signup-account.yaml left open: the emailed
+# code, then signed in, in place of the tabs: step 3, the owner found by the live search (migration 87) with photo,
+# name and @username, and step 4, the profile's details with services as a list. It stops on step 5, for
+# 16-organization-signup-submit.yaml to find after a relaunch.
+#   CODE: `node e2e/organization-signup-account.mjs code <address>`.
+#   SEARCH, OWNER, OWNER_NAME, OTHER: from `eval "$(node e2e/organization-signup-account.mjs values <address>)"`.
+# Run: KEEP_APP=1 METRO_PORT=8082 e2e/run.sh e2e/flows/15-organization-signup-steps.yaml -e CODE=… -e SEARCH=… -e OWNER=… -e OWNER_NAME=… -e OTHER=…
+# It sends no email. What it saved: `node e2e/organization-signup-account.mjs state <address>`.
+appId: host.exp.Exponent
+---
+# iOS offers to keep the new password over the code screen ("Save Password?"): declined, a test account's stays out of
+# the Simulator's keychain.
+- runFlow:
+    when:
+      visible: "Not Now"
+    commands:
+      - tapOn: "Not Now"
+# The code is asked for unless a run before this one already entered it (the flow then starts on step 3).
+- extendedWaitUntil:
+    visible: "Enter your code|Step 3 of 6"
+    timeout: 30000
+- runFlow:
+    when:
+      visible:
+        id: "organization-code"
+    commands:
+      - tapOn:
+          id: "organization-code"
+      # Emptied first, so a refused code can be typed again. The number pad has no key that closes it, and "Confirm"
+      # stays above it.
+      - eraseText: 10
+      - inputText: ${CODE}
+      - tapOn:
+          id: "organization-confirm"
+# Confirmed and signed in: the steps take the tabs' place until the sign-up is submitted.
+- extendedWaitUntil:
+    visible: "Step 3 of 6"
+    timeout: 60000
+- runFlow:
+    when:
+      visible: "Not Now"
+    commands:
+      - tapOn: "Not Now"
+- assertVisible: "Account owner"
+- assertVisible: "Log out"
+- takeScreenshot: 15-owner-empty
+# Step 3: nobody for letters no one has; then the two people of the campus the seed made, each a row with a photo
+# (or initials), a name and an @username; a tap chooses one and shows them on a card with Change. (A run's first tap
+# is sometimes dropped: when the code was entered by an earlier run, the one on the heading is that tap.)
+- tapOn: "Account owner"
+- tapOn:
+    id: "owner-search"
+- inputText: "zq"
+- extendedWaitUntil:
+    visible:
+      id: "owner-none"
+    timeout: 20000
+- eraseText: 2
+- inputText: ${SEARCH}
+- extendedWaitUntil:
+    visible:
+      id: "owner-result-${OWNER}"
+    timeout: 20000
+- assertVisible:
+    id: "owner-result-${OTHER}"
+- takeScreenshot: 15-owner-results
+- tapOn:
+    id: "owner-result-${OWNER}"
+- extendedWaitUntil:
+    visible:
+      id: "owner-chosen"
+    timeout: 10000
+- assertVisible: ${OWNER_NAME}
+- assertVisible: "They are asked to accept when you submit.*"
+- takeScreenshot: 15-owner-chosen
+- tapOn:
+    id: "organization-continue"
+- extendedWaitUntil:
+    visible: "Step 4 of 6"
+    timeout: 20000
+# Step 4: what the profile says; services are added by a tap on a suggestion or typed, several at once with commas.
+- tapOn:
+    id: "organization-about"
+- inputText: "We build robots and compete across Texas."
+- tapOn: "Profile details"
+- tapOn: "Add Tutoring"
+- tapOn: "Add Workshops"
+- tapOn:
+    id: "services-input"
+- inputText: "Robot rentals, Outreach"
+- tapOn:
+    id: "services-add"
+- tapOn: "Profile details"
+- assertVisible: "Remove Robot rentals"
+- assertVisible: "Remove Outreach"
+- takeScreenshot: 15-details-services
+- scrollUntilVisible:
+    element:
+      id: "organization-website"
+    direction: DOWN
+- tapOn:
+    id: "organization-website"
+- inputText: "robotics.example.edu"
+- tapOn: "Website"
+- scrollUntilVisible:
+    element:
+      id: "organization-continue"
+    direction: DOWN
+- takeScreenshot: 15-details-bottom
+- tapOn:
+    id: "organization-continue"
+- extendedWaitUntil:
+    visible: "Step 5 of 6"
+    timeout: 20000
+- assertVisible: "Photo and hours"
+- takeScreenshot: 15-photo-hours

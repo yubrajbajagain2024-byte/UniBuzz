@@ -275,3 +275,70 @@ export function pruneSpecialHours(hours: BusinessHours, now: Date): BusinessHour
   const from = local ? addHoursDays(local.date, -1) : null;
   return { ...hours, special: hours.special.filter((s) => !from || s.date >= from).sort((a, b) => a.date.localeCompare(b.date)) };
 }
+
+// -----------------------------------------------------------------------------
+// Editing hours (the app's editor; the portal's has the same rules inline)
+// -----------------------------------------------------------------------------
+/** Open around the clock, and where a day switched to open starts. */
+export const ALL_DAY_HOURS: HoursRange[] = [{ open: "00:00", close: "24:00" }];
+export const DEFAULT_DAY_HOURS: HoursRange[] = [{ open: "09:00", close: "17:00" }];
+export const HOURS_WEEKDAYS: readonly HoursDay[] = ["mon", "tue", "wed", "thu", "fri"];
+
+export function isAllDayHours(ranges: readonly HoursRange[]): boolean {
+  return ranges.length === 1 && ranges[0].open === "00:00" && ranges[0].close === "24:00";
+}
+
+/** A range that ends on the next day ("10 PM – 2 AM"); closing at midnight exactly does not. */
+export function closesAfterMidnight(range: HoursRange): boolean {
+  return range.close !== "24:00" && range.open !== range.close && minutesOfClock(range.close) <= minutesOfClock(range.open);
+}
+
+/** The hours with one weekday's ranges replaced (none is closed). */
+export function withHoursDay(hours: BusinessHours, day: HoursDay, ranges: HoursRange[]): BusinessHours {
+  return { ...hours, week: { ...hours.week, [day]: ranges } };
+}
+
+/**
+ * One more set of hours for a day with a break, up to the day's limit: it opens where the last one closed and runs
+ * four hours, to midnight at the latest (after a set that already runs to midnight, 6 PM to 9 PM, to be corrected).
+ * Never a set that opens and closes at the same time, which the database refuses.
+ */
+export function addHoursRange(ranges: readonly HoursRange[]): HoursRange[] {
+  if (ranges.length >= MAX_HOURS_RANGES) return [...ranges];
+  const last = ranges[ranges.length - 1];
+  if (!last) return [{ open: "09:00", close: "17:00" }];
+  if (last.close === "24:00") return [...ranges, { open: "18:00", close: "21:00" }];
+  const end = Math.min(minutesOfClock(last.close) + 240, 1440);
+  const clock = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+  return [...ranges, { open: last.close, close: clock(end) }];
+}
+
+/** One day's hours given to other days (Monday's to the rest of the working week). */
+export function copyHoursDay(hours: BusinessHours, from: HoursDay, to: readonly HoursDay[]): BusinessHours {
+  const week = { ...hours.week };
+  for (const day of to) week[day] = hours.week[from].map((r) => ({ ...r }));
+  return { ...hours, week };
+}
+
+/**
+ * The week in as few lines as it takes, Monday first: neighbouring days with the same hours share one
+ * ("Mon – Fri", "9 AM – 5 PM"; "Sat – Sun", "Closed"). For a summary beside an Edit button.
+ */
+export function hoursSummary(hours: BusinessHours): { days: string; text: string }[] {
+  const lines: { from: HoursDay; to: HoursDay; text: string }[] = [];
+  for (const day of HOURS_DAYS) {
+    const text = formatHoursRanges(hours.week[day]);
+    const last = lines[lines.length - 1];
+    if (last && last.text === text) last.to = day;
+    else lines.push({ from: day, to: day, text });
+  }
+  return lines.map((l) => ({ days: l.from === l.to ? SHORT_DAYS[l.from] : `${SHORT_DAYS[l.from]} – ${SHORT_DAYS[l.to]}`, text: l.text }));
+}
+
+/** One more special date: the first free day from today (where the hours are kept) on, closed until said otherwise. */
+export function addSpecialHoursDate(hours: BusinessHours, now: Date): BusinessHours {
+  if (hours.special.length >= MAX_SPECIAL_HOURS) return hours;
+  let date = localTimeIn(hours.timezone, now)?.date ?? now.toISOString().slice(0, 10);
+  while (hours.special.some((s) => s.date === date)) date = addHoursDays(date, 1);
+  return { ...hours, special: [...hours.special, { date, label: null, closed: true, hours: [] }] };
+}
