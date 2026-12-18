@@ -169,15 +169,27 @@ try {
     const p = (await sql(`select program, graduation_year, start_year, academic_role from public.profiles where id = ${lit(userId)}`))[0];
     expect(p.program === MAJOR && p.graduation_year === YEAR && p.start_year === YEAR - 4 && p.academic_role === "student", JSON.stringify(p));
   });
-  await check("step 4: a term is chosen (three for a semester school) and a course is picked from the catalog, not typed", async () => {
-    expect((await page.locator("[data-testid=welcome-term] option").count()) === 3, "the term picker does not offer three terms");
-    expect((await page.locator("[data-testid=welcome-course-code]").count()) === 0, "the code is typed although the catalog is loaded");
+  await check("step 4: the profile's Add a class form under the class chats' notice; a catalog course fills it in, the section is typed, and the class is in its section's chat", async () => {
+    const notice = await page.locator("[data-testid=welcome-class-chats]").innerText();
+    expect(notice.trim() === "Class group chats automatically expire at the end of the semester. Connect with your classmates and make friends before the semester ends!", `the notice reads: ${notice}`);
+    // The form is open from the start, with every box of the Classes tab's: the code in two halves, the section, the room, a name, the seven days and three semesters.
+    const form = page.locator("[data-testid=profile-class-form]");
+    await form.waitFor({ timeout: 15000 });
+    for (const name of ["subject", "number", "section", "location", "title"]) expect((await form.locator(`input[name=${name}]`).count()) === 1, `the form has no ${name} box`);
+    expect((await form.locator("button[aria-pressed]").count()) === 7, "the form does not offer the seven days");
+    expect((await form.locator("input[name=term]").count()) === 3, "the form does not offer three semesters");
+    expect(/can see your classes/.test(await page.locator("[data-testid=welcome-classes-sees]").innerText()), "who sees the classes is not said");
     await page.fill("[data-testid=welcome-course-search]", "mgeo33");
     await page.locator("[data-testid=welcome-course-results] >> text=MGEO 3358").waitFor({ timeout: 15000 });
-    await page.locator("button[aria-label='Add MGEO 3358']").click();
-    await page.locator("[data-testid=welcome-picked] >> text=MGEO 3358").waitFor({ timeout: 15000 });
-    const mine = await sql(`select code, title, term from public.profile_classes where user_id = ${lit(userId)}`);
-    expect(mine.length === 1 && mine[0].code === "MGEO 3358" && mine[0].title === "Ocean Chemistry", JSON.stringify(mine));
+    await page.locator("button[aria-label='Choose MGEO 3358']").click();
+    const filled = { subject: await form.locator("input[name=subject]").inputValue(), number: await form.locator("input[name=number]").inputValue(), title: await form.locator("input[name=title]").inputValue() };
+    expect(filled.subject === "MGEO" && filled.number === "3358" && filled.title === "Ocean Chemistry", `the picked course filled in ${JSON.stringify(filled)}`);
+    await form.locator("input[name=section]").fill("001");
+    await form.locator("button[type=submit]").click();
+    await page.locator("[data-testid=profile-class] >> text=MGEO 3358").waitFor({ timeout: 15000 });
+    const mine = await sql(`select c.code, c.title, c.section, c.term, (select v.name from public.course_groups g join public.conversations v on v.id = g.conversation_id where g.id = c.course_group_id) as chat, (select count(*)::int from public.course_groups g join public.conversation_members m on m.conversation_id = g.conversation_id where g.id = c.course_group_id and m.user_id = c.user_id) as member from public.profile_classes c where c.user_id = ${lit(userId)}`);
+    expect(mine.length === 1 && mine[0].code === "MGEO 3358" && mine[0].title === "Ocean Chemistry" && mine[0].section === "001", JSON.stringify(mine));
+    expect(mine[0].chat === `MGEO 3358-001 · ${mine[0].term}` && mine[0].member === 1, `the section's chat: ${JSON.stringify(mine[0])}`);
     await page.locator("[data-testid=welcome-continue]").click();
     await page.waitForURL((u) => u.pathname === "/welcome/background", { timeout: 30000 });
   });
@@ -279,6 +291,8 @@ try {
   const ids = Object.values(orgs).map(lit).join(", ") || "null";
   await sql(`delete from public.organization_follows where organization_id in (${ids}); delete from public.organizations where id in (${ids});`).catch((e) => console.log(`  (organizations not removed: ${e.message.slice(0, 120)})`));
   await sql(`delete from public.course_catalog where university_id = ${lit(TX)} and code in (${COURSES.map((c) => lit(c.code)).join(", ")})`).catch((e) => console.log(`  (catalog rows not removed: ${e.message.slice(0, 120)})`));
+  // A class taken off its list leaves its section's chat, and a chat nobody is left in is deleted with it.
+  if (accounts.length) await sql(`delete from public.profile_classes where user_id in (${accounts.map(lit).join(", ")})`).catch((e) => console.log(`  (classes not removed: ${e.message.slice(0, 120)})`));
   for (const id of accounts) await admin.auth.admin.deleteUser(id).catch(() => undefined);
 }
 console.log(`${failures ? "✗" : "✓"} the sign-up flow on the website, on staging: ${passes} passed, ${failures} failed${skips ? `, ${skips} SKIPPED and not verified (it sends email: see it)` : ""}`);

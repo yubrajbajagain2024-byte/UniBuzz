@@ -54,6 +54,35 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
 
 ## Open work, in priority order
 
+- **Sign-up's course step is the profile's "Add a class" form: rehearsed on staging, not released**
+  (as of 2026-12-18; branch `signup-courses-like-add-class`, **PR #164** open;
+  [branches/signup-courses-like-add-class.md](branches/signup-courses-like-add-class.md)). The owner's request:
+  the step identical to "Add a class" (subject, course number, section, semester, meeting days, times and
+  location) on the website and in the app; students put in the group chat of their university, semester, course
+  and section, never twice; the notice "Class group chats automatically expire at the end of the semester. Connect
+  with your classmates and make friends before the semester ends!"; and the chats ending with the semester.
+  **How:** on each platform the step mounts the Classes tab's own component, so the form, its rules and its list
+  are one thing. The section, required as on the profile, is what joins the chat: the database already does it when
+  a class is saved with one, keeps one chat per university, semester, course and section and one membership per
+  person, and deletes the chats the day after a semester ends (migrations 24 and 25, live). **No migration.** A
+  student reads the notice above the form, word for word; a professor (whose section joins its chat too, as from
+  the profile today) reads it in the step's own words. A catalog, once a university has one, is searched above the
+  form and fills in the subject, number and name.
+  **Checked:** `signup-class-chats.test.mjs` (new, 11 of 11: the row the step saves, the one chat, no double
+  membership, the chat gone after the semester), the shared unit tests, typecheck, lint and build
+  ([testing.md](testing.md)); the step drawn and its form driven with sample data and no backend, in the app on the
+  Simulator and on the website in Chrome (the branch's notes say what was seen).
+  **On staging, 2026-12-18:** the suite 17 of 17 (the class in its section's chat with one membership; a classmate
+  in the same chat once, another section another chat; the semester's end run for a semester nobody else there
+  has: chat, members and messages gone the day after, the classes kept; the daily job scheduled there and its last
+  runs succeeded), the website's walk 12 of 12 and the app's flows 10 and 11 (the notice word for word, a class
+  saved through the form on each, each in `MGEO 3358-001 · Fall 2026`; in the app the chat listed under Messages,
+  Groups). Staging was put back and compared with a snapshot taken before.
+  **Not checked:** **that the daily job is scheduled on production was not read** (it needs a production token): it
+  is the release's first look, and without it nothing deletes a chat. The job was not watched deleting a chat on a
+  real day after a semester (what ran is the function it calls, for that day). No walk picks days, times or a room
+  on a screen (saved and read back through the apps' queries); the app's flow 11 ran in two pieces; no phone. The
+  release needs the owner's word: the merge deploys the website, and the app's update is a publish.
 - **The app's organization sign-up in steps: released** (2026-12-18 UTC; branch `organization-signup-steps`,
   **merged as PR #162 on the owner's approval of the release**, which deployed both sites; migrations 87 and 88
   live on production since 18:32 and 18:33 UTC that day, the app's update on `preview` since 18:39 UTC;

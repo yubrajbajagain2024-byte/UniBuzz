@@ -334,7 +334,7 @@ and every word are in `packages/shared/src/onboarding.ts`; its reads and writes 
 | 1. Role | `/signup` | `(auth)/signup.tsx` | nothing yet: student or professor travels with the account |
 | 2. Account, then the code | `/signup?role=student\|professor` | the same screen | `auth.signUp` with `first_name`, `last_name`, `full_name`, `academic_role` as metadata; `handle_new_user()` makes the profile |
 | 3. Academic | `/welcome/academic` | `welcome.tsx` | `profiles.program`, `graduation_year`, `start_year` (a professor: the department only) |
-| 4. Courses | `/welcome/courses` | 〃 | `profile_classes` rows, picked from `course_catalog` |
+| 4. Courses | `/welcome/courses` | 〃 | `profile_classes` rows, through the Classes tab's own "Add a class" form; a section puts the person in its course chat |
 | 5. Background | `/welcome/background` | 〃 | `profile_background` through `set_background()` |
 | 6. Profile | `/welcome/profile` | 〃 | `profiles.avatar_url`, `bio` |
 | People to follow | `/welcome/people` | 〃 | follows, as anywhere |
@@ -381,10 +381,19 @@ and every word are in `packages/shared/src/onboarding.ts`; its reads and writes 
   profile, a step with two parts is asked for by its empty half alone ("a photo" for someone who wrote a bio); putting it away is remembered
   on the device for 14 days (`localStorage` on the website, AsyncStorage in the app). The steps stay reachable from
   Settings ("More about you").
-- **Courses.** The terms offered are the university's own (`universities.term_system`: three for a semester school,
-  four with Winter for a trimester school; `courseTerms()`), this term first. `course_catalog_search()` searches the
-  caller's own university's catalog by code or title; a pick writes the catalog's code and title into
-  `profile_classes`. A university with an empty catalog gets a box for the code, checked by `classCodeProblem()`.
+- **Courses.** The step mounts the profile's own "Add a class" (since 2026-12-18; `ProfileClasses` on the website,
+  `ClassesSection` in the app, each with `startOpen`, a narrower layout and a catalog finder): subject and course
+  number, section, the days and times, the room, a name, and the Classes tab's semesters (`pickableTerms()`: this
+  one, the next, the last), then the list. It saves through the Classes tab's writes (`addProfileClass()`,
+  `addClassAction` on the website), so the section puts the person in that section's course chat exactly as it does
+  from the profile (`profile_classes_course_group()`), and nothing in the step joins a chat itself. Above the form a
+  student reads `CLASS_CHAT_EXPIRY_NOTICE` (true because `course_groups_rollover()`, the daily job of migration 24,
+  deletes a chat once its semester has ended), and under it who sees the classes (`signupClassesNote()`). One chat
+  per university, semester, course and section, nobody in it twice, and its end with the semester are held by
+  `supabase/tests/signup-class-chats.test.mjs`, through the queries the step saves with. `course_catalog_search()` searches the
+  caller's own university's catalog by code or title; where a catalog is loaded its search sits above the form and a
+  pick fills in the subject, number and name (`ClassPrefill`), the section still typed. `courseTerms()` and
+  `universities.term_system` are kept and read by no screen: course chats count semesters only.
   `node scripts/import-course-catalog.mjs <file> --domain <email domain> [--apply] [--replace]` loads a JSON or CSV
   course list through `course_catalog_import()`, which no API role can call.
 - **Hometown and high school** live in `profile_background`, closed to the API. `my_background()` and

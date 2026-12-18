@@ -77,7 +77,7 @@ if (command === "seed") {
   if (!id) throw new Error("no such account");
   const [state] = await sql(`select
     (select jsonb_build_object('name', full_name, 'academic_role', academic_role, 'role', role, 'program', program, 'class', graduation_year, 'started', start_year, 'bio', bio, 'finished', onboarded_at is not null) from public.profiles where id = ${lit(id)}) as profile,
-    (select coalesce(jsonb_agg(jsonb_build_object('term', term, 'code', code, 'title', title)), '[]'::jsonb) from public.profile_classes where user_id = ${lit(id)}) as classes,
+    (select coalesce(jsonb_agg(jsonb_build_object('term', term, 'code', code, 'section', section, 'title', title, 'chat', (select v.name from public.course_groups g join public.conversations v on v.id = g.conversation_id where g.id = course_group_id))), '[]'::jsonb) from public.profile_classes where user_id = ${lit(id)}) as classes,
     (select jsonb_build_object('hometown', hometown, 'shown', hometown_visible, 'high_school', high_school, 'school_shown', high_school_visible) from public.profile_background where user_id = ${lit(id)}) as background,
     (select coalesce(jsonb_agg(p.full_name), '[]'::jsonb) from public.follows f join public.profiles p on p.id = f.followee_id where f.follower_id = ${lit(id)}) as follows,
     (select coalesce(jsonb_agg(o.name), '[]'::jsonb) from public.organization_follows f join public.organizations o on o.id = f.organization_id where f.user_id = ${lit(id)}) as organizations`);
@@ -88,6 +88,8 @@ if (command === "seed") {
   await sql(`delete from public.organization_follows where organization_id in (${orgs}); delete from public.organizations where id in (${orgs});`);
   await sql(`delete from public.course_catalog where code in (${COURSES.map((c) => lit(c.code)).join(", ")})`);
   const users = await sql(`select id from auth.users where email like ${lit(`app-flow-${run}%@txstate.edu`)}`);
+  // A class taken off its list leaves its section's chat, and a chat nobody is left in is deleted with it.
+  if (users.length) await sql(`delete from public.profile_classes where user_id in (${users.map((u) => lit(u.id)).join(", ")})`);
   for (const u of users) { const d = await admin.auth.admin.deleteUser(u.id); if (d.error) throw new Error(d.error.message); }
   console.log(`deleted ${users.length} account${users.length === 1 ? "" : "s"}, the run's organizations and its catalog courses`);
 } else {

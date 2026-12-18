@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { AccessibilityInfo, Alert, Platform, Pressable, Text, TextInput, View, type TextInputInstance, type ViewInstance } from "react-native";
 import DateTimePicker, { type DateTimePickerEvent } from "@react-native-community/datetimepicker";
 import {
@@ -7,6 +7,7 @@ import {
   classDetails,
   classSectionProblem,
   classSubjectProblem,
+  classTitleFromCatalog,
   CLASS_LOCATION_MAX,
   courseNumberProblem,
   expandMeetings,
@@ -26,6 +27,7 @@ import {
   weekdayLabel,
   WEEKDAYS,
   type ClassMeeting,
+  type ClassPrefill,
   type MeetingSlot,
   type ProfileClass,
   type Weekday,
@@ -40,8 +42,14 @@ import { makeStyles, useAppTheme, useColors } from "@/lib/theme-provider";
 import { Icon } from "@/components/icon";
 
 type UpdateClasses = (fn: (classes: ProfileClass[]) => ProfileClass[]) => void;
-/** What the form is open for: a new class, or one of yours being changed. */
-type FormMode = { kind: "add" } | { kind: "edit"; initial: ProfileClass };
+/** A catalog search drawn above the form (the sign-up step's): it hands the course picked to `onPick`. */
+export type CourseFinder = ComponentType<{ onPick: (course: ClassPrefill) => void }>;
+/**
+ * What the form is open for: a new class, or one of yours being changed. A new class may start from a course picked in
+ * the catalog (`prefill`; `pick` counts the picks, so each one draws a fresh form), and the form sign-up shows from the
+ * start is `quiet`: it leaves the keyboard down until a box is tapped.
+ */
+type FormMode = { kind: "add"; prefill?: ClassPrefill; pick?: number; quiet?: boolean } | { kind: "edit"; initial: ProfileClass };
 
 /**
  * The Classes tab, the one place a profile shows its classes: grouped by semester, this one first ("Fall 2026 · This
@@ -52,13 +60,38 @@ type FormMode = { kind: "add" } | { kind: "edit"; initial: ProfileClass };
  * (and where the section's chat is); the button brings the form back. The section puts them in that section's course
  * chat (the database creates it for the first classmate and adds the rest; changing the section moves them over, and
  * deleting the class leaves it), which is why it is asked for.
+ *
+ * The sign-up flow's course step mounts this same section (the owner, 2026-12-18: the step is identical to "Add a
+ * class"), with three things of its own: `startOpen` shows the form from the start, `flush` leaves the padding to the
+ * step's screen, and `finder` draws the university's catalog search above the form, where a course picked fills in the
+ * subject, the number and the name (the section and the rest are still the person's to give).
  */
-export function ClassesSection({ own, userId, classes, onChange, onOpenForm }: { own: boolean; userId: string; classes: ProfileClass[]; onChange: UpdateClasses; onOpenForm?: () => void }) {
+export function ClassesSection({
+  own,
+  userId,
+  classes,
+  onChange,
+  onOpenForm,
+  startOpen = false,
+  flush = false,
+  finder: Finder,
+}: {
+  own: boolean;
+  userId: string;
+  classes: ProfileClass[];
+  onChange: UpdateClasses;
+  onOpenForm?: () => void;
+  startOpen?: boolean;
+  flush?: boolean;
+  finder?: CourseFinder;
+}) {
   const styles = useStyles();
   const colors = useColors();
   const showSheet = useActionSheet();
   const groups = useMemo(() => groupClassesByTerm(classes), [classes]);
-  const [form, setForm] = useState<FormMode | null>(null);
+  const [form, setForm] = useState<FormMode | null>(() => (own && startOpen ? { kind: "add", quiet: true } : null));
+  /** How many catalog courses were picked: each pick gets its own form, so the last one's boxes do not linger. */
+  const picks = useRef(0);
   /** The word that a class went in or changed, under the Add class button for a while once the form has closed. */
   const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => {
@@ -83,6 +116,12 @@ export function ClassesSection({ own, userId, classes, onChange, onOpenForm }: {
   function closeForm() {
     setForm(null);
     setFocusAdd((n) => n + 1);
+  }
+  /** A course picked in the catalog: the Add form opens (or starts over) with its subject, number and name. */
+  function pick(course: ClassPrefill) {
+    hapticTap();
+    picks.current += 1;
+    openForm({ kind: "add", prefill: course, pick: picks.current });
   }
 
   async function remove(c: ProfileClass) {
@@ -120,12 +159,16 @@ export function ClassesSection({ own, userId, classes, onChange, onOpenForm }: {
   }
 
   return (
-    <View style={styles.section}>
+    <View style={flush ? styles.sectionFlush : styles.section}>
+      {own && Finder ? <Finder onPick={pick} /> : null}
       {own && form ? (
         <AddClassForm
-          key={form.kind === "edit" ? form.initial.id : "add"}
+          key={form.kind === "edit" ? form.initial.id : `add-${form.pick ?? 0}`}
           userId={userId}
           initial={form.kind === "edit" ? form.initial : null}
+          prefill={form.kind === "add" ? (form.prefill ?? null) : null}
+          // A picked course has its code already: the section is what is left to type.
+          focus={form.kind === "edit" ? "subject" : form.quiet ? null : form.prefill ? "section" : "subject"}
           classes={classes}
           onSaved={(c, note) => {
             onChange((list) => (list.some((x) => x.id === c.id) ? list.map((x) => (x.id === c.id ? c : x)) : [...list, c]));
@@ -200,9 +243,26 @@ export function ClassesSection({ own, userId, classes, onChange, onOpenForm }: {
  * it meets, the room, an optional class name and the semester (this one picked), then Add; or, for a class being changed
  * (`initial`), the same boxes filled in and Save. Once the class is in or changed, the form hands the word of it to the
  * section (`onSaved`), which closes the form; the Add class button brings it back. `classes` are the rest of the list, so
- * a code already on that semester is caught before the database says the same.
+ * a code already on that semester is caught before the database says the same. A new class may start from a catalog
+ * course (`prefill`), and `focus` names the box the keyboard opens on, if any.
  */
-function AddClassForm({ userId, initial, classes, onSaved, onClose }: { userId: string; initial: ProfileClass | null; classes: ProfileClass[]; onSaved: (c: ProfileClass, note: string) => void; onClose: () => void }) {
+function AddClassForm({
+  userId,
+  initial,
+  prefill,
+  focus,
+  classes,
+  onSaved,
+  onClose,
+}: {
+  userId: string;
+  initial: ProfileClass | null;
+  prefill: ClassPrefill | null;
+  focus: "subject" | "section" | null;
+  classes: ProfileClass[];
+  onSaved: (c: ProfileClass, note: string) => void;
+  onClose: () => void;
+}) {
   const styles = useStyles();
   const { colors, isDark } = useAppTheme();
   // A class from a semester no longer offered keeps its own chip while it is being changed.
@@ -210,12 +270,13 @@ function AddClassForm({ userId, initial, classes, onSaved, onClose }: { userId: 
     const offered = pickableTerms();
     return initial && !offered.includes(initial.term) ? [...offered, initial.term] : offered;
   }, [initial]);
-  const [subject, setSubject] = useState(() => (initial ? splitClassCode(initial.code).subject : ""));
-  const [number, setNumber] = useState(() => (initial ? splitClassCode(initial.code).number : ""));
+  const startCode = initial?.code ?? prefill?.code ?? null;
+  const [subject, setSubject] = useState(() => (startCode ? splitClassCode(startCode).subject : ""));
+  const [number, setNumber] = useState(() => (startCode ? splitClassCode(startCode).number : ""));
   const [section, setSection] = useState(initial?.section ?? "");
   const [meetings, setMeetings] = useState<ClassMeeting[]>(() => (initial ? parseClassMeetings(initial.meetings) : []));
   const [location, setLocation] = useState(initial?.location ?? "");
-  const [title, setTitle] = useState(initial?.title ?? "");
+  const [title, setTitle] = useState(() => initial?.title ?? (prefill?.title ? classTitleFromCatalog(prefill.title) : ""));
   const [term, setTerm] = useState(initial?.term ?? terms[0]);
   const [subjectError, setSubjectError] = useState<string | null>(null);
   const [numberError, setNumberError] = useState<string | null>(null);
@@ -295,7 +356,8 @@ function AddClassForm({ userId, initial, classes, onSaved, onClose }: { userId: 
             keyboardAppearance={isDark ? "dark" : "light"}
             accessibilityLabel="Subject"
             accessibilityHint="The letters of the class code, like CS or MATH"
-            autoFocus
+            testID="class-subject"
+            autoFocus={focus === "subject"}
             autoCapitalize="characters"
             autoCorrect={false}
             maxLength={8}
@@ -320,6 +382,7 @@ function AddClassForm({ userId, initial, classes, onSaved, onClose }: { userId: 
             keyboardType={Platform.OS === "ios" ? "numbers-and-punctuation" : "default"}
             accessibilityLabel="Course number"
             accessibilityHint="The number of the class code, like 3358"
+            testID="class-number"
             autoCapitalize="characters"
             autoCorrect={false}
             maxLength={8}
@@ -343,6 +406,8 @@ function AddClassForm({ userId, initial, classes, onSaved, onClose }: { userId: 
             keyboardAppearance={isDark ? "dark" : "light"}
             accessibilityLabel="Section"
             accessibilityHint="Classmates in the same section share a group chat"
+            testID="class-section"
+            autoFocus={focus === "section"}
             autoCapitalize="characters"
             autoCorrect={false}
             maxLength={10}
@@ -402,7 +467,7 @@ function AddClassForm({ userId, initial, classes, onSaved, onClose }: { userId: 
         </View>
       </View>
       {error ? <Text style={styles.error}>{error}</Text> : null}
-      <Button title={initial ? "Save" : "Add"} icon={initial ? "checkmark" : "add"} onPress={() => void save()} loading={busy} />
+      <Button title={initial ? "Save" : "Add"} icon={initial ? "checkmark" : "add"} onPress={() => void save()} loading={busy} testID="class-save" />
     </View>
   );
 }
@@ -532,6 +597,8 @@ function toClock(d: Date): string {
 
 const useStyles = makeStyles((colors) => ({
   section: { padding: space.lg, gap: space.lg },
+  // In the sign-up flow's step, whose screen has its own padding.
+  sectionFlush: { gap: space.lg },
   empty: { fontSize: 14, color: colors.muted, textAlign: "center" },
   emptyBox: { alignItems: "center", gap: space.sm, paddingVertical: space.xl },
   emptyTitle: { fontSize: 15, fontWeight: "700", color: colors.text },
