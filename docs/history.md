@@ -650,3 +650,38 @@ its file in `branches/`.
   published bundles themselves were not read** (the export folder was removed before a look, and EAS's CDN refuses
   a download outside the app). Published from the packages installed on the Mac, whose native fingerprint is the
   testers' builds', as the updates before it; PR #142 itself was not touched. Not looked at on a tester's phone.
+- **2026-12-18 23:33 UTC (17:33 CST):** PR #164 (`signup-courses-like-add-class`; Sunil, written by an AI session)
+  merged on the owner's approval of the whole release (merge `822ec98`), deploying the website and the Master Admin
+  Portal: Vercel reported both production builds complete by 23:34 UTC. Signed out, the website's Log in, Sign up
+  and `/privacy` answered 200 and `/` sent a visitor to Log in; the portal's Log in answered 200. No account was
+  signed in or made on production. **No migration.** What it brought, the owner's request of 2026-12-18 and nothing
+  else: sign-up's course step is the profile's own "Add a class" form on the website and in the app (subject, course
+  number, section, semester, meeting days and times, location), mounted from the Classes tab's component on each, so
+  a class added at sign-up with its section joins the group chat of its university, semester, course and section,
+  once, as it does from the profile (migrations 24 and 25, live since October); above the form a student reads
+  "Class group chats automatically expire at the end of the semester. Connect with your classmates and make friends
+  before the semester ends!"; a catalog, where a university has one (none has), fills the form in. The chats end
+  with the semester by the database's daily job, the day after `term_end()` (31 May, 31 July, 31 December).
+  Rehearsed on staging that day before the merge, staging put back and compared with a snapshot after: the suite
+  17 of 17 (the class in its section's chat with one membership; a classmate in it once; another section another
+  chat; no double membership; the semester's end run for a semester nobody else there has: chat, members and
+  messages gone the day after, the classes kept; the job scheduled there, its last runs succeeded), the website's
+  walk 12 of 12, the app's flows 10 and 11 on the simulator (flow 11 in two pieces, one selector of the flow's
+  corrected between them). Offline: the new `signup-class-chats.test.mjs` 11 of 11, the shared units 409,
+  `npm run check` ([testing.md](testing.md)). **Not done with the release: production's `cron.job` was not read**,
+  so that the daily job `course-groups-rollover` is scheduled on production is not confirmed (the owner's approval
+  covers reading it and scheduling it as migration 24 does only if it is missing; no fresh production token reached
+  the Mac that evening, and by the owner's choice the merge went ahead of the look; no chat can end before
+  2027-01-01). Also not checked: anything signed in on production, a real phone, VoiceOver, days, times or a room
+  picked on a screen ([status.md](status.md)). The branch was retired with the merge; the suite, the staging
+  suite's class-chat checks and the walks stay for the next change to the step.
+- **2026-12-18 23:37 UTC:** the app's update "Sign-up's course step is the profile's Add a class form, with the
+  class chats' notice (PR #164)" published to the `preview` channel from the owner's Mac at `822ec98`, by the same
+  approval: iOS group `3aec1692` on runtime `13d1b42f…`, Android group `7e675aba` on runtime `cfe89d97…`, the
+  runtimes of the testers' builds (`fingerprint:compare` matched the iPhone build `02f69997` and the Android build
+  `d3fb7af7` at `4b0f2ab`, whose files the merge commit holds unchanged). EAS loaded its `preview` environment's
+  public values, no local override file or variable was set, and the bundler's cache was cleared first (Metro had
+  served staging's keys that afternoon). **The exported bundles were read before the folder was removed:** each
+  platform's names production's Supabase host and no other project's, carries the notice's sentence and no longer
+  the old step's words. Published from the packages installed on the Mac, as the updates before it; PR #142 itself
+  was not touched. Not looked at on a tester's phone.
