@@ -144,6 +144,47 @@ test("Buzz is students' own: no organization and no business account uses it", a
   assert.equal(usesBuzz("business_staff"), false);
 });
 
+test("Buzz is students' own: a member who signed up as a professor has none, and only Buzz is taken away", async () => {
+  const { usesBuzz } = await import("../src/business.ts");
+  const access = await import("../src/account-access.ts");
+  assert.equal(usesBuzz("student", "professor"), false);
+  assert.equal(usesBuzz("admin", "professor"), false);
+  // A student, and anyone whose answer is not known (a profile from before migration 84, one not loaded yet).
+  for (const said of ["student", null, undefined, "something-new"]) assert.equal(usesBuzz("student", said), true);
+  // The other kinds of account are refused whatever the column holds; the label opens nothing.
+  for (const role of ["organization", "business_owner", "business_staff"]) for (const said of ["student", "professor", null]) assert.equal(usesBuzz(role, said), false);
+  const student = access.accountAccess("student", undefined, "student");
+  assert.deepEqual(student, { buzz: true, explore: true, startsChats: true, orbit: true, events: true });
+  assert.deepEqual(access.accountAccess("student", undefined, "professor"), { ...student, buzz: false });
+  assert.deepEqual(access.accountAccess("admin", null, "professor"), { ...student, buzz: false });
+  assert.deepEqual(access.accountAccess("student", undefined, undefined), student);
+  // An organization's and a business's answers do not move with it.
+  assert.deepEqual(access.accountAccess("organization", true, "professor"), access.accountAccess("organization", true));
+  assert.deepEqual(access.accountAccess("business_owner", true, "professor"), access.accountAccess("business_owner", true));
+});
+
+test("the Buzz notice: a professor's own words, the general ones for any other account kept out", async () => {
+  const access = await import("../src/account-access.ts");
+  const general = access.ACCESS_NOTICES.buzz.body;
+  // The general words are true of every account they can meet, a professor included (the Buzz pages' own fallback).
+  for (const kind of ["professor", "organization", "business"]) assert.ok(general.includes(kind), `the general notice does not name ${kind} accounts`);
+  for (const said of ["student", null, undefined]) assert.equal(access.buzzNoticeBody(said), general);
+  const professor = access.buzzNoticeBody("professor");
+  assert.equal(professor, access.BUZZ_PROFESSOR_NOTICE_BODY);
+  assert.match(professor, /professors do not open it/);
+  assert.match(professor, /Everything else on UniBuzz is yours/);
+  // The answer was the person's own and is fixed after sign-up: a student who chose Professor by mistake is told who changes it.
+  assert.match(professor, /chose Professor by mistake/);
+  assert.match(professor, /support/);
+  // A notice, never a fault, and never a claim that anyone was verified.
+  assert.doesNotMatch(professor, /verified|error|wrong with/i);
+  // The database says the same sentence to a professor as to the others: migration 85 narrows who passes
+  // buzz_v2_account_ok() and raises nothing of its own, so isBuzzStudentsOnly() knows its refusal already.
+  const migration = (await import("node:fs")).readFileSync(new URL("../../../supabase/migrations/20261219000000_buzz_professors.sql", import.meta.url), "utf8");
+  assert.ok(migration.includes("p.academic_role = 'professor'"), "migration 85 does not ask about a professor");
+  assert.ok(!/raise exception/.test(migration), "migration 85 raises a refusal of its own: teach isBuzzStudentsOnly() its words");
+});
+
 test("what a reading organization is told is the database's own sentence", async () => {
   const { ORGANIZATION_ORBIT_READ_ONLY } = await import("../src/business.ts");
   const fs = await import("node:fs");

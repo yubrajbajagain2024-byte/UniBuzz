@@ -5,6 +5,7 @@ import {
   ACCESS_NOTICES,
   accessNoticeKey,
   accountAccess,
+  buzzNoticeBody,
   DEFAULT_HOME_SECTION,
   exploreNoticeBody,
   finishProfilePrompt,
@@ -52,15 +53,16 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   // Someone browsing every campus stays on "All universities" when they change tab.
   const all = firstParam(params.university) === "all";
   const [user, profile, supabase] = await Promise.all([getCurrentUser(), getCurrentProfile(), createClient()]);
-  // Buzz is students' own: an organization account has no Buzz tab, and its address shows Home instead.
-  const buzz = usesBuzz(profile?.role);
+  // Buzz is students' own: an organization account and a member who signed up as a professor have no Buzz tab, and
+  // its address shows Home instead.
+  const buzz = usesBuzz(profile?.role, profile?.academic_role);
   if (section === "buzz" && !buzz) redirect("/?notice=buzz");
   // An organization registered with an address outside its university reads Orbit: say so once, with the way out.
   const account = await getOrganizationAccountState().catch(() => null);
   const reading = account?.orbit === false;
   // Sent here from a page this account is kept out of on purpose (Buzz, Explore): say which and why. Only an account
   // that is in fact kept out is told, so the address alone shows nothing to a student.
-  const access = accountAccess(profile?.role, account?.orbit);
+  const access = accountAccess(profile?.role, account?.orbit, profile?.academic_role);
   const asked = accessNoticeKey(firstParam(params.notice));
   const notice = asked && asked !== "orbit" && !access[asked] ? asked : null;
   // Someone who skipped a step of the sign-up flow is asked once on Home to finish their profile (migration 84), with
@@ -75,7 +77,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
       <HomeTabs active={section} all={all} buzz={buzz} />
       {notice ? (
         <p role="status" className="mx-auto w-full max-w-[500px] rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700" data-testid="access-notice" data-notice={notice}>
-          <span className="font-semibold text-gray-900">{ACCESS_NOTICES[notice].title}.</span> {notice === "explore" ? exploreNoticeBody(access.orbit) : ACCESS_NOTICES[notice].body}
+          <span className="font-semibold text-gray-900">{ACCESS_NOTICES[notice].title}.</span> {notice === "explore" ? exploreNoticeBody(access.orbit) : buzzNoticeBody(profile?.academic_role)}
         </p>
       ) : null}
       {prompt && profile ? <FinishProfilePrompt userId={profile.id} title={prompt.title} body={prompt.body} href={`/welcome/${prompt.step}`} /> : null}

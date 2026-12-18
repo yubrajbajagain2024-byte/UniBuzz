@@ -1,7 +1,7 @@
 import { memo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
-import { businessLabel, compactCount, formatDistance, formatPrice, isPlainBusinessLabel, isVerifiedPoster, listingMedia, listingPoster, type ApartmentWithOwner, type PostEngagement } from "@apartment-book/shared";
+import { businessLabel, compactCount, formatDistance, formatPrice, isPlainBusinessLabel, isVerifiedPoster, listingMedia, listingPoster, type ApartmentWithOwner, type PostEngagement, VERIFIED_MARK_LABEL } from "@apartment-book/shared";
 import { Avatar } from "@/components/avatar";
 import { Icon, useBounceOn, type IconName } from "@/components/icon";
 import { ExpandableText } from "@/components/expandable-text";
@@ -110,7 +110,7 @@ export const HousingCard = memo(function HousingCard({ apartment: a, saved, enga
             <Text style={styles.name} numberOfLines={1}>
               {poster.name}
             </Text>
-            {verified ? <Icon name="checkmark-circle" sf="checkmark.seal.fill" size={14} color={colors.brand} accessibilityLabel="Verified student" /> : null}
+            {verified ? <Icon name="checkmark-circle" sf="checkmark.seal.fill" size={14} color={colors.brand} accessibilityLabel={VERIFIED_MARK_LABEL} /> : null}
           </View>
           <Text style={styles.meta} numberOfLines={1}>
             {strongLabel ? <Text style={styles.metaLabel}>{strongLabel}</Text> : null}

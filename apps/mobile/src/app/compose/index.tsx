@@ -37,7 +37,7 @@ import { buzzState, getBuzzState } from "@/lib/buzz-store";
 import { alertWithHaptic, hapticSelect, hapticSoft } from "@/lib/haptics";
 import { openHomeSection } from "@/lib/home-section";
 import { useSession } from "@/lib/session";
-import { useIsOrganizationAccount } from "@/lib/organization-account";
+import { useAccountAccess } from "@/lib/account-access";
 import { prepareSnap } from "@/lib/snap-capture";
 import { handOffSnap } from "@/lib/snap-handoff";
 import { auroraGradient, motion } from "@/lib/theme";
@@ -133,8 +133,9 @@ export default function CameraScreen() {
   /** Changed to start the camera over after it failed to start. */
   const [attempt, setAttempt] = useState(0);
   /** BUZZ or SNAP, which live on this screen only; null for POST and REEL, which are the create session's own mode. */
-  // Buzz is students' own: an organization account's camera has no BUZZ mode, and a link that asks for it gets POST.
-  const noBuzz = useIsOrganizationAccount();
+  // Buzz is students' own: an organization account's camera, and a professor's, has no BUZZ mode, and a link that asks
+  // for it gets POST.
+  const noBuzz = !useAccountAccess().access.buzz;
   const modes = useMemo(() => (noBuzz ? MODES.filter((m) => m.value !== "buzz") : MODES), [noBuzz]);
   const [extraMode, setExtraMode] = useState<"buzz" | "snap" | null>(params.mode === "snap" || (params.mode === "buzz" && !noBuzz) ? params.mode : null);
   // The selfie camera first, every time the + is opened (POST, REEL, SNAP or BUZZ); the flip beside the shutter turns it.

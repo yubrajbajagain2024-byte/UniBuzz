@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { BadgeCheck, Bookmark, Video, EyeOff } from "lucide-react";
-import { ANONYMOUS_POSTER, hasPublicComments, hasVideo, sharedPostFromListing, timeAgo, type FeedMedia, type PostCommentWithAuthor, type PostEngagement, type PostTargetType, type SharedPost } from "@apartment-book/shared";
+import { ANONYMOUS_POSTER, hasPublicComments, hasVideo, sharedPostFromListing, timeAgo, type FeedMedia, type PostCommentWithAuthor, type PostEngagement, type PostTargetType, type SharedPost, VERIFIED_MARK_LABEL } from "@apartment-book/shared";
 import { cn } from "@/lib/utils";
 import { Avatar } from "@/components/ui/avatar";
 import { MessageButton } from "@/components/common/message-button";
@@ -131,7 +131,7 @@ export function PostCard(props: PostCardProps) {
         ) : (
           <Link href={`/profile/${poster.id}`} className={cn("flex items-center gap-1 font-semibold text-gray-900", compact ? "text-xs" : "text-sm")}>
             <span className="truncate">{poster.name}</span>
-            {poster.verified ? <BadgeCheck className={cn("shrink-0 text-brand-600", compact ? "h-3.5 w-3.5" : "h-4 w-4")} aria-label="Verified student" /> : null}
+            {poster.verified ? <BadgeCheck className={cn("shrink-0 text-brand-600", compact ? "h-3.5 w-3.5" : "h-4 w-4")} aria-label={VERIFIED_MARK_LABEL} /> : null}
           </Link>
         )}
         {poster.badge ? null : facebook ? (

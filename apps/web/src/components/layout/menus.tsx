@@ -79,7 +79,8 @@ function MenuLink({ href, icon: Icon, children, onClick }: { href: string; icon:
 
 /**
  * What an account may create: everything for a student; no listing and no Buzz for an organization (`explore`,
- * `buzz`); and for an organization that only reads Orbit (`orbit` false), events alone.
+ * `buzz`); no Buzz for a member who signed up as a professor (`buzz`); and for an organization that only reads Orbit
+ * (`orbit` false), events alone.
  */
 export function CreateMenu({ explore = true, buzz = true, orbit = true }: { explore?: boolean; buzz?: boolean; orbit?: boolean }) {
   return (

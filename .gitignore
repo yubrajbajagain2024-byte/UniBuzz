@@ -45,7 +45,12 @@ supabase/tests/staging/.campus-e2e.json
 # The staging accounts for looking at organization accounts in a browser and on a simulator, their passwords, the staff
 # admin's authenticator key and staging's public keys (supabase/tests/staging/organization-e2e-accounts.mjs)
 supabase/tests/staging/.organization-e2e.json
+# The staging student, professor and two classmates for looking at Buzz without professors and at hidden courses in a
+# browser and on a simulator, and their passwords (supabase/tests/staging/professor-e2e-accounts.mjs)
+supabase/tests/staging/.professor-e2e.json
 # That look's screenshots on the website (apps/web/e2e/organization-accounts.mjs writes them; the app's and the portal's
 # sit in their own git-ignored e2e/screenshots folders)
 apps/web/e2e/screenshots/organization-accounts/
+# The look at Buzz without professors on the website (apps/web/e2e/professor-buzz.mjs writes them)
+apps/web/e2e/screenshots/professor-buzz/
 apps/web/e2e/screenshots/organization-hide/

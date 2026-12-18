@@ -64,16 +64,19 @@ migration's production status is in [docs/migrations.md](../docs/migrations.md).
   uploader. A post's and a story's photos must be their author's own uploads. Buzz anonymity depends on only the
   `buzz_v2_*` functions deciding what leaves the database. **Buzz is students' own (migration 83):** a new Buzz function
   the API can call starts with `buzz_v2_me()` or `buzz_v2_viewer()`, and a new server write with
-  `buzz_v2_assert_writer()`; they refuse accounts that are not students' (`buzz_v2_account_ok()`), and
+  `buzz_v2_assert_writer()`; they refuse accounts that are not students' (`buzz_v2_account_ok()`: a business's, an
+  organization's, and since migration 85 a member whose `academic_role` is professor), and
   `tests/buzz-students.test.mjs` fails on a Buzz function that asks neither.
 - **Hometown and high school are personal (migration 84).** They live in `profile_background`, closed to the API:
   the person reads and writes their own through `my_background()` / `set_background()`, and another person gets only
   what its owner switched on, through `shown_background()`. A function that uses another person's hidden one to rank or match
   (`people_to_follow()`) must never return it, or anything that names it: it hands back
-  only what the caller may already see of the other person (a shown field; a class's code only when
-  `can_view_profile_section(…, 'classes')`). `course_catalog` is read by student-side accounts and written by no API
+  only what the caller may already see of the other person (a shown field; the courses the two share, their number
+  included, only when `can_view_profile_section(…, 'classes')`: migration 86. Every shared course ranks, "Only me" too). `course_catalog` is read by student-side accounts and written by no API
   role (`course_catalog_import()`, internal). `profiles.academic_role` (student or professor) is a label the person
-  gives at sign-up, never a permission: no policy or function may grant anything by it.
+  gives at sign-up, never a permission: no policy or function may grant anything by it. It may only take away, as
+  Buzz does for a professor (migration 85), and such a rule keeps out those who say they teach and nobody else:
+  anyone may say student, so never treat the label as proof of who someone is.
 - **Since migration 22, `profiles` and `notifications` are granted column by column.** A migration
   that adds a column to either must also
   `grant select (that_column) on public.<table> to authenticated` (not `anon`, since 79), or the API cannot read it
@@ -159,7 +162,14 @@ Supabase's `auth` and `storage` schemas.
   (`--restore`); `signup-flow.mjs`, migration 84 the same way (staging needs 83, then 82, applied first: it refuses without them): one student signed up with the emailed code (while
   staging's mail is caught and its "Confirm signup" email prints the code: `scripts/signup-code-email.mjs`), the steps,
   the catalog, hometown and high school shown and kept, people and organizations to follow with why (`--restore`; roll
-  84 back before 82, whose `explore_side_ok()` its catalog policy asks); `organization-accounts.mjs`, migration 82 the same way, on top of 83 when staging has it
+  84 back before 82, whose `explore_side_ok()` its catalog policy asks, and 86 and 85 before 84);
+  `buzz-professors.mjs`, migration 85 the same way (staging needs 83 and 84): a professor in Buzz before it, refused
+  every call of the apps and both server writes after it, everything else still theirs, the answer fixed once the flow
+  is finished (`--restore`); `follow-course-privacy.mjs`, migration 86 the same way (needs 84): every shared course
+  ranking, its number and names told only for Classes the caller may open, in the apps' own words (`--restore`);
+  `professor-e2e-accounts.mjs`, the staging student, professor and two classmates for the website's
+  `apps/web/e2e/professor-buzz.mjs` and the app's flows 12 and 13 (`create`, `env`, `login`, `delete`; it needs 84
+  and applies nothing); `organization-accounts.mjs`, migration 82 the same way, on top of 83 when staging has it
   (apply 83 alone first to rehearse production's order, and roll it back afterwards): an organization from sign-up
   to an open account, Orbit by its address and the address kept, what it posted read through the apps' queries open
   and closed, a hand-over by its two people and by staff, Buzz refused (`--restore`); `organization-e2e-accounts.mjs`, the staging accounts for the website's

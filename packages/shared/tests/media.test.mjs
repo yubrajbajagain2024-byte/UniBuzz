@@ -16,7 +16,7 @@ register(
   `)}`,
   import.meta.url,
 );
-const { reelFromFeedPost } = await import("../src/media.ts");
+const { isVerifiedPoster, reelFromFeedPost, VERIFIED_MARK_LABEL } = await import("../src/media.ts");
 
 const video = { media_id: "m1", playback_id: "pb1", poster_url: null, width: 1080, height: 1920, duration_seconds: 9 };
 const author = { id: "u1", full_name: "Yubraj Bajagain", avatar_url: null, university: { email_domain: "txstate.edu" } };
@@ -57,4 +57,13 @@ test("an author without a university email is not verified; the save flag is the
   assert.equal(reel.caption, "");
   assert.equal(reel.comments, 1);
   assert.equal(reel.savedByMe, true);
+});
+
+test("the check mark on posts, Reels and lists names what was checked, never who the person is", () => {
+  // The rows a post, a Reel or a list draws carry the university's domain and nothing about student or professor, and
+  // a member may be either (their own word): the label says the address was verified, and stops there.
+  assert.equal(isVerifiedPoster(author), true);
+  assert.equal("academic_role" in author, false);
+  assert.equal(VERIFIED_MARK_LABEL, "Verified university email");
+  assert.doesNotMatch(VERIFIED_MARK_LABEL, /student|professor|faculty/i);
 });

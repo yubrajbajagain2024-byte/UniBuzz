@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { BadgeCheck, Bookmark, Heart, MessageCircle, Send } from "lucide-react";
-import { compactCount, isVerifiedPoster, listingMedia, sharedPostFromFeedPost, timeAgo, type FeedMedia, type FeedPostWithAuthor, type PostCommentWithAuthor, type PostEngagement, type PostPreview } from "@apartment-book/shared";
+import { compactCount, isVerifiedPoster, listingMedia, sharedPostFromFeedPost, timeAgo, type FeedMedia, type FeedPostWithAuthor, type PostCommentWithAuthor, type PostEngagement, type PostPreview, VERIFIED_MARK_LABEL } from "@apartment-book/shared";
 import { canShareAudience, postAudience, postLink } from "@/lib/post-details";
 import { cn } from "@/lib/utils";
 import { Avatar } from "@/components/ui/avatar";
@@ -142,7 +142,7 @@ function InstaPostCard({ post, saved, signedIn, currentUserId, currentUser, enga
         <div className="min-w-0 flex-1 leading-tight">
           <Link href={`/profile/${author.id}`} className="flex items-center gap-1 text-sm font-semibold text-gray-900">
             <span className="truncate">{author.full_name}</span>
-            {isVerifiedPoster(author) ? <BadgeCheck className="h-4 w-4 shrink-0 text-brand-600" aria-label="Verified student" /> : null}
+            {isVerifiedPoster(author) ? <BadgeCheck className="h-4 w-4 shrink-0 text-brand-600" aria-label={VERIFIED_MARK_LABEL} /> : null}
           </Link>
           {subtitle ? <p className="truncate text-xs text-gray-700">{subtitle}</p> : null}
         </div>

@@ -24,9 +24,14 @@ export function isOrganizationRole(role: string | null | undefined): boolean {
   return role === "organization";
 }
 
-/** Buzz is students' own: an organization account has no Buzz tab, page or composer (the owner's brief, 2026-12-15). */
-export function usesBuzz(role: string | null | undefined): boolean {
-  return !isOrganizationRole(role) && !isBusinessRole(role);
+/**
+ * Buzz is students' own: no Buzz tab, page or composer for an organization or a business account (the owner's brief,
+ * 2026-12-15), nor for a member who signed up as a professor (the owner's decision, 2026-12-17; migration 85).
+ * `academicRole` is profiles.academic_role, the person's own word: this hides Buzz from everyone who says they teach
+ * and from nobody else, and it grants nothing. The database refuses the same accounts (buzz_v2_account_ok()).
+ */
+export function usesBuzz(role: string | null | undefined, academicRole?: string | null): boolean {
+  return !isOrganizationRole(role) && !isBusinessRole(role) && academicRole !== "professor";
 }
 
 /**

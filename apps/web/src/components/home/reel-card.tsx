@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BadgeCheck, Bookmark, Heart, MessageCircle, Play, Plus, Share2, Volume2, VolumeX } from "lucide-react";
-import { muxPlaybackUrl, muxPosterUrl, reelPath, sharedPostFromReel, timeAgo, type BusinessSummary, type Reel, uploadSrc } from "@apartment-book/shared";
+import { muxPlaybackUrl, muxPosterUrl, reelPath, sharedPostFromReel, timeAgo, type BusinessSummary, type Reel, uploadSrc, VERIFIED_MARK_LABEL } from "@apartment-book/shared";
 import { canShareAudience, postLink } from "@/lib/post-details";
 import { cn } from "@/lib/utils";
 import { useSaveToggle } from "@/components/common/save-button";
@@ -210,7 +210,7 @@ export function ReelCard({
                 <Link href={`/profile/${reel.author.id}`} className="truncate hover:underline">
                   {reel.author.name}
                 </Link>
-                {reel.author.verified ? <BadgeCheck className="h-4 w-4 shrink-0 text-brand-200" aria-label="Verified student" /> : null}
+                {reel.author.verified ? <BadgeCheck className="h-4 w-4 shrink-0 text-brand-200" aria-label={VERIFIED_MARK_LABEL} /> : null}
               </>
             )}
             {isMine ? <span className="shrink-0 rounded-full bg-white/20 px-1.5 py-0.5 text-[11px] font-semibold">You</span> : null}
