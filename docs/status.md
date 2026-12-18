@@ -54,7 +54,7 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
 
 ## Open work, in priority order
 
-- **Sign-up's course step is the profile's "Add a class" form: written and checked offline, not released**
+- **Sign-up's course step is the profile's "Add a class" form: rehearsed on staging, not released**
   (as of 2026-12-18; branch `signup-courses-like-add-class`, **PR #164** open;
   [branches/signup-courses-like-add-class.md](branches/signup-courses-like-add-class.md)). The owner's request:
   the step identical to "Add a class" (subject, course number, section, semester, meeting days, times and
@@ -72,11 +72,17 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
   membership, the chat gone after the semester), the shared unit tests, typecheck, lint and build
   ([testing.md](testing.md)); the step drawn and its form driven with sample data and no backend, in the app on the
   Simulator and on the website in Chrome (the branch's notes say what was seen).
-  **Not checked:** no class was saved through the step's screens, so a class landing in its section's chat was not
-  seen from them, nor a catalog pick filling the form; the website's walk, the staging suite and the app's flow 11
-  were rewritten for the new step and not run (staging needs a fresh token). **That the daily job is scheduled on
-  production was not read** (it needs a token): it is the release's first look. The release needs the owner's
-  word: the merge deploys the website, and the app's update is a publish.
+  **On staging, 2026-12-18:** the suite 17 of 17 (the class in its section's chat with one membership; a classmate
+  in the same chat once, another section another chat; the semester's end run for a semester nobody else there
+  has: chat, members and messages gone the day after, the classes kept; the daily job scheduled there and its last
+  runs succeeded), the website's walk 12 of 12 and the app's flows 10 and 11 (the notice word for word, a class
+  saved through the form on each, each in `MGEO 3358-001 · Fall 2026`; in the app the chat listed under Messages,
+  Groups). Staging was put back and compared with a snapshot taken before.
+  **Not checked:** **that the daily job is scheduled on production was not read** (it needs a production token): it
+  is the release's first look, and without it nothing deletes a chat. The job was not watched deleting a chat on a
+  real day after a semester (what ran is the function it calls, for that day). No walk picks days, times or a room
+  on a screen (saved and read back through the apps' queries); the app's flow 11 ran in two pieces; no phone. The
+  release needs the owner's word: the merge deploys the website, and the app's update is a publish.
 - **The app's organization sign-up in steps: released** (2026-12-18 UTC; branch `organization-signup-steps`,
   **merged as PR #162 on the owner's approval of the release**, which deployed both sites; migrations 87 and 88
   live on production since 18:32 and 18:33 UTC that day, the app's update on `preview` since 18:39 UTC;

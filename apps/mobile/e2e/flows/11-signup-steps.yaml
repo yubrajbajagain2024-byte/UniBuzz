@@ -42,7 +42,7 @@ appId: host.exp.Exponent
     timeout: 30000
 # Step 4: the profile's "Add a class" form, open from the start under the notice about class chats. A course from the
 # university's catalog fills in its subject, number and name; the section is typed; the class goes on the list.
-- assertVisible: "Class group chats automatically expire at the end of the semester\\. Connect with your classmates.*"
+- assertVisible: "Class group chats automatically expire at the end of the semester\\. Connect with your classmates and make friends before the semester ends!"
 - assertVisible: "Add a class"
 - assertVisible: "Section"
 - tapOn:
@@ -72,7 +72,8 @@ appId: host.exp.Exponent
 - extendedWaitUntil:
     visible: "MGEO 3358-001 added to .*"
     timeout: 20000
-- assertVisible: "Section 001"
+# The row is one element to a screen reader and to Maestro: the code, the name and the section.
+- assertVisible: "MGEO 3358, Ocean Chemistry, Section 001"
 - takeScreenshot: e2e/screenshots/11-courses
 - scrollUntilVisible:
     element: "Continue"

@@ -10,7 +10,9 @@
 // sandbox (scripts/mail-sandbox.mjs), after its turn, and only when the project's "Confirm signup" email prints the
 // code (scripts/signup-code-email.mjs); otherwise the step is reported as skipped and the account is made with the
 // admin API, as every other account here is (confirmed, no email sent). Then the steps: major and class year, a course
-// picked from the catalog, hometown and high school with their switches, people and organizations to follow with why,
+// picked from the catalog and saved as the profile's "Add a class" form saves it, hometown and high school with their
+// switches, people and organizations to follow with why, the section's group chat (a classmate in it once, another
+// section another chat, the semester's end run for a semester nobody else on staging has, the daily job's schedule),
 // finishing, and what a signed-out caller and another account reach. Everything made is deleted at the end and every
 // table's row count compared with the start. With --restore, 84 is rolled back afterwards and the schema compared
 // with the start, object by object, so staging ends as it started. It needs migrations 82 and 83 on staging first
@@ -51,7 +53,8 @@ const ROLLBACK = "supabase/rollbacks/20261218000000_signup_flow.down.sql";
 const S = (rel) => import(new URL(`packages/shared/src/${rel}`, ROOT));
 const { confirmSignUp, finishOnboarding, followOrganization, getMyBackground, getOnboardingState, getShownBackground, listOrganizationsToFollow, listPeopleToFollow, saveBackground, searchCourseCatalog, setAcademicRole, signUpMember, getTermSystem } = await S("queries/onboarding.ts");
 const { classTitleFromCatalog, currentTermFor, finishProfilePrompt, followReason, organizationReason, shownBackgroundOf, signUpMetadata } = await S("onboarding.ts");
-const { addProfileClass, listProfileClasses } = await S("queries/profile-page.ts");
+const { addProfileClass, listProfileClasses, updateProfileClass } = await S("queries/profile-page.ts");
+const { getConversation, listConversations, listMessages, sendMessage } = await S("queries/messages.ts");
 const { updateProfileSettings } = await S("queries/profiles.ts");
 const { followUser } = await S("queries/follows.ts");
 
@@ -301,6 +304,78 @@ await check("organizations to follow: the major's department first, then the cla
   expect(said.join(" | ") === `Matches your major: ${MAJOR} | For the Class of ${YEAR} | Matches your hometown | Matches your high school`, said.join(" | "));
   await followOrganization(me.c, me.id, O.dept);
   expect(!(await listOrganizationsToFollow(me.c, 50)).some((o) => o.id === O.dept), "the organization followed is still suggested");
+});
+
+// --- The section's chat, and the semester's end --------------------------------------------------------------------------------------
+// A semester nobody on staging has: the day after its end is run for it alone, so no other session's chat is touched.
+const FAR = "Fall 2098";
+const MEETINGS = [{ days: ["wed", "mon"], start: "10:00", end: "10:50" }, { days: ["fri"], start: "13:00", end: "14:15" }];
+const membersOf = async (conversationId) => (await sql(`select user_id from public.conversation_members where conversation_id = ${lit(conversationId)}`)).map((r) => r.user_id).sort();
+const chatOf = async (classId) => (await sql(`select g.id, g.conversation_id, v.name from public.profile_classes c join public.course_groups g on g.id = c.course_group_id join public.conversations v on v.id = g.conversation_id where c.id = ${lit(classId)}`))[0];
+const told = (id, dedupe) => val(`select count(*)::int from public.notifications where user_id = ${lit(id)} and data ->> 'dedupe' = ${lit(dedupe)}`);
+let mate, mateClass, myClass, chat;
+await check("class chats: a class without a section is in no chat; a classmate who gives the same section is in the same chat, once each, with the days, time and room the form took, and nobody outside reads it", async () => {
+  mate = await account("mate");
+  myClass = (await listProfileClasses(me.c, me.id)).find((c) => c.code === "MGEO 3358" && c.term === TERM);
+  chat = await chatOf(myClass.id);
+  mateClass = await addProfileClass(mate.c, mate.id, { term: TERM, code: "mgeo3358", title: "Ocean Chemistry", meetings: MEETINGS, location: "Derrick Hall 240" });
+  expect(mateClass.code === "MGEO 3358" && mateClass.section === null && mateClass.course_group_id === null, "a class without a section joined a chat: " + JSON.stringify(mateClass));
+  mateClass = await updateProfileClass(mate.c, mateClass.id, { term: TERM, code: "MGEO 3358", title: "Ocean Chemistry", section: "001", meetings: MEETINGS, location: "Derrick Hall 240" });
+  const [first, second] = mateClass.meetings;
+  expect(mateClass.term === TERM && mateClass.section === "001" && mateClass.location === "Derrick Hall 240" && first.days.join() === "mon,wed" && first.start === "10:00" && first.end === "10:50" && second.days.join() === "fri" && second.start === "13:00" && second.end === "14:15", "the form's fields were not kept: " + JSON.stringify(mateClass));
+  expect(mateClass.course_group_id === myClass.course_group_id, "the same university, semester, course and section made two chats");
+  expect((await membersOf(chat.conversation_id)).join() === [me.id, mate.id].sort().join(), "the chat's members are not the two classmates, once each");
+  const theirs = (await listConversations(mate.c, mate.id)).filter((c) => c.id === chat.conversation_id);
+  expect(theirs.length === 1 && theirs[0].name === `MGEO 3358-001 · ${TERM}`, "the classmate's Messages does not list the chat once: " + JSON.stringify(theirs.map((c) => c.name)));
+  expect((await getConversation(prof.c, chat.conversation_id, prof.id)) === null, "someone outside the section reads its chat");
+});
+await check("class chats: another section is another chat; moving there and back, saving again and adding the course twice never double a membership", async () => {
+  const input = { term: TERM, code: "MGEO 3358", title: "Ocean Chemistry", meetings: MEETINGS, location: "Derrick Hall 240" };
+  const moved = await updateProfileClass(mate.c, mateClass.id, { ...input, section: "002" });
+  const other = await chatOf(moved.id);
+  expect(other && other.id !== chat.id && other.name === `MGEO 3358-002 · ${TERM}`, "another section did not get its own chat: " + JSON.stringify(other));
+  expect((await membersOf(chat.conversation_id)).join() === me.id && (await membersOf(other.conversation_id)).join() === mate.id, "moving sections left the student in the old chat, or not in the new one");
+  mateClass = await updateProfileClass(mate.c, mateClass.id, { ...input, section: "001" });
+  mateClass = await updateProfileClass(mate.c, mateClass.id, { ...input, section: "001" });
+  expect(mateClass.course_group_id === chat.id && (await membersOf(chat.conversation_id)).join() === [me.id, mate.id].sort().join(), "back in the first section, not in its chat once");
+  expect((await val(`select count(*)::int from public.conversations where id = ${lit(other.conversation_id)}`)) === 0, "the chat nobody is left in stayed");
+  expect(await addProfileClass(mate.c, mate.id, { ...input, section: "001" }).then(() => false, () => true), "the same course was added twice to one semester");
+  const ours = accounts.map(lit).join(", ");
+  expect((await val(`select count(*)::int from public.conversation_members m join public.course_groups g on g.conversation_id = m.conversation_id where m.user_id in (${ours})`)) === 2, "the two classmates hold more or fewer than one membership each");
+});
+const END = "the semester's end: on its last day the chat is still there; the day after, the chat, its members and its messages are gone, the classes stay on the profiles without a chat, this semester's chat is untouched, and nobody runs it through the API";
+if ((await val(`select count(*)::int from public.course_groups where term = ${lit(FAR)}`)) > 0) skip(END, `staging already has a ${FAR} chat: not this run's to end`);
+else await check(END, async () => {
+  const mine = await addProfileClass(me.c, me.id, { term: FAR, code: "MGEO 2471", title: "Sediments I", section: "001" });
+  const theirs = await addProfileClass(mate.c, mate.id, { term: FAR, code: "MGEO 2471", section: "001" });
+  const far = await chatOf(mine.id);
+  expect(far && far.name === `MGEO 2471-001 · ${FAR}` && theirs.course_group_id === far.id, "the two are not in one chat for the far semester: " + JSON.stringify(far));
+  await sendMessage(me.c, { conversationId: far.conversation_id, senderId: me.id, content: "Anyone studying for the final?" });
+  expect((await listMessages(mate.c, far.conversation_id)).some((m) => m.content === "Anyone studying for the final?"), "the classmate does not read the chat's message");
+  for (const args of [undefined, { p_today: "2099-01-01", p_term: FAR }]) expect((await me.c.rpc("course_groups_rollover", args)).error, "a student ran the cleanup");
+  expect((await val(`select count(*)::int from public.conversations where id = ${lit(far.conversation_id)}`)) === 1, "a student's call removed the chat");
+  // The semester's last day: told once that it is ending, and everything still there.
+  await sql(`select public.course_groups_rollover(public.term_end(${lit(FAR)}), ${lit(FAR)})`);
+  expect((await membersOf(far.conversation_id)).length === 2 && (await val(`select count(*)::int from public.messages where conversation_id = ${lit(far.conversation_id)}`)) >= 1, "the chat went before the semester ended");
+  expect((await told(me.id, `course_end:${far.id}`)) === 1 && (await told(mate.id, `course_end:${far.id}`)) === 1, "the members were not told once that the chat is ending");
+  // The day after: what the daily job does on that day, for this semester alone.
+  await sql(`select public.course_groups_rollover(public.term_end(${lit(FAR)}) + 1, ${lit(FAR)})`);
+  const left = (await sql(`select (select count(*)::int from public.course_groups where term = ${lit(FAR)}) as groups, (select count(*)::int from public.conversations where id = ${lit(far.conversation_id)}) as chats, (select count(*)::int from public.conversation_members where conversation_id = ${lit(far.conversation_id)}) as members, (select count(*)::int from public.messages where conversation_id = ${lit(far.conversation_id)}) as messages`))[0];
+  expect(left.groups === 0 && left.chats === 0 && left.members === 0 && left.messages === 0, "something of the ended semester's chat is left: " + JSON.stringify(left));
+  const kept = (await listProfileClasses(me.c, me.id)).find((c) => c.id === mine.id);
+  expect(kept && kept.code === "MGEO 2471" && kept.section === "001" && kept.course_group_id === null, "the class did not stay as history without a chat: " + JSON.stringify(kept));
+  expect((await told(me.id, `course_term_over:${FAR}`)) === 1 && (await told(mate.id, `course_term_over:${FAR}`)) === 1, "the members were not told once that the chats ended");
+  expect((await membersOf(chat.conversation_id)).join() === [me.id, mate.id].sort().join(), "this semester's chat was touched");
+  const list = (await listConversations(me.c, me.id)).map((c) => c.id);
+  expect(list.includes(chat.conversation_id) && !list.includes(far.conversation_id), "Messages still lists the ended chat, or lost this semester's");
+});
+await check("the daily job that ends them is scheduled on staging: course-groups-rollover, every day at 09:15 UTC, calling the cleanup bare", async () => {
+  expect(await val("select to_regclass('cron.job') is not null"), "pg_cron is not on staging");
+  const job = (await sql("select jobid, schedule, command, active from cron.job where jobname = 'course-groups-rollover'"))[0];
+  expect(job && job.schedule === "15 9 * * *" && job.command === "select public.course_groups_rollover()" && job.active === true, "the job is not scheduled as migration 24 schedules it: " + JSON.stringify(job ?? null));
+  const runs = await sql(`select status, to_char(start_time at time zone 'utc', 'YYYY-MM-DD HH24:MI') as at from cron.job_run_details where jobid = ${job.jobid} order by start_time desc limit 3`);
+  console.log(`    its last runs: ${runs.length ? runs.map((r) => `${r.at} UTC ${r.status}`).join(", ") : "none kept"}`);
+  expect(runs.every((r) => r.status === "succeeded"), "a recent run of the job did not succeed");
 });
 
 // --- Finishing, and what is left ----------------------------------------------------------------------------------------------------

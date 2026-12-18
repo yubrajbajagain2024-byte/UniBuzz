@@ -176,7 +176,8 @@ Supabase's `auth` and `storage` schemas.
   `buzz-students.mjs`, migration 83 the same way: what a business account reaches in Buzz before it and after
   (`--restore`); `signup-flow.mjs`, migration 84 the same way (staging needs 83, then 82, applied first: it refuses without them): one student signed up with the emailed code (while
   staging's mail is caught and its "Confirm signup" email prints the code: `scripts/signup-code-email.mjs`), the steps,
-  the catalog, hometown and high school shown and kept, people and organizations to follow with why (`--restore`; roll
+  the catalog, hometown and high school shown and kept, people and organizations to follow with why, a class's group
+  chat and the semester's end (run for a semester nobody else on staging has, never for the current one) (`--restore`; roll
   84 back before 82, whose `explore_side_ok()` its catalog policy asks, and 86 and 85 before 84);
   `buzz-professors.mjs`, migration 85 the same way (staging needs 83 and 84): a professor in Buzz before it, refused
   every call of the apps and both server writes after it, everything else still theirs, the answer fixed once the flow
