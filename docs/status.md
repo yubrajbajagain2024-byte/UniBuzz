@@ -54,20 +54,17 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
 
 ## Open work, in priority order
 
-- **Professors without Buzz, hidden courses in suggestions, the check mark's words: written, tested offline and on
-  staging, not released** (2026-12-17; branch `professors-buzz-course-privacy`, PR #160,
-  [branches/professors-buzz-course-privacy.md](branches/professors-buzz-course-privacy.md)). The owner's three
-  decisions after the sign-up flow's release:
+- **Professors without Buzz, hidden courses in suggestions, the check mark's words: released** (2026-12-18 UTC,
+  the evening of 2026-12-17 in Texas; branch `professors-buzz-course-privacy`, **merged as PR #160 on the owner's
+  approval of the release**, which deployed both sites; migrations 85 and 86 live on production since 02:01 UTC
+  that day, the app's update on `preview` since 02:07 UTC; [history.md](history.md),
+  [migrations.md](migrations.md)). The owner's three decisions after the sign-up flow's release:
   **1. Buzz stays students' own.** A member who signed up as a professor keeps everything else and has no Buzz:
   migration 85 makes the database refuse (the one question every Buzz function and moderated write asks), and the
   website and the app offer no Buzz tab, page, composer or link and show a notice instead.
   **2. A suggestion does not tell hidden courses.** Migration 86: every shared course ranks, Classes kept to "Only
   me" too, and neither the codes nor the number reach someone who may not open that person's Classes.
   **3. The check mark** on posts, Reels and lists reads "Verified university email", not "Verified student".
-  **Waiting on the owner, each a production write:** migration 85, migration 86 (each alone, after a backup), then
-  the merge (it deploys both sites) and the app's update. The website and the app of this branch work before the
-  migrations too (they hide Buzz from a professor and say no bare course count by themselves); the database's
-  refusal is what holds against a call made by hand, so 85 goes first.
   **What the Buzz rule is worth, stated:** "professor" is the person's own word (students and staff share
   `@txstate.edu`). The rule keeps out everyone who says they teach and not a professor who signs up as a student;
   it follows the answer while the sign-up flow is open and cannot be switched once the flow is finished; a student
@@ -78,7 +75,10 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
   staging's schema identical to its start): 85 and 86 each applied alone and checked through the apps' own queries
   (19/19 and 14/14), a professor's and a student's screens on the website (8/8) and in the app on the Simulator
   (flows 12 and 13); results in [testing.md](testing.md).
-  **Not done:** VoiceOver was not listened to for the new label (the Simulator has none); no real phone was used.
+  **Not checked:** VoiceOver was not listened to for the new label (the Simulator has none); no real phone was
+  used; the update was not looked at on a tester's phone; production has no professor's account (all 11 profiles
+  were students when 85 ran), so there the refusal was read from the function and the signed-out API, and a
+  professor's screens were walked on staging only.
   **Left as found:** an organization's rows wear the same check mark, which is not true of one registered with an
   address outside its university; the staff portal's "Verified students" count includes professors.
 - **The sign-up flow for students and professors: released, with the course catalog outstanding** (2026-12-17;
@@ -95,9 +95,9 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
   asks for (the owner, 2026-12-17): the step is complete only once the university's course data exists and
   `scripts/import-course-catalog.mjs <file> --domain txstate.edu --apply` has loaded it (a production write, on the
   owner's word).
-  **Decided by the owner since (2026-12-17), not yet released:** professors are kept out of Buzz, and a suggestion
-  no longer says "2 shared courses" for someone whose Classes the caller may not open (the entry above). Until
-  migrations 85 and 86 are live, production still does both.
+  **Decided by the owner since (2026-12-17) and released on 2026-12-18 UTC:** professors are kept out of Buzz, and
+  a suggestion no longer says "2 shared courses" for someone whose Classes the caller may not open (the entry
+  above; migrations 85 and 86).
   **Left for later, not blockers:** the profile's Classes tab still adds a class by typed code; the Classes tab's
   grouping and course chats' rollover count semesters only (nothing changes for Texas State; a trimester school
   needs them taught its terms); the staff views do not label a professor; an account made by an app from before the
@@ -559,9 +559,9 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
 
 | Item | Where it is written up |
 | --- | --- |
-| The sign-up flow (migration 84, not live as of 2026-12-17) confirms an address by an emailed code: a project whose "Confirm signup" email prints no `{{ .Token }}` leaves the code step with nothing to enter (the email's link still confirms). Production's prints the code above its link since 2026-12-17 23:27 UTC; staging's prints a link only (given the code for the rehearsal of that day, then restored), so a staging run needs `scripts/signup-code-email.mjs --apply` again; a new project needs it once | [migrations.md](migrations.md), row 84; `scripts/signup-code-email.mjs` |
+| The sign-up flow (migration 84, live since 2026-12-17 23:26 UTC) confirms an address by an emailed code: a project whose "Confirm signup" email prints no `{{ .Token }}` leaves the code step with nothing to enter (the email's link still confirms). Production's prints the code above its link since 2026-12-17 23:27 UTC; staging's prints a link only (given the code for the rehearsal of that day, then restored), so a staging run needs `scripts/signup-code-email.mjs --apply` again; a new project needs it once | [migrations.md](migrations.md), row 84; `scripts/signup-code-email.mjs` |
 | **The sign-up flow's one outstanding piece:** Texas State's course catalog is not loaded and has no source file yet. Until it is, the course step takes typed codes (a stopgap, not the finished catalog), and "shared courses" match only on codes typed the same way | "Open work" above; `scripts/import-course-catalog.mjs` |
-| A professor's account is self-declared (students and staff share `@txstate.edu`): it is shown as "Professor (self-reported)", never as verified faculty, and it opens everything a student's does, Buzz included, until migration 85 is live (written 2026-12-17, not applied). With 85 the wall is by the same self-declared word: a professor who signs up as a student is not kept out of Buzz | "Open work" above; [decisions.md](decisions.md) |
+| A professor's account is self-declared (students and staff share `@txstate.edu`): it is shown as "Professor (self-reported)", never as verified faculty, and it opens everything a student's does except Buzz (migration 85, live since 2026-12-18 02:01 UTC). That wall is by the same self-declared word: a professor who signs up as a student is not kept out of Buzz | "Open work" above; [decisions.md](decisions.md) |
 | `db:setup` token mode resets the production auth Site URL to localhost by default | [supabase/CLAUDE.md](../supabase/CLAUDE.md) |
 | Supabase CLI history empty on production; `supabase db push` would re-run everything | `supabase/applied-outside-repo/README.md` |
 | Calls are paused and hidden for the launch (operating costs, 2026-11-02); switching them on also needs an Apple Developer Program membership (USD 99/yr), and the native ring (CallKit/PushKit, Android full-screen intent) is not built. Since migration 66 went live (2026-11-05) the database refuses new calls too; switching calls on takes its rollback as well as a build with `EXPO_PUBLIC_CALLS_ENABLED=1` | README §"Calls"; "Calls hidden for the launch" above |

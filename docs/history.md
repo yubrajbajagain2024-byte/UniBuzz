@@ -577,3 +577,36 @@ its file in `branches/`.
   `0f72ddb9`, `acb51221` and `d3fb7af7`); both bundles name production's project alone. Published with PR #142's
   packages installed on the Mac, as the updates before it; PR #142 itself was not touched. Not looked at on a
   tester's phone.
+- **2026-12-18 02:01 UTC (2026-12-17 20:01 CST):** migrations 85 (`20261219000000_buzz_professors.sql`: Buzz refuses
+  a member who signed up as a professor) and 86 (`20261220000000_follow_course_privacy.sql`: a suggestion never
+  tells what its owner's Classes setting hides) applied on production with the owner's approval of the whole
+  release, each alone (02:01:02 and 02:01:26 UTC), after a full backup
+  (`~/CampConnect-backups/2026-12-18-before-migration-85/`, 224 checksums recomputed equal) and ahead of PR #160's
+  merge. Production had no professor's account (all 11 profiles students), so nobody lost Buzz. The reads before
+  and after: [migrations.md](migrations.md), rows 85 and 86. No rollback.
+- **2026-12-18 02:02 UTC:** PR #160 (`professors-buzz-course-privacy`; Sunil, written by an AI session) merged on
+  that approval (merge `1c264a9`), deploying the website and the Master Admin Portal: Vercel reported both
+  production builds successful (the website's deployment at 02:04 UTC). Signed out, the website's Log in answered
+  200 and `/privacy` drew its new sentence about courses and suggestions; the portal's Log in answered 200. No
+  account was signed in or made on production. What it brought, the owner's three decisions after the sign-up
+  flow's release and nothing else: a member who signed up as a professor keeps every other feature and has no Buzz,
+  in the database (migration 85: the one question every Buzz function and moderated write asks) and on both apps'
+  screens (no Buzz tab, page, composer or link; a notice instead); people to follow rank by every course two people
+  share, Classes kept to "Friends" or "Only me" included, and neither the codes nor their number reach someone who
+  may not open that person's Classes (migration 86); the check mark on posts, Reels and lists reads "Verified
+  university email", not "Verified student". "Professor" stays the person's own word: the rule keeps out those who
+  say they teach, not a professor who signs up as a student ([decisions.md](decisions.md)). Tests:
+  `buzz-professors.test.mjs` and `follow-course-privacy.test.mjs` (both orders) and the rest of `db:test` (83
+  suites), the shared units (396), and on staging before the merge, with 83, 82 and 84 applied there first and
+  everything put back after, the two API suites (19 of 19 and 14 of 14), the website in a browser (8 of 8) and the
+  app's flows 12 and 13 on the simulator ([testing.md](testing.md)). Not checked: VoiceOver for the new label, a
+  real phone ([status.md](status.md)). The branch was retired with the merge; its staging helpers
+  (`supabase/tests/staging/buzz-professors.mjs`, `follow-course-privacy.mjs`, `professor-e2e-accounts.mjs`,
+  `apps/web/e2e/professor-buzz.mjs`, the app's flows 12 and 13) stay for the next change to either rule.
+- **2026-12-18 02:07 UTC:** the app's update "Buzz stays students' own, suggestions keep hidden courses to
+  themselves, the check mark's words (PR #160)" published to the `preview` channel from the owner's Mac at
+  `1c264a9`, by the same approval: iOS group `5e075675` on runtime `13d1b42f…`, Android group `b5ea7e94` on runtime
+  `cfe89d97…`, the runtimes of the testers' builds (`fingerprint:compare` matched the iPhone build `02f69997` and
+  the Android builds `0f72ddb9`, `acb51221` and `d3fb7af7`); both bundles name production's project alone and hold
+  the new label and the professor's notice. Published with PR #142's packages installed on the Mac, as the updates
+  before it; PR #142 itself was not touched. Not looked at on a tester's phone.

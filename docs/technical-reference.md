@@ -335,7 +335,7 @@ and every word are in `packages/shared/src/onboarding.ts`; its reads and writes 
   that was checked). On posts, Reels and lists, whose rows carry the university's domain but not whether the member is
   a student or a professor, the check mark reads "Verified university email" for everyone (`VERIFIED_MARK_LABEL`),
   never "Verified student".
-- **A professor has no Buzz** (migration 85; not on production as of 2026-12-17). `buzz_v2_account_ok()`, which every
+- **A professor has no Buzz** (migration 85, live since 2026-12-18 UTC). `buzz_v2_account_ok()`, which every
   Buzz function asks through `buzz_v2_me()`, `buzz_v2_viewer()` and `buzz_v2_assert_writer()`, refuses an account
   whose `academic_role` is professor, with Buzz's own "Buzz is for students."; everything else stays a professor's.
   `usesBuzz(role, academicRole)` and `accountAccess(role, orbit, academicRole)` are the screens' answer: no Buzz tab
@@ -372,11 +372,12 @@ and every word are in `packages/shared/src/onboarding.ts`; its reads and writes 
   "B.S. in Computer Science" and "computer science" as one), then shared courses in terms that have not ended, then
   same high school, then same hometown; then by the number of shared courses, people who follow the caller, people
   with a photo, the newest. **It returns only what the caller may already see:** a high school or hometown is named
-  only when its owner shows it; the rank is not returned. Courses, since migration 86 (not on production as of
-  2026-12-17): every shared course ranks, "Only me" Classes too, and how many are shared and which are returned only
-  when the caller may open that person's Classes (Everyone; Friends means mutual followers, who are never in this
-  list; Only me means nobody), otherwise 0 and no codes. Before 86 the count was returned for Classes kept to Friends
-  and "Only me" classes did not rank; `followReason()` says nothing of a count that comes without codes either way. `followReason()` puts a row into words
+  only when its owner shows it; the rank is not returned. Courses, since migration 86 (live since 2026-12-18 UTC):
+  every shared course ranks, "Only me" Classes too, and how many are shared and which are returned only when the
+  caller may open that person's Classes (Everyone; Friends means mutual followers, who are never in this list; Only
+  me means nobody), otherwise 0 and no codes. Before 86 the count was returned for Classes kept to Friends and "Only
+  me" classes did not rank; `followReason()` says nothing of a count that comes without codes either way.
+  `followReason()` puts a row into words
   ("Class of 2028 · Computer Science", "CS 3358, MATH 2471", "Professor (self-reported) · Computer Science"), and says
   "At Texas State University" for someone who shares nothing that may be named.
 - **Organizations to follow** (`organizations_to_follow()`, run as the caller, so the organizations' own read rules
