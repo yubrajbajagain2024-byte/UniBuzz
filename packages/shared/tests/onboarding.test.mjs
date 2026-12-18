@@ -64,7 +64,7 @@ test("the course step is the profile's class form: its words name the section's 
   for (const role of ["student", "professor"]) assert.doesNotMatch(welcomeStepCopy("courses", role).body, /schedule stays yours|catalog/);
   assert.match(welcomeStepCopy("courses", "professor").body, /section's group chat with its students/);
   // The notice, word for word as the owner gave it.
-  assert.equal(CLASS_CHAT_EXPIRY_NOTICE, "Class group chats automatically expire at the end of the semester, so connect with your classmates and make friends before the semester ends!");
+  assert.equal(CLASS_CHAT_EXPIRY_NOTICE, "Class group chats automatically expire at the end of the semester. Connect with your classmates and make friends before the semester ends!");
   // Who sees what the form takes, by the Classes tab's own setting.
   assert.equal(signupClassesNote("friends"), "Your friends can see your classes, with the section, times and room you add. You can change that on your profile's Classes tab.");
   assert.match(signupClassesNote("public"), /^Everyone can see your classes, /);

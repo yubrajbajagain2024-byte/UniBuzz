@@ -55,22 +55,28 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
 ## Open work, in priority order
 
 - **Sign-up's course step is the profile's "Add a class" form: written and checked offline, not released**
-  (2026-12-18; branch `signup-courses-like-add-class`, on the owner's Mac, not pushed;
+  (as of 2026-12-18; branch `signup-courses-like-add-class`, **PR #164** open;
   [branches/signup-courses-like-add-class.md](branches/signup-courses-like-add-class.md)). The owner's request:
-  the step identical to "Add a class" (subject, course number, section, semester, optional days, times and
-  location), students put in their class group chats, and a notice that those chats expire with the semester.
+  the step identical to "Add a class" (subject, course number, section, semester, meeting days, times and
+  location) on the website and in the app; students put in the group chat of their university, semester, course
+  and section, never twice; the notice "Class group chats automatically expire at the end of the semester. Connect
+  with your classmates and make friends before the semester ends!"; and the chats ending with the semester.
   **How:** on each platform the step mounts the Classes tab's own component, so the form, its rules and its list
   are one thing. The section, required as on the profile, is what joins the chat: the database already does it when
-  a class is saved with one, so there is no migration. A student reads the notice above the form, word for word; a
-  professor (whose section joins its chat too, as from the profile today) reads it in the step's own words. A
-  catalog, once a university has one, is searched above the form and fills in the subject, number and name.
-  **Checked:** the shared unit tests, typecheck, lint and build ([testing.md](testing.md)); the step drawn and its
-  form driven with sample data and no backend, in the app on the Simulator and on the website in Chrome (the branch's
-  notes say what was seen).
-  **Not checked:** no class was saved through the step, so a class landing in its section's chat was not seen from
-  these screens, nor a catalog pick filling the form; the website's walk, the staging suite and the app's flow 11
-  were rewritten for the new step and not run (staging needs a fresh token). The release needs the owner's word: the
-  merge deploys the website, and the app's update is a publish.
+  a class is saved with one, keeps one chat per university, semester, course and section and one membership per
+  person, and deletes the chats the day after a semester ends (migrations 24 and 25, live). **No migration.** A
+  student reads the notice above the form, word for word; a professor (whose section joins its chat too, as from
+  the profile today) reads it in the step's own words. A catalog, once a university has one, is searched above the
+  form and fills in the subject, number and name.
+  **Checked:** `signup-class-chats.test.mjs` (new, 11 of 11: the row the step saves, the one chat, no double
+  membership, the chat gone after the semester), the shared unit tests, typecheck, lint and build
+  ([testing.md](testing.md)); the step drawn and its form driven with sample data and no backend, in the app on the
+  Simulator and on the website in Chrome (the branch's notes say what was seen).
+  **Not checked:** no class was saved through the step's screens, so a class landing in its section's chat was not
+  seen from them, nor a catalog pick filling the form; the website's walk, the staging suite and the app's flow 11
+  were rewritten for the new step and not run (staging needs a fresh token). **That the daily job is scheduled on
+  production was not read** (it needs a token): it is the release's first look. The release needs the owner's
+  word: the merge deploys the website, and the app's update is a publish.
 - **The app's organization sign-up in steps: released** (2026-12-18 UTC; branch `organization-signup-steps`,
   **merged as PR #162 on the owner's approval of the release**, which deployed both sites; migrations 87 and 88
   live on production since 18:32 and 18:33 UTC that day, the app's update on `preview` since 18:39 UTC;

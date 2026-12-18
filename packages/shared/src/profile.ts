@@ -442,10 +442,11 @@ export function courseChatName(code: string, section: string, term: string): str
 }
 
 /**
- * What sign-up tells a student beside the class form, in the owner's words (2026-12-18). It holds because the database
- * deletes a section's chat, its members and messages with it, once its semester has ended (course_groups_rollover()).
+ * What sign-up tells a student beside the class form, word for word as the owner gave it (2026-12-18). It holds
+ * because the database deletes a section's chat, its members and messages with it, once its semester has ended
+ * (course_groups_rollover(), run daily).
  */
-export const CLASS_CHAT_EXPIRY_NOTICE = "Class group chats automatically expire at the end of the semester, so connect with your classmates and make friends before the semester ends!";
+export const CLASS_CHAT_EXPIRY_NOTICE = "Class group chats automatically expire at the end of the semester. Connect with your classmates and make friends before the semester ends!";
 
 /** A course picked from a university's catalog, as the class form takes it: the code it splits into subject and number, and its name. */
 export type ClassPrefill = { code: string; title: string | null };

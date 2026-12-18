@@ -171,7 +171,7 @@ try {
   });
   await check("step 4: the profile's Add a class form under the class chats' notice; a catalog course fills it in, the section is typed, and the class is in its section's chat", async () => {
     const notice = await page.locator("[data-testid=welcome-class-chats]").innerText();
-    expect(notice.trim() === "Class group chats automatically expire at the end of the semester, so connect with your classmates and make friends before the semester ends!", `the notice reads: ${notice}`);
+    expect(notice.trim() === "Class group chats automatically expire at the end of the semester. Connect with your classmates and make friends before the semester ends!", `the notice reads: ${notice}`);
     // The form is open from the start, with every box of the Classes tab's: the code in two halves, the section, the room, a name, the seven days and three semesters.
     const form = page.locator("[data-testid=profile-class-form]");
     await form.waitFor({ timeout: 15000 });

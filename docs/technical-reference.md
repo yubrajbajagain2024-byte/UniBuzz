@@ -387,8 +387,10 @@ and every word are in `packages/shared/src/onboarding.ts`; its reads and writes 
   one, the next, the last), then the list. It saves through the Classes tab's writes (`addProfileClass()`,
   `addClassAction` on the website), so the section puts the person in that section's course chat exactly as it does
   from the profile (`profile_classes_course_group()`), and nothing in the step joins a chat itself. Above the form a
-  student reads `CLASS_CHAT_EXPIRY_NOTICE` (true because `course_groups_rollover()` deletes a chat once its semester
-  has ended), and under it who sees the classes (`signupClassesNote()`). `course_catalog_search()` searches the
+  student reads `CLASS_CHAT_EXPIRY_NOTICE` (true because `course_groups_rollover()`, the daily job of migration 24,
+  deletes a chat once its semester has ended), and under it who sees the classes (`signupClassesNote()`). One chat
+  per university, semester, course and section, nobody in it twice, and its end with the semester are held by
+  `supabase/tests/signup-class-chats.test.mjs`, through the queries the step saves with. `course_catalog_search()` searches the
   caller's own university's catalog by code or title; where a catalog is loaded its search sits above the form and a
   pick fills in the subject, number and name (`ClassPrefill`), the section still typed. `courseTerms()` and
   `universities.term_system` are kept and read by no screen: course chats count semesters only.
