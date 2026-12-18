@@ -1,6 +1,7 @@
 import type { EventCategory } from "../constants";
 import { EVENTS_PAGE_SIZE, FOR_YOU_EVENTS_POOL } from "../constants";
 import { affinityFrom, unendedEventStarts, type EventOrganizationSummary, type EventPersonSummary, type EventSummary, type ForYouContext } from "../events";
+import { organizationProgressMetadata, type OrganizationStep } from "../organization-signup";
 import type { EventFormInput, OrganizationDetailsInput, OrganizationFormInput } from "../schemas/events";
 import type { Client, Organization, ProfileSummary } from "../types/models";
 import { isMissingRelation } from "./profile-page";
@@ -506,6 +507,41 @@ export async function setOrganizationAccountOwner(supabase: Client, username: st
   const { data, error } = await supabase.rpc("organization_account_set_owner", { p_username: username });
   if (error) throw error;
   return data as unknown as { owner_id: string | null; owner_status: OrganizationOwnerStatus; next_owner_id: string | null };
+}
+
+/** What a search asked too often is refused with (migration 87): shown as it is, and the field stops asking for a while. */
+export function isOwnerSearchLimit(error: unknown): boolean {
+  return typeof error === "object" && error !== null && (error as { hint?: unknown }).hint === "owner_search_limit";
+}
+
+/** The fewest characters a search for an owner takes: the database finds nobody for fewer, so none is sent. */
+export const OWNER_SEARCH_MIN = 2;
+
+/**
+ * The people an organization account could name as its owner whose username, or a word of whose name, starts with what
+ * was typed: verified students of its campus and staff, six at most, an exact username first (migration 87). It is the
+ * one way a closed account sees anyone, and it is limited to thirty searches an hour: a refusal for that reads true to
+ * isOwnerSearchLimit(). Null where the database has no search yet (before migration 87): the form then takes the
+ * username as typed.
+ */
+export async function searchOrganizationOwners(supabase: Client, query: string): Promise<EventPersonSummary[] | null> {
+  const q = query.trim().replace(/^@+/, "").trim();
+  if (q.length < OWNER_SEARCH_MIN) return [];
+  const { data, error } = await supabase.rpc("organization_owner_search", { p_query: q });
+  if (error) {
+    if (isMissingRelation(error) || error.code === "PGRST202" || error.code === "42883") return null;
+    throw error;
+  }
+  return (data as unknown as EventPersonSummary[] | null) ?? [];
+}
+
+/**
+ * Keeps where an organization's sign-up stands, in the account's own metadata: the step it reached and the person
+ * picked as its owner (organization-signup.ts says why these two live there). Only the keys given are written.
+ */
+export async function saveOrganizationProgress(supabase: Client, progress: { step?: OrganizationStep; owner?: string | null }): Promise<void> {
+  const { error } = await supabase.auth.updateUser({ data: organizationProgressMetadata(progress) });
+  if (error) throw error;
 }
 
 /** The account takes back a hand-over that has not happened yet, whoever agreed so far. */

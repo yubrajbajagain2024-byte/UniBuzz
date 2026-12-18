@@ -17,8 +17,9 @@ src/app/create/   per-kind entry points: post, reel, buzz, apartment, roommate, 
 src/app/…         buzz, messages, posts, reels, apartments, roommates, marketplace, profile, follows,
                   call, snap, stories, topics, settings, notifications, saved, find-people, events
                   (an event, saved, interests, new, edit; the For you | Official | Unofficial screen is the tab),
-                  organizations (page, new, edit, members), organization (an organization account's own
-                  screen: its details, its owner or handing over, its sign-in email, what it waits for), (auth)/forgot-password,
+                  organizations (page, new, edit, members), organization (an organization account's editing
+                  forms: its details, photo and hours, its owner or handing over, its sign-in email; a closed account's
+                  sign-up steps and its pending screen stand in place of the tabs, `components/organization/`), (auth)/forgot-password,
                   reset-password (a recovery link that opens the app; Change password), welcome (the sign-up
                   flow's steps after the account: the tabs send a new student or professor there, migration 84)
 src/lib/          app-only helpers: calls.ts, home-scope.ts, stories-store.ts, event-saves-store.ts,

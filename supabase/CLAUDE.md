@@ -48,6 +48,14 @@ migration's production status is in [docs/migrations.md](../docs/migrations.md).
   `organization_handover_asks`, closed too, and never in `owner_invited_at` (the owner's first invitation). An
   organization's university address never moves to another kind (`organization_email_guard()` on `auth.users`): to
   change one by hand, set `app.organization_email` to `on` in the same transaction.
+  **A closed account finds its owner through one function (migration 87):** `organization_owner_search(text)` is the
+  only way an organization account that is not open reads another person, and anyone can make such an account. It
+  hands out owner-eligible people of the account's campus (staff from anywhere), their id, name, username and photo
+  address and nothing else, for two characters or more, six a search, thirty searches an hour and a hundred a day
+  (counted in `organization_owner_searches`, closed to the API). Their photos open to it through
+  `organization_owner_photo_visible()` in `upload_visible()`: the people a search handed that account in the last
+  day, the owner it named, the person it asked to take over. Do not widen what it returns or loosen a limit without
+  working out what a made-up organization account could then list.
 - Closed to the API entirely, read only through `security definer` functions: `user_activity`, the
   `buzz_*` tables, `snaps`, `staff*`, `account_restrictions`, `media_jobs`, `event_feeds` (staff
   read and write them through `events_console_*`; the website's sync uses the service role),

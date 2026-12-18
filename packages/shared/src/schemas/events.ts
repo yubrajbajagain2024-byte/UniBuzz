@@ -91,15 +91,38 @@ export type OrganizationDetailsInput = z.infer<typeof organizationDetailsSchema>
  * campus it belongs to, its details, and the UniBuzz username of the verified student or staff member who answers for
  * it. That person is asked to accept, and staff approve the organization before its account opens.
  */
+const signInEmail = z.string().trim().toLowerCase().pipe(z.email("Enter the organization's email address").max(320));
+const newPassword = z.string().min(PASSWORD_MIN, `Password must be at least ${PASSWORD_MIN} characters`).max(PASSWORD_MAX);
+const campus = z.uuid({ error: "Pick your campus" });
+
 export const organizationSignUpSchema = organizationDetailsSchema
   .omit({ avatarUrl: true, hours: true, contactEmail: true })
-  .extend({
-    email: z.string().trim().toLowerCase().pipe(z.email("Enter the organization's email address").max(320)),
-    password: z.string().min(PASSWORD_MIN, `Password must be at least ${PASSWORD_MIN} characters`).max(PASSWORD_MAX),
-    universityId: z.uuid({ error: "Pick your campus" }),
-    owner: ownerUsername,
-  });
+  .extend({ email: signInEmail, password: newPassword, universityId: campus, owner: ownerUsername });
 export type OrganizationSignUpInput = z.infer<typeof organizationSignUpSchema>;
+
+/**
+ * The sign-up in steps (the app; packages/shared/src/organization-signup.ts has the steps and their words). Its first
+ * step is the name, the kind and the campus; its second the address the account signs in with and a password. The
+ * account is made from those alone: the owner and the rest are added signed in, a step at a time.
+ */
+export const organizationNameStepSchema = organizationDetailsSchema.pick({ name: true, kind: true }).extend({ universityId: campus });
+export type OrganizationNameStepInput = z.infer<typeof organizationNameStepSchema>;
+export const organizationEmailStepSchema = z.object({ email: signInEmail, password: newPassword });
+export const organizationStartSchema = organizationNameStepSchema.extend({ email: signInEmail, password: newPassword });
+export type OrganizationStartInput = z.infer<typeof organizationStartSchema>;
+/** The step that asks what the profile says and how to reach the organization: every field optional. */
+export const organizationProfileStepSchema = organizationDetailsSchema.pick({ description: true, website: true, contactEmail: true, phone: true, address: true, services: true });
+
+/** What the stepped sign-up hands Supabase Auth with the account: who it is and its campus, and no owner yet. */
+export function organizationStartMetadata(input: Pick<OrganizationStartInput, "name" | "kind" | "universityId">): Record<string, unknown> {
+  return {
+    full_name: input.name,
+    account_type: "organization",
+    organization_name: input.name,
+    organization_kind: input.kind,
+    organization_university_id: input.universityId,
+  };
+}
 
 /** The sign-up's values as Supabase Auth keeps them (the user's metadata), which the database's sign-up trigger reads. */
 export function organizationSignUpMetadata(input: OrganizationSignUpInput): Record<string, unknown> {
