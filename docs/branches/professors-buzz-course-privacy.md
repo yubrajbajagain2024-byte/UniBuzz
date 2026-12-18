@@ -1,7 +1,7 @@
 # `professors-buzz-course-privacy`
 
 Owner: Sunil. Branched from `main` at `d89defc` on 2026-12-17. State as of 2026-12-17: written, tested offline,
-pushed, its pull request open; **nothing of it is on production**.
+pushed, PR #160 open; **nothing of it is on production**.
 
 ## Purpose
 

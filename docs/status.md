@@ -55,7 +55,7 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
 ## Open work, in priority order
 
 - **Professors without Buzz, hidden courses in suggestions, the check mark's words: written and tested offline, not
-  released** (2026-12-17; branch `professors-buzz-course-privacy`,
+  released** (2026-12-17; branch `professors-buzz-course-privacy`, PR #160,
   [branches/professors-buzz-course-privacy.md](branches/professors-buzz-course-privacy.md)). The owner's three
   decisions after the sign-up flow's release:
   **1. Buzz stays students' own.** A member who signed up as a professor keeps everything else and has no Buzz:
