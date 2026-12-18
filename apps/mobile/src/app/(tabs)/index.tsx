@@ -13,7 +13,7 @@ import { useCollapseOnScroll } from "@/lib/tab-bar-collapse";
 import { followOffset, handOverTarget, SectionPagerContext, type SectionPager } from "@/lib/section-pager";
 import { OpeningBandContext } from "@/lib/viewer-chrome";
 import { onHomeSectionRequest, takeHomeSection } from "@/lib/home-section";
-import { useIsOrganizationAccount } from "@/lib/organization-account";
+import { useAccountAccess } from "@/lib/account-access";
 import { useAppTheme } from "@/lib/theme-provider";
 
 /** The pages, in the order of the tabs. A section with no page here (Posts, Reels) has index -1 and nothing below reaches it. */
@@ -87,10 +87,11 @@ export default function HomeScreen() {
   const { colors, isDark } = useAppTheme();
   const pager = useRef<ScrollViewInstance>(null);
   /**
-   * Buzz is students' own: for an organization account the pager stays on Orbit (it does not scroll, the Buzz page is
-   * never filled, and the top bar shows no Buzz label), so nothing of Buzz is asked of the server.
+   * Buzz is students' own: for an organization account, and for a member who signed up as a professor, the pager stays
+   * on Orbit (it does not scroll, the Buzz page is never filled, and the top bar shows no Buzz label), so nothing of
+   * Buzz is asked of the server.
    */
-  const noBuzz = useIsOrganizationAccount();
+  const noBuzz = !useAccountAccess().access.buzz;
   /** The section on screen: committed once the pager stops (at once for `jump`), never in the middle of a move. */
   const [index, setIndex] = useState(START);
   const indexRef = useRef(START);
@@ -262,6 +263,17 @@ export default function HomeScreen() {
     jump();
     return onHomeSectionRequest(jump);
   }, [focused, jump]);
+  // An account found to have no Buzz once its profile arrived (a moment after the first paint) is brought back to Orbit
+  // if it had reached the Buzz page meanwhile: that page is empty for it, and the pager no longer scrolls.
+  useEffect(() => {
+    if (!noBuzz || ORDER[indexRef.current] !== "buzz") return;
+    target.current = null;
+    moving.current = false;
+    stopSettleTimer();
+    commit(START);
+    lastX.current = START * width;
+    pager.current?.scrollTo({ x: START * width, animated: false });
+  }, [commit, noBuzz, stopSettleTimer, width]);
 
   /** A label tap (or the feed menu's Following, which goes to Posts): the section is committed when the scroll ends. */
   const select = useCallback(

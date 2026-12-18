@@ -21,7 +21,8 @@ export type AcademicRole = (typeof ACADEMIC_ROLES)[number];
 
 export const ACADEMIC_ROLE_OPTIONS: { value: AcademicRole; label: string; description: string }[] = [
   { value: "student", label: "Student", description: "I study here." },
-  { value: "professor", label: "Professor", description: "I teach here." },
+  // Said at the choice: the answer is fixed once sign-up is finished, and Buzz is closed to it (migration 85).
+  { value: "professor", label: "Professor", description: "I teach here. Professors use everything except Buzz, which is students' own." },
 ];
 
 /** What the value names: anything but "professor" is a student (a profile from before migration 84 has none). */
@@ -74,7 +75,7 @@ export function welcomeStepCopy(step: WelcomeStep, role: AcademicRole): { title:
   switch (step) {
     case "academic":
       return professor
-        ? { title: "Where do you teach?", body: `Your department shows under your name and helps your students and colleagues find you. UniBuzz does not verify who teaches: your profile says "${PROFESSOR_LABEL}".` }
+        ? { title: "Where do you teach?", body: `Your department shows under your name and helps your students and colleagues find you. UniBuzz does not verify who teaches: your profile says "${PROFESSOR_LABEL}". Professors do not open Buzz, which is students' own, and this choice is fixed once you finish signing up.` }
         : { title: "What are you studying?", body: "Your major and class year show under your name, and are how we find your classmates." };
     case "courses":
       return professor
@@ -351,9 +352,11 @@ export type FollowSuggestion = {
   graduationYear: number | null;
   sameClass: boolean;
   sameMajor: boolean;
-  /** How many courses the two share in terms that have not ended. */
+  /**
+   * How many courses the two share in terms that have not ended, and their codes: both only when the caller may open
+   * that person's Classes (migration 86), otherwise 0 and none, though the courses still rank the person.
+   */
   sharedCourses: number;
-  /** Their codes, only when the caller may open that person's Classes; empty otherwise. */
   courseCodes: string[];
   sameHighSchool: boolean;
   highSchool: string | null;
@@ -361,16 +364,15 @@ export type FollowSuggestion = {
   hometown: string | null;
 };
 
+/**
+ * The shared courses, by name. A number without the names is what a database from before migration 86 returned for
+ * Classes kept to "Friends": the names were hidden, so the number is not said either.
+ */
 function sharedCoursesWords(s: FollowSuggestion): string | null {
-  if (s.sharedCourses <= 0) return null;
-  const teaches = s.academicRole === "professor";
-  if (s.courseCodes.length > 0) {
-    const named = s.courseCodes.slice(0, 2).join(", ");
-    const more = s.courseCodes.length > 2 ? ` +${s.courseCodes.length - 2}` : "";
-    return teaches ? `Teaches ${named}${more}` : `${named}${more}`;
-  }
-  if (teaches) return s.sharedCourses === 1 ? "Teaches one of your courses" : `Teaches ${s.sharedCourses} of your courses`;
-  return s.sharedCourses === 1 ? "1 shared course" : `${s.sharedCourses} shared courses`;
+  if (s.sharedCourses <= 0 || s.courseCodes.length === 0) return null;
+  const named = s.courseCodes.slice(0, 2).join(", ");
+  const more = s.courseCodes.length > 2 ? ` +${s.courseCodes.length - 2}` : "";
+  return s.academicRole === "professor" ? `Teaches ${named}${more}` : `${named}${more}`;
 }
 
 /**

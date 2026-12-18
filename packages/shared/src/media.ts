@@ -35,6 +35,14 @@ export function hasVideo(media: FeedMedia[]): boolean {
   return media.some((m) => m.type === "video");
 }
 
+/**
+ * What the check mark beside a name is called on posts, Reels and lists, for a screen reader. It says the one thing
+ * that was checked, the university email address, and nothing about who the person is: a member may be a student or
+ * a professor (their own word, migration 84), and those rows do not carry which. The profile's own check mark names
+ * the address's domain (and "student" only for a student).
+ */
+export const VERIFIED_MARK_LABEL = "Verified university email";
+
 /** True when the poster signed up with a verified university email. */
 export function isVerifiedPoster(poster: PosterSummary | null | undefined): boolean {
   return Boolean(poster?.university?.email_domain);

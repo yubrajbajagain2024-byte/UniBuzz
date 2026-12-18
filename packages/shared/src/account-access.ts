@@ -1,13 +1,13 @@
-import { isBusinessRole, isOrganizationRole, ORGANIZATION_ORBIT_READ_ONLY } from "./business";
+import { isBusinessRole, isOrganizationRole, ORGANIZATION_ORBIT_READ_ONLY, usesBuzz } from "./business";
 
 /**
- * What an account may open on the student side, by its role and, for an organization, whether its address opens
- * Orbit to it (migrations 82 and 83). The database is the rule; this is the one answer the website, the app and the
- * staff views give about it, so that no screen offers what the database refuses and each says the same thing when it
- * does not.
+ * What an account may open on the student side, by its role, for an organization whether its address opens Orbit to
+ * it, and for a member whether they signed up as a professor (migrations 82, 83 and 85). The database is the rule;
+ * this is the one answer the website, the app and the staff views give about it, so that no screen offers what the
+ * database refuses and each says the same thing when it does not.
  */
 export type AccountAccess = {
-  /** Buzz, students' own. */
+  /** Buzz, students' own: not an organization's or a business's, and not a professor's. */
   buzz: boolean;
   /** Explore: the listings, saved listings and classes. */
   explore: boolean;
@@ -23,11 +23,13 @@ export type AccountAccess = {
  * `orbit` is the organization account's own state (`OrganizationAccountState.orbit`): true once its address is a
  * confirmed one at its campus's domain. Anything else, "not known yet" included, counts as reading, so a screen that
  * has not heard yet never offers the camera. Students, staff and anyone from before the roles have everything.
+ * `academicRole` is the member's own profiles.academic_role: a professor has everything but Buzz (`usesBuzz`), and an
+ * account whose answer is not known (a profile from before migration 84, one not loaded yet) counts as a student's.
  */
-export function accountAccess(role: string | null | undefined, orbit?: boolean | null): AccountAccess {
+export function accountAccess(role: string | null | undefined, orbit?: boolean | null, academicRole?: string | null): AccountAccess {
   if (isBusinessRole(role)) return { buzz: false, explore: false, startsChats: false, orbit: false, events: false };
   if (isOrganizationRole(role)) return { buzz: false, explore: false, startsChats: false, orbit: orbit === true, events: true };
-  return { buzz: true, explore: true, startsChats: true, orbit: true, events: true };
+  return { buzz: usesBuzz(role, academicRole), explore: true, startsChats: true, orbit: true, events: true };
 }
 
 /** A place an account is kept out of on purpose, and what it is told there: a notice, never an error. */
@@ -36,7 +38,7 @@ export type AccessNoticeKey = "buzz" | "explore" | "orbit";
 export const ACCESS_NOTICES: Record<AccessNoticeKey, { title: string; body: string }> = {
   buzz: {
     title: "Buzz is for students",
-    body: "Buzz is students' own anonymous space, so organization and business accounts do not open it. Nothing is wrong with your account.",
+    body: "Buzz is students' own anonymous space, so professor, organization and business accounts do not open it. Nothing is wrong with your account.",
   },
   explore: {
     title: "Explore is for students",
@@ -44,6 +46,18 @@ export const ACCESS_NOTICES: Record<AccessNoticeKey, { title: string; body: stri
   },
   orbit: { title: "Your organization reads Orbit", body: ORGANIZATION_ORBIT_READ_ONLY },
 };
+
+/**
+ * What a member who signed up as a professor is told where Buzz would be: what stays theirs, and, because the answer
+ * was their own and is fixed once sign-up is finished, who changes it for a student who chose Professor by mistake.
+ */
+export const BUZZ_PROFESSOR_NOTICE_BODY =
+  "Buzz is students' own anonymous space, so professors do not open it. Everything else on UniBuzz is yours to use. If you are a student and chose Professor by mistake, write to UniBuzz support to have it changed.";
+
+/** The Buzz notice's words for this account: a professor's own, and the general ones for any other account kept out. */
+export function buzzNoticeBody(academicRole?: string | null): string {
+  return academicRole === "professor" ? BUZZ_PROFESSOR_NOTICE_BODY : ACCESS_NOTICES.buzz.body;
+}
 
 /** The notice a link's `?notice=` names (the website sends an account there from a page it is kept out of), or null. */
 export function accessNoticeKey(value: unknown): AccessNoticeKey | null {
@@ -60,7 +74,7 @@ export function exploreNoticeBody(orbit: boolean): string {
     : `${ACCESS_NOTICES.explore.body} Publish events instead; with a university email your organization also posts and shares Stories.`;
 }
 
-/** The database's and the write API's words for an account that is not a student's in Buzz (migration 83). */
+/** The database's and the write API's words for an account that is not a student's in Buzz (migrations 83 and 85). */
 export const BUZZ_STUDENTS_ONLY_REFUSAL = "Buzz is for students.";
 
 function messageOf(e: unknown): string {

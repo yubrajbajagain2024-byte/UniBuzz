@@ -1,0 +1,95 @@
+# Buzz without professors (migration 85) as a professor meets it in the app, on staging with migration 85 applied:
+# Home's row is Orbit alone, the camera has SNAP, POST and REEL and no BUZZ, and a swipe towards where Buzz is for a
+# student moves nothing; each of Buzz's screens, opened by link, is the notice in the professor's own words (what stays
+# theirs, and who corrects a mistaken choice), never a failed load; and the Privacy screen has no Buzz section.
+# The professor is signed in already: the dev-login link of
+# `node ../../supabase/tests/staging/professor-e2e-accounts.mjs login professor`, whose `create` made the account.
+# Run: METRO_PORT=8082 e2e/run.sh e2e/flows/12-professor-buzz.yaml
+# It sends no email and writes nothing. (A student's side of it: 13-student-buzz.yaml.)
+appId: host.exp.Exponent
+---
+- extendedWaitUntil:
+    visible: "Your story"
+    timeout: 120000
+# Home: Orbit alone in the row.
+- assertVisible: "Orbit"
+- assertNotVisible: "Buzz"
+- takeScreenshot: e2e/screenshots/12-professor-home
+# A run's first tap is sometimes dropped: it is spent on the row's one word.
+- tapOn: "Orbit"
+# The camera behind Create: SNAP, POST and REEL, and no BUZZ beside them.
+- tapOn: "Create, .*"
+- extendedWaitUntil:
+    visible: "SNAP"
+    timeout: 15000
+- assertVisible: "POST"
+- assertVisible: "REEL"
+- assertNotVisible: "BUZZ"
+- takeScreenshot: e2e/screenshots/12-professor-camera
+- tapOn: "Close the camera"
+- extendedWaitUntil:
+    visible: "Your story"
+    timeout: 15000
+# For a student this swipe opens Buzz. Here the pager does not move: Home is still Home, and no Buzz came. It runs
+# across the "Finish your profile" card's words, which take no touch: across a photo, a swipe the pager does not take
+# ends as a tap and opens the post (so it does for an organization account, whose pager is off too).
+- swipe:
+    start: "92%,33%"
+    end: "8%,33%"
+    duration: 300
+- waitForAnimationToEnd
+- assertVisible: "Your story"
+- assertNotVisible: "Buzz"
+- assertNotVisible: "Before your first buzz"
+# Buzz's screens, by link: their own buzzes, the search, a thread, the composer's old address. (The first tap after a
+# link is sometimes dropped too: it is spent on the notice's title.)
+- openLink: "exp://127.0.0.1:8082/--/buzz/mine"
+- extendedWaitUntil:
+    visible: "Buzz is for students"
+    timeout: 30000
+- assertVisible: "Buzz is students' own anonymous space, so professors do not open it\\. Everything else on UniBuzz is yours to use\\..*write to UniBuzz support.*"
+- assertNotVisible: "Try again|Retry|.*didn't load.*"
+- takeScreenshot: e2e/screenshots/12-professor-buzz-notice
+- tapOn: "Buzz is for students"
+- tapOn: "Back"
+- extendedWaitUntil:
+    notVisible: "Buzz is for students"
+    timeout: 15000
+- openLink: "exp://127.0.0.1:8082/--/buzz/search"
+- extendedWaitUntil:
+    visible: "Buzz is for students"
+    timeout: 30000
+- assertVisible: ".*professors do not open it.*"
+- tapOn: "Buzz is for students"
+- tapOn: "Back"
+- extendedWaitUntil:
+    notVisible: "Buzz is for students"
+    timeout: 15000
+- openLink: "exp://127.0.0.1:8082/--/buzz/00000000-0000-4000-8000-000000000000"
+- extendedWaitUntil:
+    visible: "Buzz is for students"
+    timeout: 30000
+- assertVisible: ".*professors do not open it.*"
+- tapOn: "Buzz is for students"
+- tapOn: "Back"
+- extendedWaitUntil:
+    notVisible: "Buzz is for students"
+    timeout: 15000
+- openLink: "exp://127.0.0.1:8082/--/create/buzz"
+- extendedWaitUntil:
+    visible: "Buzz is for students"
+    timeout: 30000
+- assertVisible: ".*professors do not open it.*"
+- tapOn: "Buzz is for students"
+- tapOn: "Back"
+- extendedWaitUntil:
+    notVisible: "Buzz is for students"
+    timeout: 15000
+# Settings, Privacy: the profile's tabs, and no Buzz section under them.
+- openLink: "exp://127.0.0.1:8082/--/settings/privacy"
+- extendedWaitUntil:
+    visible: "(?i)who can see your profile's tabs"
+    timeout: 30000
+- assertNotVisible: "My buzzes"
+- assertNotVisible: "How Buzz anonymity works"
+- takeScreenshot: e2e/screenshots/12-professor-privacy

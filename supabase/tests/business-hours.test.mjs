@@ -17,6 +17,8 @@ const ORGANIZATIONS_ROLLBACK = "rollbacks/20261216000000_organization_accounts.d
 // Migration 84 (the sign-up flow) asks 82's explore_side_ok() in the course catalog's policy, so it goes before 82 does.
 const SIGN_UP_FLOW = "migrations/20261218000000_signup_flow.sql";
 const SIGN_UP_FLOW_ROLLBACK = "rollbacks/20261218000000_signup_flow.down.sql";
+// Migrations 85 and 86 each replace one function over 84's columns and functions, so they go before 84 does.
+const AFTER_SIGN_UP_FLOW = ["20261219000000_buzz_professors", "20261220000000_follow_course_privacy"];
 
 const { db, mk, as, asAnon } = await boot();
 const one = async (p) => (await p).rows[0];
@@ -153,6 +155,7 @@ await expectOk("the rollback is refused while migration 82's organization hours 
 });
 
 await expectOk("the rollback removes the column, the check and its functions; the migration then applies again", async () => {
+  for (const name of [...AFTER_SIGN_UP_FLOW].reverse()) await db.exec(read(`rollbacks/${name}.down.sql`));
   await db.exec(read(SIGN_UP_FLOW_ROLLBACK));
   await db.exec(read(ORGANIZATIONS_ROLLBACK));
   await db.exec(read(ROLLBACK));
@@ -165,6 +168,7 @@ await expectOk("the rollback removes the column, the check and its functions; th
   await db.exec(read(SIGNED_IN_ONLY));
   await db.exec(read(ORGANIZATIONS));
   await db.exec(read(SIGN_UP_FLOW));
+  for (const name of AFTER_SIGN_UP_FLOW) await db.exec(read(`migrations/${name}.sql`));
   await mustChange(() => setHours(owner, HOURS));
 });
 

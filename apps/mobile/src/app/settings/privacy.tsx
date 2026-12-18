@@ -4,6 +4,7 @@ import { PROFILE_SECTIONS, PROFILE_VISIBILITY_OPTIONS, sectionVisibilityOf, visi
 import { useActionSheet } from "@/components/action-sheet";
 import { visibilityQuestion } from "@/components/profile/visibility-row";
 import { SettingsPage, SettingsRow, SettingsSection } from "@/components/settings/settings-ui";
+import { useAccountAccess } from "@/lib/account-access";
 import { useSaveProfileSettings } from "@/lib/profile-settings";
 import { useSession } from "@/lib/session";
 
@@ -20,6 +21,7 @@ export default function PrivacySettingsScreen() {
   const { profile } = useSession();
   // An organization's profile has no Classes, Saved or Listings tab (migration 82): only Liked is left to choose.
   const organization = isOrganizationRole(profile?.role);
+  const { access } = useAccountAccess();
   const sections = organization ? PROFILE_SECTIONS.filter((s) => s === "liked") : PROFILE_SECTIONS;
   const show = useActionSheet();
   const save = useSaveProfileSettings();
@@ -57,11 +59,14 @@ export default function PrivacySettingsScreen() {
           return <SettingsRow key={section} title={TITLES[section]} value={value ? visibilityLabel(value) : null} busy={pending[section] !== undefined} onPress={() => change(section)} accessibilityHint={visibilityQuestion(section)} />;
         })}
       </SettingsSection>
-      {/* Buzz is anonymous: its own list and how that works live here, never on your profile or on Home. */}
-      <SettingsSection title="Buzz" tiles footer="Buzz is fully anonymous to other students. Your public profile never links to it.">
-        <SettingsRow title="My buzzes" subtitle="Everything you posted anonymously" icon={{ name: "eye-off", tone: "buzz" }} onPress={() => router.push("/buzz/mine" as never)} />
-        <SettingsRow title="How Buzz anonymity works" icon={{ name: "eye-off", tone: "buzz" }} onPress={() => router.push("/settings/buzz-anonymity" as never)} />
-      </SettingsSection>
+      {/* Buzz is anonymous: its own list and how that works live here, never on your profile or on Home. An account
+          without Buzz (an organization's, a professor's) is offered neither. */}
+      {access.buzz ? (
+        <SettingsSection title="Buzz" tiles footer="Buzz is fully anonymous to other students. Your public profile never links to it.">
+          <SettingsRow title="My buzzes" subtitle="Everything you posted anonymously" icon={{ name: "eye-off", tone: "buzz" }} onPress={() => router.push("/buzz/mine" as never)} />
+          <SettingsRow title="How Buzz anonymity works" icon={{ name: "eye-off", tone: "buzz" }} onPress={() => router.push("/settings/buzz-anonymity" as never)} />
+        </SettingsSection>
+      ) : null}
     </SettingsPage>
   );
 }

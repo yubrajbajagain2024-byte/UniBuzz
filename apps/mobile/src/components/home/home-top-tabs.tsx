@@ -6,7 +6,7 @@ import { HEADER_ACTION_SIZE, HeaderActions, headerActionsWidth } from "@/compone
 import { SlidingTabs } from "@/components/sliding-tabs";
 import { hapticTap } from "@/lib/haptics";
 import { APP_HOME_TABS, type AppHomeSection } from "@/lib/home-tabs";
-import { useIsOrganizationAccount } from "@/lib/organization-account";
+import { useAccountAccess } from "@/lib/account-access";
 import { SCOPE_TOGGLE_SHOWN, useHomeScope } from "@/lib/home-scope";
 import { useSession } from "@/lib/session";
 import { auroraGradient, radius, statusShade } from "@/lib/theme";
@@ -138,8 +138,9 @@ export const HomeTopTabs = memo(function HomeTopTabs({ section, onSelect, overVi
   const colors = useColors();
   const styles = useStyles();
   const overVideo = useOverVideo(overVideoStore);
-  // Buzz is students' own: an organization account's row has Orbit alone (Home keeps its pager from reaching Buzz).
-  const noBuzz = useIsOrganizationAccount();
+  // Buzz is students' own: an organization account's row, and a professor's, has Orbit alone (Home keeps its pager
+  // from reaching Buzz).
+  const noBuzz = !useAccountAccess().access.buzz;
   const tabs = useMemo(() => (noBuzz ? APP_HOME_TABS.filter((t) => t.value !== "buzz") : APP_HOME_TABS), [noBuzz]);
   // A clear post on Orbit: the bar fades away with everything else over it, and back.
   const fade = useRef(new Animated.Value(hidden ? 0 : 1)).current;

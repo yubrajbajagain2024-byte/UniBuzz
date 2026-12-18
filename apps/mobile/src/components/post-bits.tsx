@@ -2,7 +2,7 @@ import { type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import type { SFSymbol } from "expo-symbols";
-import { compactCount, type PostAudience } from "@apartment-book/shared";
+import { compactCount, type PostAudience, VERIFIED_MARK_LABEL } from "@apartment-book/shared";
 import { openChatLink } from "@/lib/message-attachments";
 import { audienceLabel, linkLabel } from "@/lib/post-details";
 import { radius } from "@/lib/theme";
@@ -43,7 +43,7 @@ export function PostHeader({ name, avatarUrl, userId, verified, meta, onOpen, on
           <Text style={styles.name} numberOfLines={1}>
             {name}
           </Text>
-          {verified && !badge && !anonymous ? <Icon name="checkmark-circle" sf="checkmark.seal.fill" size={16} color={colors.brand} accessibilityLabel="Verified student" /> : null}
+          {verified && !badge && !anonymous ? <Icon name="checkmark-circle" sf="checkmark.seal.fill" size={16} color={colors.brand} accessibilityLabel={VERIFIED_MARK_LABEL} /> : null}
         </View>
         {/* Like Instagram's "Sponsored": the label opens the grey line under the name, so the name keeps its whole row. */}
         {(badge || meta) && !audience ? (

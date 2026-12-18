@@ -231,11 +231,11 @@ Explore (no tab, no listing in Create), no classes or course chats, no Buzz (no 
 page or composer), and it does not start conversations or join groups: it
 answers students who wrote first. It keeps follows, saved posts and Events, and Orbit as the next paragraph says.
 
-**Kept out is said, not failed.** `accountAccess(role, orbit)` in `packages/shared/src/account-access.ts` is the one
+**Kept out is said, not failed.** `accountAccess(role, orbit, academicRole)` in `packages/shared/src/account-access.ts` is the one
 answer the website, the app and the staff views ask for what an account opens (Buzz, Explore, starting chats, Orbit,
 events), and `ACCESS_NOTICES` beside it holds the words. An address the account may not open shows a notice, never
 the screen's error state: the website sends it Home with the notice (`/?notice=buzz` or `explore`,
-`refuseOrganizationAccount()`), the app draws `AccessNotice` in the screen's place (`useAccountAccess()`), and both
+`refuseAccountWithoutBuzz()`, `refuseOrganizationAccount()`), the app draws `AccessNotice` in the screen's place (`useAccountAccess()`), and both
 draw the database's "Buzz is for students." as that notice, without a retry, should it arrive anyway
 (`isBuzzStudentsOnly`). `scripts/check-account-access.mjs`, run by `npm run typecheck` and `npm run check`, fails when
 a screen stops asking.
@@ -327,12 +327,24 @@ and every word are in `packages/shared/src/onboarding.ts`; its reads and writes 
   confirms by itself and lands on `/auth/callback?next=/welcome`. A project that does not confirm addresses signs the
   person in at once and the flow goes straight on.
 - **Student or professor** is `profiles.academic_role`, a label and not a permission (`profiles.role` is `student`
-  for both). The person may change it while the flow is open (`set_academic_role()`; the academic step offers it, for
+  for both; the one thing it takes away is Buzz, below). The person may change it while the flow is open (`set_academic_role()`; the academic step offers it, for
   an account made with Google, which carries no form); afterwards only the database owner can. A professor reads
   "Professor (self-reported), Computer Science @ Texas State University" (`profileStudyLine()`): the role is the
   person's own word, nothing verifies it, and every place that names it to other people takes `PROFESSOR_LABEL`. The
   website's check mark on such a profile is labelled "Verified @domain email" (the confirmed address, the one thing
-  that was checked).
+  that was checked). On posts, Reels and lists, whose rows carry the university's domain but not whether the member is
+  a student or a professor, the check mark reads "Verified university email" for everyone (`VERIFIED_MARK_LABEL`),
+  never "Verified student".
+- **A professor has no Buzz** (migration 85; not on production as of 2026-12-17). `buzz_v2_account_ok()`, which every
+  Buzz function asks through `buzz_v2_me()`, `buzz_v2_viewer()` and `buzz_v2_assert_writer()`, refuses an account
+  whose `academic_role` is professor, with Buzz's own "Buzz is for students."; everything else stays a professor's.
+  `usesBuzz(role, academicRole)` and `accountAccess(role, orbit, academicRole)` are the screens' answer: no Buzz tab
+  or swipe on Home, no "Buzz, anonymous" in Create, no BUZZ mode in the app's camera, no Buzz links in settings, and
+  Buzz's own pages and screens give the notice (`buzzNoticeBody()`: what stays theirs, and that support changes a
+  choice made by mistake). The professor is told at sign-up's first step and at the academic step, where the answer
+  can still be switched. **What the rule is worth:** the label is the person's own word, so it keeps out everyone who
+  says they teach and not a professor who signs up as a student; it follows the answer while the flow is open and
+  cannot be switched once the flow is finished.
 - **Open or finished.** `profiles.onboarded_at` is null while the flow is open: the website's `(app)` layout and the
   app's tabs layout then send the account to the flow. `finish_onboarding()` stamps it once, by "Finish later" or the
   last step. Only an account that came through the flow starts open (its metadata names a role, or it signed in with a
@@ -360,8 +372,11 @@ and every word are in `packages/shared/src/onboarding.ts`; its reads and writes 
   "B.S. in Computer Science" and "computer science" as one), then shared courses in terms that have not ended, then
   same high school, then same hometown; then by the number of shared courses, people who follow the caller, people
   with a photo, the newest. **It returns only what the caller may already see:** a high school or hometown is named
-  only when its owner shows it; course codes only when the caller may open that person's Classes, otherwise the count,
-  and "Only me" classes are not counted; the rank is not returned. `followReason()` puts a row into words
+  only when its owner shows it; the rank is not returned. Courses, since migration 86 (not on production as of
+  2026-12-17): every shared course ranks, "Only me" Classes too, and how many are shared and which are returned only
+  when the caller may open that person's Classes (Everyone; Friends means mutual followers, who are never in this
+  list; Only me means nobody), otherwise 0 and no codes. Before 86 the count was returned for Classes kept to Friends
+  and "Only me" classes did not rank; `followReason()` says nothing of a count that comes without codes either way. `followReason()` puts a row into words
   ("Class of 2028 · Computer Science", "CS 3358, MATH 2471", "Professor (self-reported) · Computer Science"), and says
   "At Texas State University" for someone who shares nothing that may be named.
 - **Organizations to follow** (`organizations_to_follow()`, run as the caller, so the organizations' own read rules
@@ -497,7 +512,7 @@ Why npm workspaces rather than pnpm: nothing to install for a new contributor, V
 
 | Area | Features |
 | --- | --- |
-| Accounts | Sign-up restricted to verified university emails (`@txstate.edu`), enforced in the form and by a database trigger; confirmation email; Google sign-in (optional, limited to the same domain); profile with photo, university (attached automatically from the email), program, bio; "Verified student" badge |
+| Accounts | Sign-up restricted to verified university emails (`@txstate.edu`), enforced in the form and by a database trigger; confirmation email; Google sign-in (optional, limited to the same domain); profile with photo, university (attached automatically from the email), program, bio; a check mark beside the name for a verified university email (it says "student" only on a student's own profile) |
 | Housing → Apartments | Listings with photos, rent, address, a map pin (address search or click-to-pin), distance to campus computed automatically with PostGIS, beds/baths, amenities, availability, lease length; list and map views; filters (university, "within 1/2/5/10 miles of campus", price, bedrooms, furnished, pets, sort); save; message the owner; mark as rented; edit/delete |
 | Housing → Roommates | "I have a room" / "I need a room" posts with budget, move-in date, area (optionally pinned on the map with distance to campus), gender preference, sleep schedule, cleanliness, smoking/pets; filters incl. distance from campus; save; message. Made in the app's create flow (photos → title, description, who can see it and post as → the form → preview), optionally anonymous: the poster's identity is kept apart in the database, and they can show who they are to one person, in that person's chat |
 | Events | For you and All events, date and category pills, search, saved events, event pages with Save, Share and Register, organizations with Follow, publishing for verified organizations, the feed sync and the console's Events section (migration 61) |

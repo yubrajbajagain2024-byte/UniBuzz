@@ -759,6 +759,19 @@ node e2e/signup-flow-account.mjs state "$EMAIL"         # what the database hold
 node e2e/signup-flow-account.mjs delete "$EMAIL"        # log out in the app first; the account and everything the seed made
 ```
 
+Buzz without professors (migration 85) has two flows and the website walk's accounts, on staging only, with
+migration 85 applied there. Neither sends an email or writes anything:
+
+```bash
+cd apps/mobile                                          # SUPABASE_ACCESS_TOKEN and STAGING_SUPABASE_REF in the environment; Metro on 8082 with staging's keys
+node ../../supabase/tests/staging/professor-e2e-accounts.mjs create     # a student, a professor and two classmates, their sign-up flows finished; no email
+xcrun simctl openurl booted "$(node ../../supabase/tests/staging/professor-e2e-accounts.mjs login professor)"   # signs the professor in, once the app is open
+METRO_PORT=8082 e2e/run.sh e2e/flows/12-professor-buzz.yaml  # Orbit alone on Home, Buzz's screens are the professor's notice, no Buzz under Privacy, no BUZZ in the camera
+xcrun simctl openurl booted "$(node ../../supabase/tests/staging/professor-e2e-accounts.mjs login student)"     # log out in the app first
+METRO_PORT=8082 e2e/run.sh e2e/flows/13-student-buzz.yaml    # a student keeps the tab, the Privacy section and BUZZ in the camera
+node ../../supabase/tests/staging/professor-e2e-accounts.mjs delete     # log out in the app first; remove the runs' folders under ~/.maestro/tests/ (the link holds a password)
+```
+
 An organization account hidden while the app has its screens open has three flows, a helper and a driver, on staging
 only, with migration 82 applied there and the organization left open by the website's walk
 (`STOP_AFTER="it likes a student's post and comments on it" … node apps/web/e2e/organization-accounts.mjs`):

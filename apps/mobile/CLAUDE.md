@@ -33,7 +33,8 @@ e2e/              Maestro flows (flows/*.yaml, run.sh), seed and lifecycle scrip
   navigation of its own; the groups switch by themselves. A link opened signed out is remembered
   (`src/app/+native-intent.tsx`, `src/lib/link-target.ts`) and opened after logging in.
 - **Kept out on purpose is a notice, never an error.** `useAccountAccess()` (`src/lib/account-access.ts`, over
-  `accountAccess()` in `packages/shared`) says what the signed-in account opens: Buzz, Explore, Orbit, starting chats.
+  `accountAccess()` in `packages/shared`) says what the signed-in account opens: Buzz (students only: not an
+  organization, not a member who signed up as a professor), Explore, Orbit, starting chats.
   A screen it may not open draws `AccessNotice` (`src/components/access-notice.tsx`) in its place, before asking the
   database for anything, and a button that would only meet the database's refusal is not offered, or says why
   (`orbitReadOnlyAlert`). Take the words from `packages/shared/src/account-access.ts`, never write them in a screen.
@@ -141,6 +142,9 @@ Why each exists: [docs/decisions.md](../../docs/decisions.md).
 - The sign-up flow in the app: flows 10 (it sends one email: staging's mail must be caught) then 11 on the screen 10
   left open (`KEEP_APP=1`), with the people, courses and organizations from `node e2e/signup-flow-account.mjs`
   (`seed`, `code`, `state`, `delete`); staging needs migration 84 and a "Confirm signup" email that prints its code.
+- Buzz without professors in the app: flows 12 (a professor: Orbit alone, the notice on Buzz's screens, no BUZZ in the
+  camera) and 13 (a student keeps all of it), each signed in by the link of
+  `node ../../supabase/tests/staging/professor-e2e-accounts.mjs login professor|student`; staging needs migration 85.
 - A hidden organization in the app: flows 07 (shown) and 08 (hidden, on the screens 07 left open: `KEEP_APP=1` keeps
   `run.sh` from relaunching), with `node e2e/organization-hidden.mjs` (`seed`, `values`, `login`, `hide`, `show`, `rows`);
   `e2e/organization-missed.sh` runs flow 09 for a screen that missed the closing (`hide --unannounced`), one tap a run.

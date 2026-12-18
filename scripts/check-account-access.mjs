@@ -38,8 +38,20 @@ for (const file of [...files(`${APP}/app/buzz`), `${APP}/app/create/buzz.tsx`]) 
 }
 rule(`${APP}/components/buzz/ui.tsx`, has("isBuzzStudentsOnly"), "the app's Buzz ErrorState must draw \"Buzz is for students.\" as the notice, without \"Try again\"");
 rule(`${WEB}/components/buzz/ui.tsx`, has("isBuzzStudentsOnly"), "the website's Buzz ErrorState must draw \"Buzz is for students.\" as the notice, without Retry");
-rule(`${WEB}/app/(app)/buzz/layout.tsx`, has('refuseOrganizationAccount("buzz")'), "the website's Buzz pages must send an organization home with the Buzz notice");
+rule(`${WEB}/app/(app)/buzz/layout.tsx`, has("refuseAccountWithoutBuzz()"), "the website's Buzz pages must send an account without Buzz (an organization's, a professor's) home with the Buzz notice");
+rule(`${WEB}/lib/auth.ts`, has("!usesBuzz(profile.role, profile.academic_role)", 'redirect("/?notice=buzz")'), "the website's Buzz refusal must ask the shared rule about the role and about student or professor");
 rule(`${WEB}/app/(app)/page.tsx`, has('redirect("/?notice=buzz")', "accessNoticeKey", 'data-testid="access-notice"'), "Home must say why an account was sent there from Buzz or Explore");
+// A member who signed up as a professor has no Buzz either (migration 85): every switch asks the one rule with the
+// profile's academic_role, so none of them offers Buzz to a professor by asking only "is this an organization?".
+rule(`${WEB}/app/(app)/page.tsx`, has("usesBuzz(profile?.role, profile?.academic_role)", "accountAccess(profile?.role, account?.orbit, profile?.academic_role)", "buzzNoticeBody(profile?.academic_role)"), "Home must hide the Buzz tab from a professor and tell them why in their own words");
+rule(`${WEB}/components/layout/navbar.tsx`, has("usesBuzz(profile?.role, profile?.academic_role)", "buzz={buzz}"), "the website's Create menu must not offer a buzz to a professor");
+rule(`${WEB}/app/(app)/settings/profile/page.tsx`, has("!usesBuzz(profile.role, profile.academic_role)"), "the website's settings must not link a professor to Buzz");
+rule(`${APP}/lib/account-access.ts`, has("accountAccess(profile?.role, undefined, profile?.academic_role)"), "the app's account access must know a professor, who has no Buzz");
+rule(`${APP}/components/access-notice.tsx`, has("buzzNoticeBody(profile?.academic_role)"), "the app's Buzz notice must tell a professor what stays theirs and who corrects a mistaken choice");
+for (const file of [`${APP}/app/(tabs)/index.tsx`, `${APP}/components/home/home-top-tabs.tsx`, `${APP}/app/compose/index.tsx`]) {
+  rule(file, has("const noBuzz = !useAccountAccess().access.buzz;"), "Home's pager, its top tabs and the camera's modes must leave Buzz out by the shared rule, not for organizations alone");
+}
+rule(`${APP}/app/settings/privacy.tsx`, has("{access.buzz ? ("), "the app's privacy settings must not link an account without Buzz to it");
 
 // --- 2. Explore is for students ------------------------------------------------------------------------------------
 for (const file of [`${APP}/app/housing.tsx`, `${APP}/app/compose/listing.tsx`, `${APP}/app/compose/listing-form.tsx`, `${APP}/app/compose/listing-preview.tsx`, `${APP}/app/create/apartment.tsx`, `${APP}/app/create/item.tsx`, `${APP}/app/create/roommate.tsx`]) {

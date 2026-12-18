@@ -53,6 +53,21 @@ test("student or professor: anything but professor is a student, and each step i
   assert.match(welcomeStepCopy("background", "student").body, /Optional/);
 });
 
+test("a professor is told about Buzz where the choice is made and where it can still be changed", async () => {
+  const { ACADEMIC_ROLE_OPTIONS, welcomeStepCopy } = await load();
+  const option = (value) => ACADEMIC_ROLE_OPTIONS.find((o) => o.value === value);
+  // At sign-up's first step, on the choice itself; a student's choice says nothing of it.
+  assert.match(option("professor").description, /^I teach here\./);
+  assert.match(option("professor").description, /except Buzz/);
+  assert.doesNotMatch(option("student").description, /Buzz/);
+  // At the step that follows, where the answer can still be switched: no Buzz, and fixed once sign-up is finished.
+  const body = welcomeStepCopy("academic", "professor").body;
+  assert.match(body, /Professors do not open Buzz/);
+  assert.match(body, /fixed once you finish signing up/);
+  assert.match(body, /does not verify who teaches/);
+  assert.doesNotMatch(welcomeStepCopy("academic", "student").body, /Buzz/);
+});
+
 test("the account: a first and last name make the name, and the email's domain names the university", async () => {
   const { fullNameOf, signUpMetadata, universityForEmail, signUpCode } = await load();
   assert.equal(fullNameOf("  Maya ", " Torres "), "Maya Torres");
@@ -164,17 +179,20 @@ test("why someone is suggested: in rank order, a professor named, and never a gu
   assert.equal(followReason(person({ sameClass: true })), "Class of 2028");
   assert.equal(followReason(person({ sharedCourses: 2, courseCodes: ["CS 3358", "MATH 2471"] })), "CS 3358, MATH 2471");
   assert.equal(followReason(person({ sharedCourses: 3, courseCodes: ["CS 3358", "MATH 2471", "PHYS 1430"] })), "CS 3358, MATH 2471 +1");
-  assert.equal(followReason(person({ sharedCourses: 1 })), "1 shared course");
-  assert.equal(followReason(person({ sharedCourses: 2 })), "2 shared courses");
+  // A number without the names is what an older database returned for Classes kept to "Friends" (before migration
+  // 86): the owner did not show the courses, so the line says nothing of them, not even how many.
+  assert.equal(followReason(person({ sharedCourses: 1 }), "Texas State University"), "At Texas State University");
+  assert.equal(followReason(person({ sharedCourses: 2 })), "On your campus");
   assert.equal(followReason(person({ sameHighSchool: true, highSchool: "Westlake High School", sameHometown: true, hometown: "Austin, TX" })), "Westlake High School · From Austin, TX");
-  assert.equal(followReason(person({ sameMajor: true, sharedCourses: 1, sameHometown: true, hometown: "Austin, TX" })), "Computer Science · 1 shared course · From Austin, TX");
+  assert.equal(followReason(person({ sameMajor: true, sharedCourses: 1, sameHometown: true, hometown: "Austin, TX" })), "Computer Science · From Austin, TX");
+  assert.equal(followReason(person({ sameMajor: true, sharedCourses: 1, courseCodes: ["CS 3358"], sameHometown: true, hometown: "Austin, TX" })), "Computer Science · CS 3358 · From Austin, TX");
   // Nothing the caller may see: the campus, whatever the row was ranked by.
   assert.equal(followReason(person(), "Texas State University"), "At Texas State University");
   assert.equal(followReason(person()), "On your campus");
   assert.equal(followReason(person({ sameHighSchool: true, highSchool: null }), "Texas State University"), "At Texas State University");
   assert.equal(followReason(person({ academicRole: "professor", sameMajor: true })), "Professor (self-reported) · Computer Science");
   assert.equal(followReason(person({ academicRole: "professor", sharedCourses: 1, courseCodes: ["CS 3358"] })), "Professor (self-reported) · Teaches CS 3358");
-  assert.equal(followReason(person({ academicRole: "professor", sharedCourses: 2 })), "Professor (self-reported) · Teaches 2 of your courses");
+  assert.equal(followReason(person({ academicRole: "professor", sharedCourses: 2 }), "Texas State University"), "Professor (self-reported) at Texas State University");
   assert.equal(followReason(person({ academicRole: "professor" }), "Texas State University"), "Professor (self-reported) at Texas State University");
 });
 

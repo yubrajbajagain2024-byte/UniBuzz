@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import { isOrganizationRole, listMyUniversityRequests, listUniversities } from "@apartment-book/shared";
+import { isOrganizationRole, listMyUniversityRequests, listUniversities, usesBuzz } from "@apartment-book/shared";
 import { getCurrentProfile, ORGANIZATION_ACCOUNT_PATH, requireUser } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { firstParam } from "@/lib/utils";
@@ -78,7 +78,8 @@ export default async function ProfileSettingsPage({
           </ul>
         </nav>
       )}
-      {welcome ? null : <BuzzSettingsLinks />}
+      {/* No Buzz links for a member who signed up as a professor: Buzz is students' own. */}
+      {welcome || !usesBuzz(profile.role, profile.academic_role) ? null : <BuzzSettingsLinks />}
       <RequestUniversityForm requests={requests} />
       <DeleteAccount />
     </div>
