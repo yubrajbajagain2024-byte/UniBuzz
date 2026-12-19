@@ -7,6 +7,7 @@ import { useSession } from "@/lib/session";
 import { space } from "@/lib/theme";
 import { useColors } from "@/lib/theme-provider";
 import { OrganizationPendingScreen } from "./organization-pending";
+import { OrganizationShutScreen } from "./organization-shut";
 import { OrganizationSignUpFlow } from "./signup/flow";
 
 /**
@@ -14,6 +15,8 @@ import { OrganizationSignUpFlow } from "./signup/flow";
  * a step a screen, until it is submitted; after that the screen that waits for its owner and for staff. The two never
  * share a screen, and the editing forms are a third, pushed from the waiting screen (app/organization.tsx). While the
  * account's state is being read, or could not be, it shows that and Log out, so no student screen shows first.
+ * A session closed after a change of owner (migration 89) sees that alone, before anything else: why, and how the
+ * account opens again.
  */
 export function OrganizationClosedGate() {
   const colors = useColors();
@@ -31,6 +34,7 @@ export function OrganizationClosedGate() {
       </View>
     );
   }
+  if (state.access?.shut) return <OrganizationShutScreen access={state.access} name={state.organization?.name ?? null} error={error} refresh={refresh} />;
   if (organizationSubmitted(state)) return <OrganizationPendingScreen state={state} error={error} refresh={refresh} />;
   return <OrganizationSignUpFlow state={state} refresh={refresh} />;
 }

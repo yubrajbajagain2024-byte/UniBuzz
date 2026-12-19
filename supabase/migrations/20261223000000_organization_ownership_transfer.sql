@@ -40,6 +40,10 @@
 --     _code_wrong, _code_confirm, _accept_refused, _complete, _cancel, _expire and _void.
 --   * The owner in place and the person asked are told when it is asked, approved, accepted, cancelled, expired or
 --     ended, and so is the account.
+--   * The organization's account changes hands with it (section 6). In the same transaction its password is
+--     removed, its sessions, second factors and phones' push registrations end, and it is closed. From then on it
+--     opens only for a session that typed a password its owner approved from their own account, so neither the
+--     password it had, a session left signed in, nor a later reset through its mailbox opens it for anyone else.
 --
 -- A hand-over that was waiting under 82's rules ends when this runs (its people are told to ask again): what they
 -- agreed to was a different thing. organization_handover_respond() stays for app builds that still call it, and goes
@@ -244,11 +248,11 @@ begin
     v_owner_body := 'The change of owner now waits for ' || v_asked || ' to accept. You can still cancel it.';
   elsif p_event = 'completed' then
     v_new_title := 'You are now the owner of ' || o.name;
-    v_new_body := 'Your name shows on its profile and events, and you answer for its account.';
+    v_new_body := 'Your name shows on its profile and events, and you answer for its account. The account is closed until you give it a new password: reset it from its sign-in address, then approve it on the organization''s page.';
     v_owner_title := o.name || ' has a new owner';
-    v_owner_body := 'You no longer answer for it on UniBuzz, and you are no longer among its people.';
+    v_owner_body := 'You no longer answer for it on UniBuzz, and you are no longer among its people. Its account was signed out everywhere and no longer opens with the password it had.';
     v_account_title := 'Your organization has a new owner';
-    v_account_body := v_asked || ' now answers for it. Change this account''s password if the owner before knew it.';
+    v_account_body := v_asked || ' now answers for it. This account stays closed until they set a new password and approve it from their own account.';
   else
     -- cancelled, expired or voided: nothing changed.
     v_why := case
@@ -366,6 +370,12 @@ begin
      or (p_as = 'owner' and (o.owner_id is distinct from v_me or o.owner_status <> 'accepted'))
      or p_as not in ('account', 'owner') then
     raise exception 'That organization is not yours to hand over.' using errcode = '42501';
+  end if;
+  -- An account closed by the last change of owner asks for nothing, and its owner opens it before the next change:
+  -- the code of step 2 is typed in the account itself.
+  if (p_as = 'account' and public.organization_session_shut()) or public.organization_account_unapproved(o.account_id) then
+    raise exception 'This organization''s account is closed until its owner approves its password. Open it before changing the owner.'
+      using errcode = '42501', hint = 'account_shut';
   end if;
   -- A request that ran out is ended first, so it does not stand in the way of the next one.
   perform public.organization_transfer_check(p_org);
@@ -501,6 +511,9 @@ begin
   if v_me is null or public.role_of(v_me) <> 'organization' or not public.account_confirmed(v_me) then
     raise exception 'Only an organization account can do this.' using errcode = '42501';
   end if;
+  if public.organization_session_shut() then
+    raise exception 'This organization''s account is closed until its owner approves its password.' using errcode = '42501', hint = 'account_shut';
+  end if;
   select * into o from public.organizations x where x.account_id = v_me;
   v_gone := public.organization_transfer_check(o.id);
   if v_gone is not null then
@@ -548,6 +561,9 @@ begin
   if v_me is null or public.role_of(v_me) <> 'organization' or not public.account_confirmed(v_me) then
     raise exception 'Only an organization account can do this.' using errcode = '42501';
   end if;
+  if public.organization_session_shut() then
+    raise exception 'This organization''s account is closed until its owner approves its password.' using errcode = '42501', hint = 'account_shut';
+  end if;
   select * into o from public.organizations x where x.account_id = v_me;
   v_gone := public.organization_transfer_check(o.id);
   if v_gone is not null then
@@ -594,7 +610,8 @@ grant execute on function public.organization_transfer_code_confirm(text) to aut
 -- owner's side approved and the code was confirmed; only for someone who is, right now, a verified student or a
 -- member of staff in good standing (otherwise the request ends, and nothing changes). The owner before leaves the
 -- organization's people here, so nothing of it is theirs to change from the next statement on; its posts, followers,
--- events and other people are not touched.
+-- events and other people are not touched. The organization's account is closed in the same transaction
+-- (organization_account_shut(), section 6): the owner before may know its password and may be signed in to it.
 create or replace function public.organization_transfer_accept(p_org uuid)
 returns jsonb
 language plpgsql
@@ -628,7 +645,7 @@ begin
   end if;
 
   perform public.organization_transfer_audit(p_org, 'complete', v_me, 'new_owner', h.release_reason,
-    jsonb_build_object('approved_as', h.released_as, 'approved_by', h.released_by, 'cause', h.release_cause, 'new_owner', v_me));
+    jsonb_build_object('approved_as', h.released_as, 'approved_by', h.released_by, 'cause', h.release_cause, 'new_owner', v_me, 'account_closed', true));
   perform public.organization_transfer_tell(p_org, 'completed', v_me);
   delete from public.organization_handovers where organization_id = p_org;
   perform set_config('app.events_console', 'on', true);
@@ -637,7 +654,8 @@ begin
   insert into public.organization_members (organization_id, user_id, role) values (p_org, v_me, 'owner')
   on conflict (organization_id, user_id) do update set role = 'owner';
   perform set_config('app.events_console', coalesce(v_flag, ''), true);
-  return jsonb_build_object('status', 'completed', 'owner_id', v_me);
+  perform public.organization_account_shut(o.account_id, p_org);
+  return jsonb_build_object('status', 'completed', 'owner_id', v_me, 'account', 'closed');
 end;
 $$;
 revoke all on function public.organization_transfer_accept(uuid) from public, anon;
@@ -670,6 +688,9 @@ begin
   end if;
   if v_side = 'owner' and public.organization_owner_cannot_approve(p_org) is not null then
     raise exception 'Your account cannot answer this right now. UniBuzz staff decide it in your place.' using errcode = '42501', hint = 'transfer_owner_unable';
+  end if;
+  if v_side = 'account' and public.organization_session_shut() then
+    raise exception 'This organization''s account is closed until its owner approves its password.' using errcode = '42501', hint = 'account_shut';
   end if;
   v_gone := public.organization_transfer_check(p_org);
   if v_gone is not null then
@@ -772,7 +793,10 @@ end $$;
 -- 82's function, with where a change of owner stands: `next_owner` keeps its keys (`accepted` is always false now:
 -- accepting is the last step, and the request is gone with it) and gains the step it waits for, when it ends, how
 -- many codes and tries are left, and why its owner cannot approve when they cannot. A request that ran out is ended
--- as the account looks.
+-- as the account looks. `access` is there once the organization changed its owner: whether this session is closed
+-- (`shut`), why ('owner_changed': no password approved since; 'password_changed': the password is not the one
+-- approved; 'sign_in': approved, but this session did not type it since), and whether a password is set. A closed
+-- session is never `open`.
 create or replace function public.organization_account_open()
 returns jsonb
 language plpgsql
@@ -787,7 +811,7 @@ begin
     return null;
   end if;
   select * into o from public.organizations x where x.account_id = v_me;
-  if o.id is not null and public.account_confirmed(v_me) then
+  if o.id is not null and public.account_confirmed(v_me) and not public.organization_session_shut() then
     perform public.organization_invite_owner(o.id);
     select * into o from public.organizations x where x.id = o.id;
   end if;
@@ -795,10 +819,18 @@ begin
     perform public.organization_transfer_check(o.id);
   end if;
   return jsonb_build_object(
+    'access', (select jsonb_build_object(
+                 'shut', public.organization_session_shut(),
+                 'why', case when a.approved_password is null then 'owner_changed'
+                             when a.approved_password is distinct from public.organization_password_print(a.account_id) then 'password_changed'
+                             else 'sign_in' end,
+                 'has_password', public.organization_password_print(a.account_id) is not null,
+                 'since', a.closed_at)
+               from public.organization_account_access a where a.account_id = v_me),
     'organization', case when o.id is null then null else to_jsonb(o) end,
     'owner', (select jsonb_build_object('id', p.id, 'full_name', p.full_name, 'username', p.username, 'avatar_url', p.avatar_url)
               from public.profiles p where p.id = o.owner_id),
-    'open', not public.organization_account_closed(v_me),
+    'open', not public.organization_account_closed(v_me) and not public.organization_session_shut(),
     'orbit', public.organization_orbit_ok(v_me),
     'email', (select u.email::text from auth.users u where u.id = v_me),
     'next_owner', (select jsonb_build_object('id', p.id, 'full_name', p.full_name, 'username', p.username, 'avatar_url', p.avatar_url, 'invited_at', h.invited_at,
@@ -843,6 +875,9 @@ declare
 begin
   if v_me is null or public.role_of(v_me) <> 'organization' or not public.account_confirmed(v_me) then
     raise exception 'Only an organization account can do this.' using errcode = '42501';
+  end if;
+  if public.organization_session_shut() then
+    raise exception 'This organization''s account is closed until its owner approves its password.' using errcode = '42501', hint = 'account_shut';
   end if;
   select * into o from public.organizations x where x.account_id = v_me;
   if o.id is null then
@@ -1173,5 +1208,466 @@ begin
   end if;
 end;
 $$;
+
+-- -----------------------------------------------------------------------------
+-- 6. The organization's account after its owner changed
+-- -----------------------------------------------------------------------------
+-- The owner before may know the account's password, may be signed in to it on a phone or a browser, and may still
+-- read the mailbox it is registered with. None of that may open the account once the organization is someone else's.
+-- So the change of owner closes the account in its own transaction (organization_account_shut()): the password is
+-- removed, Auth's sessions and second factors for it are deleted (a session's token outlives its session by up to an
+-- hour, which is why the rules below ask the database and not only Auth), and the phones registered for its
+-- notifications are forgotten. From then on a session of the account counts only if all of this holds
+-- (organization_session_shut() is false):
+--   * its owner approved a password for it, from their own account, with their own password typed again;
+--   * the account's password is still that one (a fingerprint of Auth's own hash is kept, never a password);
+--   * the session typed that password itself, after the approval. A session that began from an emailed link or code,
+--     or before the approval, does not count, so reading the organization's mailbox opens nothing.
+-- Approving: the account, signed in with the password just set, asks for a code (organization_account_code()),
+-- which is kept with the fingerprint of the password that session typed; the owner types the code in their own
+-- account with their own password (organization_account_approve()). What the owner approves is therefore the
+-- password of the session that showed them the code, and no other: a password changed meanwhile stays unapproved.
+-- A closed session is as shut out as an organization staff have not approved, and more: it changes nothing of the
+-- organization, asks for no change of owner, registers no phone, reads no notification and cannot delete the account.
+
+-- One row for an organization account whose organization changed its owner. Closed to the API.
+create table if not exists public.organization_account_access (
+  account_id uuid primary key references auth.users (id) on delete cascade,
+  organization_id uuid not null references public.organizations (id) on delete cascade,
+  closed_at timestamptz not null default now(),
+  sessions_after timestamptz not null default now(),
+  approved_password text,
+  approved_by uuid references auth.users (id) on delete set null,
+  approved_at timestamptz,
+  password_seen text,
+  password_changed_at timestamptz,
+  pending_password text,
+  pending_code text,
+  pending_until timestamptz,
+  pending_tries integer not null default 0,
+  pending_asked_at timestamptz
+);
+comment on table public.organization_account_access is 'An organization account after a change of owner: which password its owner approved (a fingerprint of Auth''s hash), since when a session must have typed it, and the code an approval waits on. Closed to the API.';
+comment on column public.organization_account_access.sessions_after is 'A session counts only if it typed the password at or after this moment: the change of owner, then each approval.';
+comment on column public.organization_account_access.password_seen is 'The fingerprint of the password Auth last wrote for the account, and when (password_changed_at): kept by a trigger on auth.users, so a code is given only to a session that typed the password that is there now.';
+alter table public.organization_account_access enable row level security;
+revoke all on table public.organization_account_access from public, anon, authenticated;
+
+-- A fingerprint of the hash Auth keeps for an account's password, or null when it has none. Internal.
+create or replace function public.organization_password_print(p_account uuid)
+returns text
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select encode(sha256(convert_to(to_jsonb(u) ->> 'encrypted_password', 'UTF8')), 'hex')
+  from auth.users u
+  where u.id = p_account and coalesce(to_jsonb(u) ->> 'encrypted_password', '') <> '';
+$$;
+revoke all on function public.organization_password_print(uuid) from public, anon, authenticated;
+
+-- Whether the caller's session typed its password at or after a moment (to the second, as Auth writes it), by the
+-- same record of the session organization_recent_password() reads.
+create or replace function public.organization_password_typed_since(p_since timestamptz)
+returns boolean
+language sql
+stable
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from jsonb_array_elements(case when jsonb_typeof(auth.jwt() -> 'amr') = 'array' then auth.jwt() -> 'amr' else '[]'::jsonb end) as m
+    where jsonb_typeof(m) = 'object' and m ->> 'method' = 'password'
+      and case when (m ->> 'timestamp') ~ '^[0-9]{1,11}$' then to_timestamp((m ->> 'timestamp')::bigint) end
+          between date_trunc('second', p_since) and now() + interval '1 minute'
+  );
+$$;
+revoke all on function public.organization_password_typed_since(timestamptz) from public, anon, authenticated;
+
+-- Whether an organization account waits for its owner: its organization changed its owner, and no password was
+-- approved since, or the password is no longer the approved one. Internal.
+create or replace function public.organization_account_unapproved(p_account uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.organization_account_access a
+    where a.account_id = p_account
+      and (a.approved_password is null or a.approved_password is distinct from public.organization_password_print(a.account_id))
+  );
+$$;
+revoke all on function public.organization_account_unapproved(uuid) from public, anon, authenticated;
+
+-- Whether the caller is an organization account's session that does not count: the account waits for its owner, or
+-- this session did not type the approved password since it was approved. False for everyone else. Policies run it as
+-- the person asking, so signed-in people may execute it; it answers only about the caller.
+create or replace function public.organization_session_shut()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.organization_account_access a
+    where a.account_id = auth.uid()
+      and (a.approved_password is null
+           or a.approved_password is distinct from public.organization_password_print(a.account_id)
+           or not public.organization_password_typed_since(a.sessions_after))
+  );
+$$;
+revoke all on function public.organization_session_shut() from public, anon;
+grant execute on function public.organization_session_shut() to authenticated;
+
+-- Auth writes a new password: when, and its fingerprint, are kept for an account that has a row above. It never
+-- stands in Auth's way: whatever goes wrong here is swallowed, and an account whose row was not kept up to date is
+-- given no code (organization_account_code() compares the fingerprint), which fails closed.
+create or replace function public.organization_password_changed()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  begin
+    update public.organization_account_access
+    set password_changed_at = clock_timestamp(),
+        password_seen = case when coalesce(new.encrypted_password, '') = '' then null
+                             else encode(sha256(convert_to(new.encrypted_password, 'UTF8')), 'hex') end
+    where account_id = new.id;
+  exception when others then
+    null;
+  end;
+  return null;
+end;
+$$;
+revoke all on function public.organization_password_changed() from public, anon, authenticated;
+do $$
+begin
+  if exists (select 1 from information_schema.columns where table_schema = 'auth' and table_name = 'users' and column_name = 'encrypted_password') then
+    execute 'drop trigger if exists organization_password_changed on auth.users';
+    execute 'create trigger organization_password_changed after update of encrypted_password on auth.users
+             for each row when (old.encrypted_password is distinct from new.encrypted_password)
+             execute function public.organization_password_changed()';
+  end if;
+end $$;
+
+-- Closes an organization's account, called by the change of owner in its own transaction. Should Auth's tables refuse
+-- any of it, the change of owner fails with it: the organization never moves while its account stays open.
+create or replace function public.organization_account_shut(p_account uuid, p_org uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if p_account is null then
+    return;
+  end if;
+  insert into public.organization_account_access (account_id, organization_id, closed_at, sessions_after, password_changed_at)
+  values (p_account, p_org, now(), now(), now())
+  on conflict (account_id) do update
+    set organization_id = excluded.organization_id, closed_at = now(), sessions_after = now(),
+        approved_password = null, approved_by = null, approved_at = null, password_seen = null, password_changed_at = now(),
+        pending_password = null, pending_code = null, pending_until = null, pending_tries = 0, pending_asked_at = null;
+  -- The password the owner before may know stops working, and nothing takes its place until someone resets it.
+  if exists (select 1 from information_schema.columns where table_schema = 'auth' and table_name = 'users' and column_name = 'encrypted_password') then
+    execute 'update auth.users set encrypted_password = null where id = $1' using p_account;
+  end if;
+  -- Signed out everywhere: Auth's sessions (their refresh tokens go with them) and the account's second factors.
+  if to_regclass('auth.sessions') is not null then
+    execute 'delete from auth.sessions where user_id = $1' using p_account;
+  end if;
+  if to_regclass('auth.mfa_factors') is not null then
+    execute 'delete from auth.mfa_factors where user_id = $1' using p_account;
+  end if;
+  -- No phone of the owner before keeps receiving the account's notifications.
+  delete from public.device_push_tokens where user_id = p_account;
+end;
+$$;
+revoke all on function public.organization_account_shut(uuid, uuid) from public, anon, authenticated;
+
+-- The account asks for the code its owner approves its password with. Only a session that typed the password that
+-- is there now, after it was set (a session from an emailed link signs in with the new password first): the code is
+-- kept with that password's fingerprint, so it approves that password and no other. Eight digits, good for ten
+-- minutes, one every twenty seconds. Returns { status }: 'code' with the code, 'no_password' (set one with Forgot
+-- password), 'sign_in' (already approved: sign in again with it), 'wait', or 'open'.
+create or replace function public.organization_account_code()
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_me uuid := auth.uid();
+  a public.organization_account_access;
+  o public.organizations;
+  v_print text;
+  v_code text;
+begin
+  if v_me is null or public.role_of(v_me) <> 'organization' then
+    raise exception 'Only an organization account can do this.' using errcode = '42501';
+  end if;
+  select * into a from public.organization_account_access x where x.account_id = v_me for update;
+  if a.account_id is null or not public.organization_session_shut() then
+    return jsonb_build_object('status', 'open');
+  end if;
+  v_print := public.organization_password_print(v_me);
+  if v_print is null then
+    return jsonb_build_object('status', 'no_password');
+  end if;
+  if a.approved_password is not distinct from v_print then
+    return jsonb_build_object('status', 'sign_in');
+  end if;
+  if a.password_seen is distinct from v_print or a.password_changed_at is null then
+    return jsonb_build_object('status', 'no_password');
+  end if;
+  if not public.organization_password_typed_since(date_trunc('second', a.password_changed_at) + interval '1 second') then
+    raise exception 'Enter this account''s password again.' using errcode = '42501', hint = 'reauthenticate';
+  end if;
+  if a.pending_asked_at is not null and a.pending_asked_at > now() - interval '20 seconds' then
+    return jsonb_build_object('status', 'wait', 'seconds', greatest(1, ceil(extract(epoch from (a.pending_asked_at + interval '20 seconds' - now())))::int));
+  end if;
+  v_code := lpad(((('x' || substr(replace(gen_random_uuid()::text, '-', ''), 1, 7))::bit(28)::int) % 100000000)::text, 8, '0');
+  update public.organization_account_access
+  set pending_password = v_print, pending_code = encode(sha256(convert_to(v_me::text || v_code, 'UTF8')), 'hex'),
+      pending_until = now() + interval '10 minutes', pending_tries = 0, pending_asked_at = now()
+  where account_id = v_me;
+  select * into o from public.organizations x where x.account_id = v_me;
+  perform public.ts_audit(v_me, 'organization_account', 'organization.account_code', 'organization', o.id::text, null, null, null, null,
+    jsonb_build_object('name', o.name, 'owner', o.owner_id));
+  if o.owner_id is not null then
+    perform public.notify(o.owner_id, null, 'system', o.name || '''s account shows a code for you',
+      'Enter it on the organization''s page with your own password, only if you set the account''s new password yourself. The code is good for ten minutes.',
+      '/organizations/' || o.id::text, jsonb_build_object('event', 'organization_account_code', 'organizationId', o.id), 'organization-account:' || o.id::text);
+  end if;
+  return jsonb_build_object('status', 'code', 'code', v_code, 'minutes', 10);
+end;
+$$;
+revoke all on function public.organization_account_code() from public, anon;
+grant execute on function public.organization_account_code() to authenticated;
+
+-- The owner approves the account's password, from their own account, with their own password typed in the last ten
+-- minutes and the code the account showed them. Approved is the password the code was made for; every session of the
+-- account from before this moment stops counting, so the owner signs in to it once more. A wrong code is counted and
+-- the fifth voids the code. Returns { status }: 'approved', 'wrong' (with how many tries are left), 'no_code' (none
+-- waits, it ran out, or the password changed since), or 'open' (nothing to approve).
+create or replace function public.organization_account_approve(p_org uuid, p_code text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_me uuid := auth.uid();
+  o public.organizations;
+  a public.organization_account_access;
+  v_code text := regexp_replace(coalesce(p_code, ''), '\s', '', 'g');
+  v_tries integer;
+begin
+  select * into o from public.organizations x where x.id = p_org;
+  if v_me is null or o.id is null or o.account_id is null or o.owner_id is distinct from v_me or o.owner_status <> 'accepted' then
+    raise exception 'That organization''s account is not yours to open.' using errcode = '42501';
+  end if;
+  select * into a from public.organization_account_access x where x.account_id = o.account_id for update;
+  if a.account_id is null or not public.organization_account_unapproved(o.account_id) then
+    return jsonb_build_object('status', 'open');
+  end if;
+  if public.organization_owner_cannot_approve(p_org) is not null then
+    raise exception 'Your account cannot open this organization''s account right now.' using errcode = '42501', hint = 'transfer_owner_unable';
+  end if;
+  if not public.organization_recent_password() then
+    raise exception 'Enter your password again to open the account.' using errcode = '42501', hint = 'reauthenticate';
+  end if;
+  if a.pending_code is null or a.pending_until is null or a.pending_until <= now()
+     or a.pending_password is distinct from public.organization_password_print(o.account_id) then
+    return jsonb_build_object('status', 'no_code');
+  end if;
+  if v_code ~ '^[0-9]{8}$' and a.pending_code = encode(sha256(convert_to(o.account_id::text || v_code, 'UTF8')), 'hex') then
+    update public.organization_account_access
+    set approved_password = a.pending_password, approved_by = v_me, approved_at = now(), sessions_after = now(),
+        pending_password = null, pending_code = null, pending_until = null, pending_tries = 0
+    where account_id = o.account_id;
+    perform public.ts_audit(v_me, 'organization_owner', 'organization.account_open', 'organization', p_org::text, null, null, null, null,
+      jsonb_build_object('name', o.name, 'owner', v_me, 'closed_at', a.closed_at));
+    perform public.notify(o.account_id, v_me, 'system', 'Your owner approved this account''s password',
+      'The account is open again. Sign in with that password.',
+      '/organization', jsonb_build_object('event', 'organization_account_open', 'organizationId', p_org), 'organization-account:' || p_org::text);
+    return jsonb_build_object('status', 'approved');
+  end if;
+  update public.organization_account_access set pending_tries = pending_tries + 1 where account_id = o.account_id returning pending_tries into v_tries;
+  perform public.ts_audit(v_me, 'organization_owner', 'organization.account_code_wrong', 'organization', p_org::text, null, null, null, null,
+    jsonb_build_object('name', o.name, 'attempts', v_tries));
+  if v_tries >= 5 then
+    update public.organization_account_access set pending_password = null, pending_code = null, pending_until = null, pending_tries = 0
+    where account_id = o.account_id;
+    return jsonb_build_object('status', 'no_code');
+  end if;
+  return jsonb_build_object('status', 'wrong', 'left', 5 - v_tries);
+end;
+$$;
+revoke all on function public.organization_account_approve(uuid, text) from public, anon;
+grant execute on function public.organization_account_approve(uuid, text) to authenticated;
+
+-- For the caller alone: the organizations they own whose account waits for them, with why ('owner_changed' or
+-- 'password_changed'), since when, whether a password is set and whether a code waits.
+create or replace function public.organization_accounts_to_open()
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'id', o.id, 'name', o.name, 'since', a.closed_at,
+           'why', case when a.approved_password is null then 'owner_changed' else 'password_changed' end,
+           'has_password', public.organization_password_print(a.account_id) is not null,
+           'code_waiting', a.pending_code is not null and a.pending_until > now()
+                           and a.pending_password is not distinct from public.organization_password_print(a.account_id))
+                            order by a.closed_at desc), '[]'::jsonb)
+  from public.organization_account_access a
+  join public.organizations o on o.id = a.organization_id and o.account_id = a.account_id
+  where o.owner_id = auth.uid() and o.owner_status = 'accepted' and public.organization_account_unapproved(a.account_id);
+$$;
+revoke all on function public.organization_accounts_to_open() from public, anon;
+grant execute on function public.organization_accounts_to_open() to authenticated;
+
+-- 82's rule for the student side, with the closed session: it reads and does nothing there.
+create or replace function public.student_side_ok()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select not public.is_business_account(auth.uid()) and not public.organization_account_closed(auth.uid())
+    and not public.organization_session_shut();
+$$;
+
+-- 82's write block, with the closed session.
+create or replace function public.block_business_social_writes()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if public.is_business_account(auth.uid()) then
+    raise exception 'Business accounts post listings and deals from the business portal; the student side is for students.'
+      using errcode = '42501';
+  end if;
+  if public.organization_account_closed(auth.uid()) then
+    raise exception 'Your organization''s account opens once its owner accepted and UniBuzz staff approved it.'
+      using errcode = '42501';
+  end if;
+  if public.organization_session_shut() then
+    raise exception 'This organization''s account is closed until its owner approves its password.' using errcode = '42501', hint = 'account_shut';
+  end if;
+  return new;
+end;
+$$;
+
+-- 82's role in an organization: its account is its owner there only while the session counts, so a closed session
+-- changes neither the organization, its people nor its events.
+create or replace function public.organization_role(p_org uuid)
+returns text
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce(
+    (select 'owner' from public.organizations o where o.id = p_org and o.account_id = auth.uid() and not public.organization_session_shut()),
+    (select m.role from public.organization_members m where m.organization_id = p_org and m.user_id = auth.uid())
+  );
+$$;
+
+-- The organization's own row, whatever function writes it (organization_account_save() runs as the definer).
+create or replace function public.organizations_block_shut_account()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_account uuid;
+begin
+  if tg_op = 'INSERT' then
+    v_account := new.account_id;
+  else
+    v_account := old.account_id;
+  end if;
+  if auth.uid() is not null and v_account = auth.uid() and public.organization_session_shut() then
+    raise exception 'This organization''s account is closed until its owner approves its password.' using errcode = '42501', hint = 'account_shut';
+  end if;
+  if tg_op = 'DELETE' then
+    return old;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.organizations_block_shut_account() from public, anon, authenticated;
+drop trigger if exists organizations_block_shut_account on public.organizations;
+create trigger organizations_block_shut_account before insert or update or delete on public.organizations
+  for each row execute function public.organizations_block_shut_account();
+
+-- 88's rule for a closed account's own picture: not for a closed session.
+create or replace function public.organization_upload_ok(p_bucket text, p_name text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select auth.uid() is not null
+    and p_bucket = 'uploads'
+    and array_length(storage.foldername(p_name), 1) = 2
+    and (storage.foldername(p_name))[1] = 'organizations'
+    and (storage.foldername(p_name))[2] = auth.uid()::text
+    and public.role_of(auth.uid()) = 'organization'
+    and public.account_confirmed(auth.uid())
+    and not public.organization_session_shut()
+    and (select count(*) from storage.objects o
+         where o.bucket_id = 'uploads' and o.name like 'organizations/' || auth.uid()::text || '/%') < 20;
+$$;
+
+-- A closed session deletes none of the account's files (its posts' photos are the organization's), reads none of its
+-- notifications and registers no phone for them.
+drop policy if exists "objects_organization_shut_delete" on storage.objects;
+create policy "objects_organization_shut_delete" on storage.objects
+  as restrictive for delete to authenticated using (not (select public.organization_session_shut()));
+drop policy if exists notifications_organization_shut on public.notifications;
+create policy notifications_organization_shut on public.notifications
+  as restrictive for all to authenticated
+  using (not (select public.organization_session_shut())) with check (not (select public.organization_session_shut()));
+drop policy if exists device_push_tokens_organization_shut on public.device_push_tokens;
+create policy device_push_tokens_organization_shut on public.device_push_tokens
+  as restrictive for all to authenticated
+  using (not (select public.organization_session_shut())) with check (not (select public.organization_session_shut()));
+
+-- Deleting the account deletes its organization with it: not from a closed session. Asked where the account's row
+-- goes, on Auth's table, so it holds whatever function deletes it (delete_my_account() differs between this repo's
+-- order and production's, and is left as it is). Auth's own deletions carry no session and pass.
+create or replace function public.organization_account_keep()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if auth.uid() is not null and auth.uid() = old.id and public.organization_session_shut() then
+    raise exception 'This organization''s account is closed until its owner approves its password.' using errcode = '42501', hint = 'account_shut';
+  end if;
+  return old;
+end;
+$$;
+revoke all on function public.organization_account_keep() from public, anon, authenticated;
+drop trigger if exists organization_account_keep on auth.users;
+create trigger organization_account_keep before delete on auth.users
+  for each row execute function public.organization_account_keep();
 
 notify pgrst, 'reload schema';

@@ -9,9 +9,15 @@
 // the audit log the Master Admin Portal reads. A hand-over waiting under migration 82's rules ends when 89 runs. The
 // rollback restores 88 exactly, and the migration applies again.
 //
+// The organization's account changes hands with it: in the same transaction its password is removed, its sessions,
+// second factors and push registrations end, and it stays closed until the new owner approves a newly set password
+// from their own account. The owner before gets in with neither the password they knew, a session left signed in,
+// nor a reset through the organization's mailbox; a closed session reads and changes nothing of the organization.
+//
 // What this cannot show: Supabase Auth itself. The password typed again is stood in by the session claim Auth writes
 // (`amr`), and the emailed code by Auth's own record of it on auth.users, written here the way Auth's source computes
-// it (authSends() below). Both need one rehearsal against a real project before this goes live.
+// it (authSends() below). Auth's password hash, its sessions and its write of a new password are stood in the same way
+// (authSetsPassword(), auth.sessions). All of it needs a rehearsal against a real project before this goes live.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -43,7 +49,10 @@ for (const live of [false, true]) {
   // Supabase Auth's own columns, which the harness's auth.users lacks: the address asked for until it is confirmed,
   // and the hash and time of the last reauthentication code it sent.
   await db.exec(`alter table auth.users add column if not exists email_change text default '', add column if not exists email_change_sent_at timestamptz,
-    add column if not exists reauthentication_token text default '', add column if not exists reauthentication_sent_at timestamptz`);
+    add column if not exists reauthentication_token text default '', add column if not exists reauthentication_sent_at timestamptz,
+    add column if not exists encrypted_password text`);
+  // Auth's sessions: a row a device signed in (their refresh tokens hang on them in a real project).
+  await db.exec("create table if not exists auth.sessions (id uuid primary key default gen_random_uuid(), user_id uuid not null, created_at timestamptz not null default now())");
 
   const TX = await val("select id from public.universities where email_domain = 'txstate.edu'");
   const signup = async (email, meta, confirmed = true) =>
@@ -89,16 +98,34 @@ for (const live of [false, true]) {
   const audited = (o, action) => val("select count(*)::int from public.audit_log where target_type = 'organization' and target_id = $1 and action = $2", [o.id, "organization.transfer_" + action]);
   const lastAudit = (o, action) => one(db.query("select actor_id, actor_role, reason, metadata from public.audit_log where target_id = $1 and action = $2 order by seq desc limit 1", [o.id, "organization.transfer_" + action]));
   const hourPassed = (o) => db.query("update public.organization_handover_asks set asked_at = now() - interval '2 hours' where organization_id = $1", [o.id]);
-  const ask = (o, whom) => asVal(o.account, "select public.organization_account_set_owner($1)", [whom]);
+  const ask = (o, whom) => asVal(o.account, "select public.organization_account_set_owner($1)", [whom], PASSWORD());
   const start = (who, o, whom, claims = {}) => asVal(who, "select public.organization_transfer_start($1, $2)", [o.id, whom], claims);
   const approve = (who, o, claims = {}) => asVal(who, "select public.organization_transfer_approve($1)", [o.id], claims);
-  const codeRequest = (o) => asVal(o.account, "select public.organization_transfer_code_request()");
-  const codeConfirm = (o, code) => asVal(o.account, "select public.organization_transfer_code_confirm($1)", [code]);
+  const codeRequest = (o) => asVal(o.account, "select public.organization_transfer_code_request()", [], PASSWORD());
+  const codeConfirm = (o, code) => asVal(o.account, "select public.organization_transfer_code_confirm($1)", [code], PASSWORD());
   const accept = (who, o) => asVal(who, "select public.organization_transfer_accept($1)", [o.id]);
-  const cancel = (who, o) => asVal(who, "select public.organization_transfer_cancel($1)", [o.id]);
+  const cancel = (who, o) => asVal(who, "select public.organization_transfer_cancel($1)", [o.id], PASSWORD());
   const staff = (who, o, yes, note = null, claims = MFA) => asVal(who, "select public.events_console_handover($1, $2, $3)", [o.id, yes, note], claims);
   const mine = (who) => asVal(who, "select public.organization_handovers_mine()");
-  const account = (o) => asVal(o.account, "select public.organization_account_open()");
+  const account = (o, claims = PASSWORD()) => asVal(o.account, "select public.organization_account_open()", [], claims);
+  /** What Supabase Auth does when someone sets the account's password: it keeps a new hash. */
+  const authSetsPassword = (o, hash) => db.query("update auth.users set encrypted_password = $2 where id = $1", [o.account, hash]);
+  /** A moment passes after the password was set (Auth's clock counts sign-ins in whole seconds). */
+  const aMomentLater = (o) => db.query("update public.organization_account_access set password_changed_at = password_changed_at - interval '2 seconds', pending_asked_at = pending_asked_at - interval '21 seconds' where account_id = $1", [o.account]);
+  const access = (o) => one(db.query("select * from public.organization_account_access where account_id = $1", [o.account]));
+  const accountCode = (o, claims = PASSWORD()) => asVal(o.account, "select public.organization_account_code()", [], claims);
+  const approvePassword = (who, o, code, claims = PASSWORD()) => asVal(who, "select public.organization_account_approve($1, $2)", [o.id, code], claims);
+  const toOpen = (who) => asVal(who, "select public.organization_accounts_to_open()");
+  let passwords = 0;
+  /** The new owner opens the account a change of owner closed: a new password, its code, their approval. */
+  const reopen = async (o, owner) => {
+    await authSetsPassword(o, `hash-of-a-new-password-${++passwords}`);
+    await aMomentLater(o);
+    const shown = await accountCode(o);
+    check(shown.status === "code", "no code to reopen with: " + JSON.stringify(shown));
+    const r = await approvePassword(owner, o, shown.code);
+    check(r.status === "approved" && (await asVal(o.account, "select public.student_side_ok()", [], PASSWORD())) === true, "not reopened: " + JSON.stringify(r));
+  };
   const staffRow = async (o, filter = {}) => (await asVal(ADMIN, "select public.events_console_organizations($1::jsonb)", [JSON.stringify(filter)], MFA)).find((x) => x.id === o.id);
   /** What Supabase Auth does when the account asks it for a reauthentication code: it keeps the code's hash and when it sent it. */
   const authSends = (o, code, ago = "0 seconds") =>
@@ -149,7 +176,9 @@ for (const live of [false, true]) {
   await expectOk(t("nothing of it is reachable signed out, and its helpers and its record are closed to the apps"), async () => {
     for (const q of ["select public.organization_transfer_start(gen_random_uuid(), 'x')", "select public.organization_transfer_approve(gen_random_uuid())", "select public.organization_transfer_code_request()",
       "select public.organization_transfer_code_confirm('1')", "select public.organization_transfer_accept(gen_random_uuid())", "select public.organization_transfer_cancel(gen_random_uuid())",
-      "select public.organization_handovers_mine()", "select public.events_console_handover(gen_random_uuid(), true, 'x')"]) {
+      "select public.organization_handovers_mine()", "select public.events_console_handover(gen_random_uuid(), true, 'x')",
+      "select public.organization_account_code()", "select public.organization_account_approve(gen_random_uuid(), '1')", "select public.organization_accounts_to_open()",
+      "select public.organization_session_shut()"]) {
       const said = await refusal(() => asAnon(() => db.query(q)));
       check(/permission denied/.test(said), `signed out: ${q}: ${said || "answered"}`);
     }
@@ -157,7 +186,9 @@ for (const live of [false, true]) {
       for (const q of [`select public.organization_transfer_begin('${ROBO.id}', '${names.BOB}', 'owner')`, `select public.organization_transfer_end('${ROBO.id}', 'cancelled')`, `select public.organization_transfer_check('${ROBO.id}')`,
         "select public.organization_transfers_sweep()", "select public.organization_recent_password()", `select public.organization_owner_cannot_approve('${ROBO.id}')`, `select public.organization_person_deactivated('${ANN}')`,
         `select public.organization_transfer_may_own('${BOB}')`, `select public.organization_transfer_audit('${ROBO.id}', 'complete', null, 'system')`, `select public.organization_transfer_tell('${ROBO.id}', 'completed')`,
-        "select public.organization_transfer_step(h) from public.organization_handovers h", "select count(*) from public.organization_handovers", "select count(*) from public.organization_handover_asks"]) {
+        "select public.organization_transfer_step(h) from public.organization_handovers h", "select count(*) from public.organization_handovers", "select count(*) from public.organization_handover_asks",
+        `select public.organization_account_shut('${ROBO.account}', '${ROBO.id}')`, `select public.organization_password_print('${ROBO.account}')`, `select public.organization_account_unapproved('${ROBO.account}')`,
+        "select public.organization_password_typed_since(now())", "select count(*) from public.organization_account_access"]) {
         const said = await refusal(() => as(who, () => db.query(q)));
         check(/permission denied/.test(said), `${q}: ${said || "answered"}`);
       }
@@ -259,10 +290,19 @@ for (const live of [false, true]) {
       check(said.includes("not available") && (await ownerOf(ROBO)) === ANN, `someone else accepted: ${said}`);
     }
   });
+  // What the owner before holds of the account itself: its password, two devices signed in, a second factor, a phone
+  // registered for its notifications, and a photo it uploaded.
+  const OLD_SESSION = { amr: [{ method: "password", timestamp: seconds() - 3600 }] };
+  await authSetsPassword(ROBO, "hash-of-the-password-ann-knows");
+  await db.query("insert into auth.sessions (user_id) values ($1), ($1), ($2)", [ROBO.account, ANN]);
+  await db.query("insert into auth.mfa_factors (user_id, status, friendly_name) values ($1, 'verified', 'Ann''s phone')", [ROBO.account]);
+  await as(ROBO.account, () => db.query("insert into public.device_push_tokens (user_id, token, platform) values ($1, 'ExponentPushToken[ann-phone]', 'ios')", [ROBO.account]));
+  await as(ROBO.account, () => db.query("insert into storage.objects (bucket_id, name, owner, owner_id) values ('uploads', $1, $2::uuid, $3)", [`posts/${ROBO.account}/robot-night.jpg`, ROBO.account, ROBO.account]));
   await expectOk(t("the new owner accepts: the organization changes hands at once, the owner before keeps nothing, and everything else stays"), async () => {
     check((await editsEvent(BOB)) === false, "the person asked already edits its events");
+    check((await asVal(ROBO.account, "select public.student_side_ok()", [], OLD_SESSION)) === true && (await toOpen(BOB)).length === 0, "the account was closed before the change");
     const r = await accept(BOB, ROBO);
-    check(r.status === "completed" && r.owner_id === BOB, JSON.stringify(r));
+    check(r.status === "completed" && r.owner_id === BOB && r.account === "closed", JSON.stringify(r));
     const o = await standing(ROBO);
     check(o.owner_id === BOB && o.owner_status === "accepted" && o.verified === true && o.status === "active", JSON.stringify(o));
     check((await row(ROBO)) === undefined, "the request is still there");
@@ -274,9 +314,177 @@ for (const live of [false, true]) {
     check((await val("select public.organization_account_closed($1)", [ROBO.account])) === false && (await asVal(EVE, "select count(*)::int from public.feed_posts where id = $1", [POST])) === 1, "the account closed, or its post is hidden");
     for (const who of [ANN, BOB, ROBO.account]) check((await told(who, "completed", ROBO)) === 1, "one of the three was not told");
     const a = await lastAudit(ROBO, "complete");
-    check(a && a.actor_id === BOB && a.actor_role === "new_owner" && a.metadata.new_owner === BOB && a.metadata.owner === ANN && a.metadata.approved_as === "owner" && a.metadata.approved_by === ANN, JSON.stringify(a));
+    check(a && a.actor_id === BOB && a.actor_role === "new_owner" && a.metadata.new_owner === BOB && a.metadata.owner === ANN && a.metadata.approved_as === "owner" && a.metadata.approved_by === ANN && a.metadata.account_closed === true, JSON.stringify(a));
     const state = await account(ROBO);
-    check(state.next_owner === null && state.owner.id === BOB && state.open === true, JSON.stringify({ next: state.next_owner, owner: state.owner }));
+    check(state.next_owner === null && state.owner.id === BOB && state.open === false, JSON.stringify({ next: state.next_owner, owner: state.owner, open: state.open }));
+  });
+
+  // --- The organization's account changes hands with it ---------------------------------------------------------------
+  const CLOSED = "closed until its owner approves its password";
+  /** Every way the owner before may still hold a session of the account: left signed in, or signed in this second. */
+  const heldSessions = () => [["a session left signed in", OLD_SESSION], ["a sign-in with a password typed just now", PASSWORD()], ["a session from an emailed link", { amr: [{ method: "otp", timestamp: seconds() }] }], ["a session that says nothing", {}]];
+  await expectOk(t("the change of owner closes the account in the same transaction: no password, no session, no second factor, no phone"), async () => {
+    check((await val("select encrypted_password from auth.users where id = $1", [ROBO.account])) === null, "the password the owner before knows is still there");
+    check((await val("select count(*)::int from auth.sessions where user_id = $1", [ROBO.account])) === 0 && (await val("select count(*)::int from auth.sessions where user_id = $1", [ANN])) === 1, "its sessions were kept, or someone else's were ended");
+    check((await val("select count(*)::int from auth.mfa_factors where user_id = $1", [ROBO.account])) === 0, "the owner before keeps a second factor on it");
+    check((await val("select count(*)::int from public.device_push_tokens where user_id = $1", [ROBO.account])) === 0, "a phone still receives its notifications");
+    const a = await access(ROBO);
+    check(a && a.organization_id === ROBO.id && a.approved_password === null && a.pending_code === null, JSON.stringify(a));
+    const state = await account(ROBO, OLD_SESSION);
+    check(state.open === false && state.access.shut === true && state.access.why === "owner_changed" && state.access.has_password === false, JSON.stringify(state.access));
+    const [waits] = await toOpen(BOB);
+    check(waits && waits.id === ROBO.id && waits.why === "owner_changed" && waits.has_password === false && waits.code_waiting === false, JSON.stringify(waits));
+    check((await toOpen(ANN)).length === 0 && (await toOpen(ROBO.account)).length === 0, "someone else is asked to open it");
+    // Students still see everything of the organization.
+    check((await asVal(EVE, "select count(*)::int from public.feed_posts where id = $1", [POST])) === 1 && (await asVal(EVE, "select count(*)::int from public.events where id = $1", [EVENT])) === 1, "its post or its event is hidden");
+    check(JSON.stringify(await kept()) === JSON.stringify(before), "something of the organization changed");
+  });
+  await expectOk(t("a session of the account from before, from a link, or with any password reads nothing of the organization's"), async () => {
+    await db.query("select public.notify($1, null, 'system', 'Someone followed you', 'Eve follows Robotics Club.', '/organization', '{}'::jsonb, null)", [ROBO.account]);
+    const tables = (await db.query(`select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'public' and c.relkind in ('r', 'v', 'm', 'p') and has_any_column_privilege('authenticated', c.oid, 'select') order by 1`)).rows.map((x) => x.relname);
+    check(tables.length > 40 && tables.includes("notifications") && tables.includes("feed_posts"), "the list of tables is not what it should be");
+    // What a closed session may still read: what every signed-in account reads, a made-up one included (the campuses,
+    // the calendar's public events, who runs an organization), and its own name. Nothing that is the account's own.
+    const MAY = new Set(["universities", "profiles", "organizations", "events", "organization_members"]);
+    for (const [label, claims] of heldSessions()) {
+      const seen = [];
+      for (const table of tables) {
+        const n = await as(ROBO.account, async () => { try { return (await db.query(`select count(*)::int as n from public."${table}"`)).rows[0].n; } catch { return 0; } }, claims);
+        if (n > 0 && !MAY.has(table)) seen.push(`${table}: ${n}`);
+      }
+      check(seen.length === 0, `${label} reads ${seen.join(", ")}`);
+      check((await asVal(ROBO.account, "select count(*)::int from public.profiles", [], claims)) <= 1, `${label} reads other people`);
+      check((await asVal(ROBO.account, "select public.student_side_ok()", [], claims)) === false && (await asVal(ROBO.account, "select public.organization_role($1)", [ROBO.id], claims)) === null, `${label} is let in`);
+    }
+  });
+  await expectOk(t("…and changes nothing: not the organization, its events, its people, its files, its phones, its owner, nor the account itself"), async () => {
+    for (const [label, claims] of heldSessions()) {
+      const tries = {
+        "the details": () => asVal(ROBO.account, "select public.organization_account_save($1::jsonb)", [JSON.stringify({ description: "Under new management." })], claims),
+        "the row": () => as(ROBO.account, async () => { const r = await db.query("update public.organizations set description = 'Mine again' where id = $1 returning id", [ROBO.id]); if (r.rows.length) return; throw new Error("nothing changed"); }, claims),
+        "an event": () => as(ROBO.account, async () => { const r = await db.query("update public.events set title = 'Cancelled' where id = $1 returning id", [EVENT]); if (r.rows.length) return; throw new Error("nothing changed"); }, claims),
+        "a new event": () => as(ROBO.account, () => db.query("insert into public.events (title, starts_at, source, organization_id, university_id) values ('Mine', now() + interval '3 days', 'organization', $1, $2)", [ROBO.id, TX]), claims),
+        "an editor": () => as(ROBO.account, () => db.query("insert into public.organization_members (organization_id, user_id, role) values ($1, $2, 'editor')", [ROBO.id, ANN]), claims),
+        "a post": () => as(ROBO.account, () => db.query("insert into public.feed_posts (author_id, kind, body) values ($1, 'post', 'Still here')", [ROBO.account]), claims),
+        "a phone": () => as(ROBO.account, () => db.query("insert into public.device_push_tokens (user_id, token, platform) values ($1, 'ExponentPushToken[again]', 'ios')", [ROBO.account]), claims),
+        "an upload": () => as(ROBO.account, () => db.query("insert into storage.objects (bucket_id, name, owner, owner_id) values ('uploads', $1, $2::uuid, $3)", [`organizations/${ROBO.account}/new.jpg`, ROBO.account, ROBO.account]), claims),
+        "a deleted file": () => as(ROBO.account, async () => { const r = await db.query("delete from storage.objects where name = $1 returning name", [`posts/${ROBO.account}/robot-night.jpg`]); if (r.rows.length) return; throw new Error("nothing changed"); }, claims),
+        "a new owner": () => asVal(ROBO.account, "select public.organization_account_set_owner($1)", [names.ANN], claims),
+        "a code": () => asVal(ROBO.account, "select public.organization_transfer_code_request()", [], claims),
+        "a typed code": () => asVal(ROBO.account, "select public.organization_transfer_code_confirm('12345678')", [], claims),
+        "the account's end": () => asVal(ROBO.account, "select public.delete_my_account()", [], claims),
+      };
+      for (const [what, fn] of Object.entries(tries)) {
+        const said = await refusal(fn);
+        check(said !== "", `${label} changed ${what}`);
+      }
+      for (const what of ["the details", "a post", "a new owner", "a code", "the account's end"]) check((await refusal(tries[what])).includes(CLOSED), `${label}, ${what}: ${await refusal(tries[what])}`);
+    }
+    check(JSON.stringify(await kept()) === JSON.stringify(before) && (await val("select count(*)::int from auth.users where id = $1", [ROBO.account])) === 1 && (await row(ROBO)) === undefined, "something of the organization changed");
+    check((await val("select count(*)::int from storage.objects where name = $1", [`posts/${ROBO.account}/robot-night.jpg`])) === 1 && (await val("select count(*)::int from public.device_push_tokens where user_id = $1", [ROBO.account])) === 0, "a file went, or a phone was registered");
+    // Nor does its new owner start the next change before opening it: the code of step 2 is typed in the account.
+    const early = await refusal(() => start(BOB, ROBO, names.CAT, PASSWORD()));
+    check(early.includes(CLOSED) && (await row(ROBO)) === undefined, early || "a change of owner started while the account is closed");
+  });
+  await expectOk(t("it opens only with a new password the new owner approves: no code without a password, for a link's session, or for a session that typed an earlier one"), async () => {
+    check((await accountCode(ROBO)).status === "no_password", "a code without a password");
+    // Someone resets the password through the organization's mailbox: Auth writes a new hash.
+    await authSetsPassword(ROBO, "hash-of-the-password-bob-set");
+    const a = await access(ROBO);
+    check(a.password_seen !== null && a.password_changed_at !== null && a.approved_password === null, JSON.stringify(a));
+    check((await account(ROBO)).access.has_password === true && (await account(ROBO)).open === false && (await toOpen(BOB))[0].has_password === true, "the new password opened it, or is not seen");
+    for (const claims of [{ amr: [{ method: "otp", timestamp: seconds() }] }, { amr: [{ method: "recovery", timestamp: seconds() }] }, {}, OLD_SESSION, PASSWORD()]) {
+      // The last one typed its password in the very second it was set: Auth counts in whole seconds, so not yet.
+      const said = await refusal(() => accountCode(ROBO, claims));
+      check(said.includes("Enter this account's password again") && (await access(ROBO)).pending_code === null, `${JSON.stringify(claims)}: ${said || "a code was shown"}`);
+    }
+    for (const who of [ANN, BOB, CAT]) check((await refusal(() => asVal(who, "select public.organization_account_code()", [], PASSWORD()))).includes("Only an organization account"), "a person asked for the account's code");
+    await aMomentLater(ROBO);
+    const shown = await accountCode(ROBO);
+    check(shown.status === "code" && /^[0-9]{8}$/.test(shown.code) && shown.minutes === 10, JSON.stringify(shown));
+    const kept2 = await access(ROBO);
+    check(kept2.pending_code !== null && !JSON.stringify(kept2).includes(shown.code) && kept2.pending_password === kept2.password_seen, "the code is kept as typed, or not with the password it is for");
+    check((await accountCode(ROBO)).status === "wait" && (await toOpen(BOB))[0].code_waiting === true, "a second code at once, or the owner is not shown one waits");
+    check((await val("select count(*)::int from public.notifications where user_id = $1 and data ->> 'event' = 'organization_account_code'", [BOB])) === 1, "the owner was not told a code waits");
+    ROBO.code = shown.code;
+  });
+  await expectOk(t("only the new owner approves it, from their own account, with their own password typed again and the code"), async () => {
+    for (const who of [ANN, CAT, DAN, ROBO.account, ADMIN]) {
+      const said = await refusal(() => approvePassword(who, ROBO, ROBO.code));
+      check(said.includes("not yours to open") && (await access(ROBO)).approved_password === null, `${who}: ${said || "approved it"}`);
+    }
+    for (const claims of [{}, OLD_SESSION, { amr: [{ method: "otp", timestamp: seconds() }] }]) {
+      const said = await refusal(() => approvePassword(BOB, ROBO, ROBO.code, claims));
+      check(said.includes("Enter your password again") && (await access(ROBO)).approved_password === null, said || "approved without the owner's password");
+    }
+    const wrong = await approvePassword(BOB, ROBO, "00000000");
+    check(wrong.status === "wrong" && wrong.left === 4 && (await access(ROBO)).approved_password === null, JSON.stringify(wrong));
+    const r = await approvePassword(BOB, ROBO, ` ${ROBO.code.slice(0, 4)} ${ROBO.code.slice(4)} `);
+    const a = await access(ROBO);
+    check(r.status === "approved" && a.approved_password === a.password_seen && a.approved_by === BOB && a.pending_code === null, JSON.stringify({ r, a }));
+    check((await toOpen(BOB)).length === 0 && (await approvePassword(BOB, ROBO, ROBO.code)).status === "open", "it still waits, or the code works twice");
+    const log = (await db.query("select action, actor_id, actor_role from public.audit_log where target_id = $1 and action like 'organization.account_%' order by seq", [ROBO.id])).rows;
+    check(JSON.stringify(log.map((x) => x.action)) === JSON.stringify(["organization.account_code", "organization.account_code_wrong", "organization.account_open"])
+      && log[0].actor_id === ROBO.account && log[2].actor_id === BOB && log[2].actor_role === "organization_owner", JSON.stringify(log));
+    check((await val("select count(*)::int from public.notifications where user_id = $1 and data ->> 'event' = 'organization_account_open'", [ROBO.account])) === 1, "the account was not told");
+  });
+  await expectOk(t("then a session that types that password is the account again; one from before the approval, or from the mailbox, is not"), async () => {
+    const before2 = { amr: [{ method: "password", timestamp: seconds() - 120 }] };
+    for (const [label, claims] of [["the session Ann left signed in", OLD_SESSION], ["a session that signed in before the approval", before2], ["an emailed link", { amr: [{ method: "otp", timestamp: seconds() }] }], ["a recovery link", { amr: [{ method: "recovery", timestamp: seconds() }] }]]) {
+      const state = await account(ROBO, claims);
+      check(state.open === false && state.access.shut === true && state.access.why === "sign_in" && (await asVal(ROBO.account, "select public.student_side_ok()", [], claims)) === false, `${label} is let in: ${JSON.stringify(state.access)}`);
+      check((await accountCode(ROBO, claims)).status === "sign_in", `${label} is shown a code`);
+    }
+    const state = await account(ROBO);
+    check(state.open === true && state.access.shut === false && (await asVal(ROBO.account, "select public.student_side_ok()", [], PASSWORD())) === true
+      && (await asVal(ROBO.account, "select public.organization_role($1)", [ROBO.id], PASSWORD())) === "owner" && (await accountCode(ROBO)).status === "open", JSON.stringify(state.access));
+    await as(ROBO.account, () => db.query("insert into public.device_push_tokens (user_id, token, platform) values ($1, 'ExponentPushToken[bob-phone]', 'ios')", [ROBO.account]), PASSWORD());
+    check((await asVal(ROBO.account, "select count(*)::int from public.notifications", [], PASSWORD())) > 0, "the open account reads no notification");
+  });
+  await expectOk(t("a password reset afterwards (whoever reads the mailbox) closes it for everyone until the owner approves that one too"), async () => {
+    await authSetsPassword(ROBO, "hash-of-a-password-someone-else-set");
+    for (const [label, claims] of heldSessions()) {
+      const state = await account(ROBO, claims);
+      check(state.open === false && state.access.shut === true && state.access.why === "password_changed", `${label}: ${JSON.stringify(state.access)}`);
+      check((await asVal(ROBO.account, "select count(*)::int from public.notifications", [], claims)) === 0, `${label} reads its notifications`);
+    }
+    const [waits] = await toOpen(BOB);
+    check(waits && waits.why === "password_changed" && waits.code_waiting === false, JSON.stringify(waits));
+    check((await refusal(() => ask(ROBO, names.CAT))).includes(CLOSED) && (await refusal(() => start(BOB, ROBO, names.CAT, PASSWORD()))).includes(CLOSED), "a change of owner started");
+    // The owner's own session of the account, signed in before the password changed under it, is shown no code:
+    // what it would have its owner approve is a password it never typed.
+    await aMomentLater(ROBO);
+    const stale = { amr: [{ method: "password", timestamp: seconds() - 60 }] };
+    check((await refusal(() => accountCode(ROBO, stale))).includes("Enter this account's password again"), "a session from before the reset is shown a code");
+    // A code is for the password it was asked with: the password changes again before the owner types it.
+    const shown = await accountCode(ROBO);
+    await authSetsPassword(ROBO, "hash-of-yet-another-password");
+    const late = await approvePassword(BOB, ROBO, shown.code);
+    check(late.status === "no_code" && (await access(ROBO)).approved_password !== (await access(ROBO)).password_seen && (await account(ROBO)).open === false, "a code approved a password it was not made for: " + JSON.stringify(late));
+    // Five wrong codes void the one that waits.
+    await aMomentLater(ROBO);
+    const again = await accountCode(ROBO);
+    const lefts = [];
+    for (const guess of ["11111111", "22222222", "x", ""]) lefts.push((await approvePassword(BOB, ROBO, guess)).left);
+    const fifth = await approvePassword(BOB, ROBO, "33333333");
+    check(JSON.stringify(lefts) === "[4,3,2,1]" && fifth.status === "no_code" && (await approvePassword(BOB, ROBO, again.code)).status === "no_code", JSON.stringify({ lefts, fifth }));
+    // A code that ran out.
+    await aMomentLater(ROBO);
+    const old = await accountCode(ROBO);
+    await db.query("update public.organization_account_access set pending_until = now() - interval '1 second' where account_id = $1", [ROBO.account]);
+    check((await approvePassword(BOB, ROBO, old.code)).status === "no_code", "a code older than ten minutes was taken");
+    // An owner whose own account is suspended opens nothing.
+    const s = await sanction(BOB);
+    await aMomentLater(ROBO);
+    const forSuspended = await accountCode(ROBO);
+    check((await refusal(() => approvePassword(BOB, ROBO, forSuspended.code))).includes("cannot open"), "a suspended owner opened the account");
+    await lift(s);
+    // Auth's writes for everyone else go on as before.
+    await db.query("update auth.users set encrypted_password = 'hash-of-ann-s-own' where id = $1", [ANN]);
+    check((await val("select count(*)::int from public.organization_account_access")) === 1, "a person's password made a record");
+    await reopen(ROBO, BOB);
+    check((await account(ROBO)).open === true && JSON.stringify(await kept()) === JSON.stringify(before), "not open again, or something of the organization changed");
   });
   await expectOk(t("the owner before has no part left: they approve, cancel and start nothing"), async () => {
     for (const fn of [() => approve(ANN, ROBO, PASSWORD()), () => cancel(ANN, ROBO), () => start(ANN, ROBO, names.CAT, PASSWORD()), () => accept(ANN, ROBO)]) {
@@ -555,6 +763,8 @@ for (const live of [false, true]) {
     check(a.metadata.approved_as === "staff" && a.metadata.approved_by === CAM && a.metadata.cause === "deactivated" && a.reason === REASON && a.metadata.owner === BOB, JSON.stringify(a));
     check(JSON.stringify(await kept()) === JSON.stringify(before), `something of the organization changed: ${JSON.stringify(await kept())}`);
     await lift(suspension);
+    check((await account(ROBO)).open === false && (await toOpen(CAT))[0].id === ROBO.id && (await toOpen(BOB)).length === 0, "the account stayed open, or the owner before is asked to open it");
+    await reopen(ROBO, CAT);
   });
   await expectOk(t("staff never approve a request that names themselves; a colleague does"), async () => {
     // Cat owns it now; her address is no longer confirmed, so she cannot approve.
@@ -606,7 +816,8 @@ for (const live of [false, true]) {
     check((await val("select role from public.organization_members where organization_id = $1 and user_id = $2", [LAB.id, DAN])) === "owner", "not among its people");
     const c = await lastAudit(LAB, "complete");
     check(c.metadata.approved_as === "staff" && c.metadata.approved_by === ADMIN && c.metadata.cause === "deleted" && c.reason === why, JSON.stringify(c));
-    check((await account(LAB)).owner.id === DAN, "the account does not show its new owner");
+    check((await account(LAB)).owner.id === DAN && (await account(LAB)).open === false, "the account does not show its new owner, or stayed open");
+    await reopen(LAB, DAN);
   });
 
   // --- Not while staff still review the organization -------------------------------------------------------------------
@@ -696,9 +907,13 @@ for (const live of [false, true]) {
 
   // --- Rollback -------------------------------------------------------------------------------------------------------
   await expectOk(t("the rollback restores 88's schema exactly and ends what was waiting; the migration applies again"), async () => {
+    await reopen(LAB, EVE);
     await hourPassed(LAB);
     await ask(LAB, names.BOB);
     await db.exec(read(ROLLBACK));
+    check((await val("select count(*)::int from pg_trigger where tgname in ('organization_password_changed', 'organization_account_keep')")) === 0
+      && (await val("select count(*)::int from pg_policies where policyname = 'objects_organization_shut_delete'")) === 0, "the rollback left its trigger on Auth's table, or its storage policy");
+    await db.query("update auth.users set encrypted_password = 'hash-after-the-rollback' where id = $1", [LAB.account]);
     const reference = await boot({ upTo: BEFORE, live });
     const changed = diffCatalogs(await catalog(async (q) => (await reference.db.query(q)).rows), await catalog(async (q) => (await db.query(q)).rows));
     await reference.db.close();

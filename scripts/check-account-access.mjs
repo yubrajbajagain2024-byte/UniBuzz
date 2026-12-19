@@ -106,16 +106,24 @@ for (const file of ["apps/admin/src/app/(admin)/support/page.tsx", "apps/admin/s
 
 // --- 5. The organization's own screens ------------------------------------------------------------------------------
 // The answers to an invitation or a change of owner (migration 89: Approve, Accept, Cancel the request, Decline, Ask
-// them) are stacked: side by side, a longer title was cut short on a small iPhone.
+// them, and Approve the password of the account afterwards) are stacked: side by side, a longer title was cut short
+// on a small iPhone.
 rule(`${APP}/app/organizations/[id].tsx`, (t) => {
-  const answers = t.split("\n").filter((line) => /onPress=\{\(\) => void (answer|transfer)\(/.test(line));
+  const answers = t.split("\n").filter((line) => /onPress=\{\(\) => void (answer|transfer|openAccount)\(/.test(line));
   const style = /answers:\s*\{([^}]*)\}/.exec(t)?.[1] ?? "row";
-  return answers.length >= 6 && answers.every((line) => !/flex:\s*1/.test(line)) && !/flexDirection:\s*"row"/.test(style) && (t.match(/<View style=\{styles\.answers\}>/g) ?? []).length === 3;
+  return answers.length >= 7 && answers.every((line) => !/flex:\s*1/.test(line)) && !/flexDirection:\s*"row"/.test(style) && (t.match(/<View style=\{styles\.answers\}>/g) ?? []).length === 4;
 }, "the answers to an invitation and to a change of owner must sit in the stacked `answers` column at full width");
 // Closed, the account's screens (its sign-up's steps, then what it waits for) have no bar: the status bar's height is
 // kept clear outside the scroll view.
-for (const file of [`${APP}/components/organization/signup/flow.tsx`, `${APP}/components/organization/organization-pending.tsx`]) {
+for (const file of [`${APP}/components/organization/signup/flow.tsx`, `${APP}/components/organization/organization-pending.tsx`, `${APP}/components/organization/organization-shut.tsx`]) {
   rule(file, (t) => t.includes("{ paddingTop: insets.top }") && !/contentContainerStyle=\{\{[^}]*insets\.top/.test(t), "the closed organization's screen must keep the status bar clear outside its scroll view, not as scrolling padding");
+}
+// A session closed after a change of owner (migration 89) sees why and how the account opens, before anything else,
+// on both surfaces, in the shared words.
+rule(`${APP}/components/organization/organization-closed.tsx`, (t) => t.indexOf("state.access?.shut") > 0 && t.indexOf("state.access?.shut") < t.indexOf("organizationSubmitted(state)) return"), "a closed session must see the closed-account screen before the sign-up's steps or the waiting screen");
+rule(`${WEB}/app/(organization)/organization/page.tsx`, (t) => t.indexOf("account?.access?.shut") > 0 && t.indexOf("account?.access?.shut") < t.indexOf("<OrganizationDetailsForm"), "a closed session must see the closed-account panel in place of the account's forms");
+for (const file of [`${APP}/components/organization/organization-shut.tsx`, `${WEB}/components/organization/account-closed.tsx`]) {
+  rule(file, has("organizationAccountClosed("), "the closed-account screen must say why and what to do in the shared words");
 }
 // The owner is found by a search that starts with nobody chosen: the form never offers again the person who said no.
 rule(`${APP}/components/organization/organization-account-panel.tsx`, has("const [pick, setPick] = useState<OwnerPick | null>(null)", "<OwnerPicker value={pick} onChange={setPick}"), "the owner search must start with nobody chosen, so it never offers again someone who declined or stepped down");

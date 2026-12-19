@@ -40,10 +40,33 @@ On completion, in one transaction: the organization's owner changes, the previou
 right over its page and events) is removed, the new owner is its owner member, and its content, followers, events
 and editors are untouched.
 
+**The organization's account is closed by the change, in the same transaction** (the owner's instruction of
+2026-12-18, before the release: the previous owner must not get into the account with the password they know or a
+session they left signed in). Its password is removed, Auth's sessions and second factors for it are deleted, its
+phones' push tokens are forgotten. It opens again only this way:
+
+1. The new owner sets a new password for the account (Forgot password, with the account's sign-in address).
+2. The account, signed in with that password, shows a code (eight digits, ten minutes).
+3. The owner types the code on the organization's page in their own account, with their own password typed again.
+4. The account's password is typed once more, and the session is the account.
+
+From then on, for that account, only a session that typed the approved password counts, and every later change of
+the password closes it again until the owner approves the new one. So the password the previous owner knew, a
+phone or browser they left signed in (a token outlives its deleted session by up to an hour, which is why the
+database judges every request itself), and a reset through the organization's mailbox open nothing. A closed
+session reads none of the account's notices, messages or the student side, changes nothing of the organization,
+asks for no change of owner, registers no phone and cannot delete the account; the organization itself stays public
+and untouched. An organization that never changed its owner is as before.
+
 ## Done (as of 2026-12-19 UTC)
 
-- The migration, its rollback (restores 82's nine functions word for word; the suite compares the catalog with a
-  database at 88) and the PGlite suite `supabase/tests/organization-ownership-transfer.test.mjs`, in `db:test`.
+- The migration, its rollback (restores 82's nine functions word for word, and the four of 82 and 88 that ask about a
+  closed session; the suite compares the catalog with a database at 88) and the PGlite suite
+  `supabase/tests/organization-ownership-transfer.test.mjs`, in `db:test`.
+- **The account closed by the change** (added 2026-12-18 to 19, before the release): the migration's section 6, the
+  closed panel and the owner's card on the website and in the app, the shared words and queries, and `/auth/ended`
+  on the website, which forgets a session Auth has ended and shows the login page (without it such a browser was
+  sent back and forth between a page and the login page until its token ran out).
 - `packages/shared`: `organization-transfer.ts` (the words and states every screen shows), the queries, the types.
 - Website: the organization account's three-step panel with the code, the two people's cards on the organization's
   page, the owner's own form to start one, the sign-in address held meanwhile.
@@ -97,7 +120,20 @@ and editors are untouched.
 - Requests waiting under the old rule end when the migration runs (production had none in the backup of 2026-12-18).
 - Organizations without an account (made by a student) are outside this: no account to start from, no address.
   `created_by` is empty by design on account organizations; the recovery path reads `owner_id`.
-- A transfer does not change the organization account's password or sessions; the notice tells it to change the password.
+- **The account's lock** (2026-12-18): it applies to an organization from its first change of owner under this
+  migration, for good. A hand-over made before the migration closed nothing: such an account keeps the password it
+  had (production's count of them is read at the release). Every new password needs the owner's approval, which
+  costs the owner one code each time the password changes; a forgotten password is therefore reset and approved
+  again, never just reset.
+- **What reading the organization's mailbox still allows:** asking Auth to reset the password (which closes the
+  account for everyone until its owner approves a password), to move the sign-in address, or to add a second factor.
+  None of it opens the account to that person, but it can lock the owner out until staff put it right by hand. The
+  owner's card says to change the mailbox's password first. No screen and no staff function opens a stuck account.
+- A closed session still reads what any signed-in account reads (the campuses, public events, who runs an
+  organization) and its own organization's public row, and may search for owner-eligible people as any organization
+  account may (migration 87's limits).
+- The approval compares a session's record of when the password was typed (Auth's clock, whole seconds) with the
+  database's clock: a password typed within the same second as it was set or approved is asked for once more.
 - Between applying 89 and deploying this code, the old screens cannot approve a request: release them together.
 - Typing the password signs the owner in again, which starts a session without a second factor: a member of staff
   who approves as an owner passes two-factor again before their next staff action.

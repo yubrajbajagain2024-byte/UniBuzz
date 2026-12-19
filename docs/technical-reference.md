@@ -336,6 +336,30 @@ audit view reads, and the account and both people are told at each turn. The wor
 `packages/shared/src/organization-transfer.ts`. The email is the project's "Reauthentication" template in Supabase
 Auth: it must print the code (`{{ .Token }}`).
 
+**The account after the change.** The acceptance also closes the organization's account, in the same transaction
+(`organization_account_shut()`): its password is removed, Auth's sessions and second factors for it are deleted, the
+phones registered for its notifications are forgotten, and a row in `organization_account_access` (closed to the API)
+says so. From then on, for that account, a session counts only while `organization_session_shut()` is false: the
+owner approved a password for it, the account's password is still that one (a SHA-256 fingerprint of Auth's hash is
+kept, never a password), and the session typed that password itself after the approval (its `amr` claim). A token
+that outlives its deleted session, a session from an emailed link or code, and a password nobody approved are all
+closed: `student_side_ok()`, `block_business_social_writes()`, `organization_role()`, `organization_upload_ok()`,
+the account's own functions and restrictive policies on its notifications, push tokens and files answer such a
+session nothing, and a trigger on `organizations` and one on `auth.users` refuse its changes and its deletion.
+The organization itself is untouched and stays public. **Opening it:** the new owner sets a new password for the
+account (Forgot password, with its sign-in address); the account, in a session that typed that password after it
+was set, asks for a code (`organization_account_code()`: eight digits, ten minutes, kept with that password's
+fingerprint); the owner types the code on the organization's page in their own account, with their own password
+typed again (`organization_account_approve()`; five wrong codes end the code); the account's password is typed once
+more, and the session is the account. Every later change of the password closes it again until the owner approves
+the new one, which is what keeps a reset through the organization's mailbox from opening anything. The account sees
+a closed panel in place of everything else (website `components/organization/account-closed.tsx`, app
+`components/organization/organization-shut.tsx`), the owner a card on the organization's page
+(`organization_accounts_to_open()`); the audit log gains `organization.account_code`, `_code_wrong` and `_open`.
+An organization that never changed its owner has no row and is as before. A browser whose session Auth ended goes
+to `/auth/ended`, which forgets the session there and shows the login page (the proxy goes by the token, a page by
+Auth: without it the two sent the browser in a circle until the token ran out).
+
 **Events.** Three tabs: **For you** (ranked; official and students' events together since 2026-12-17, official only before), **Official** (the campus calendars and verified
 organizations) and **Unofficial** (students' own). Any verified student may post an event of their own
 (`events.source = 'student'`, `author_id`): it shows at once on their campus, at most five a day; an organization

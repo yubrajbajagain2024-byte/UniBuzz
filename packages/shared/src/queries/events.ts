@@ -3,9 +3,18 @@ import { EVENTS_PAGE_SIZE, FOR_YOU_EVENTS_POOL } from "../constants";
 import { affinityFrom, unendedEventStarts, type EventOrganizationSummary, type EventPersonSummary, type EventSummary, type ForYouContext } from "../events";
 import { authErrorMessage } from "../auth";
 import { organizationProgressMetadata, type OrganizationStep } from "../organization-signup";
-import type { OwnerUnableCause, OwnershipTransferResult, OwnershipTransferStep } from "../organization-transfer";
+import type {
+  OrganizationAccountAccess,
+  OrganizationAccountApproveResult,
+  OrganizationAccountCodeResult,
+  OrganizationAccountToOpen,
+  OwnerUnableCause,
+  OwnershipTransferResult,
+  OwnershipTransferStep,
+} from "../organization-transfer";
 import type { EventFormInput, OrganizationDetailsInput, OrganizationFormInput } from "../schemas/events";
 import type { Client, Organization, ProfileSummary } from "../types/models";
+import { confirmPasswordAgain } from "./auth";
 import { isMissingRelation } from "./profile-page";
 
 const PERSON = "id, full_name, username, avatar_url";
@@ -473,9 +482,12 @@ export type OrganizationNextOwner = EventPersonSummary & {
  * already taken on its campus, or no campus yet), the owner it named, and whether the account is open (the owner
  * accepted and staff verified the organization). `orbit` says whether it posts and interacts on Orbit (its account is
  * registered with a confirmed address at its campus's domain) or only reads it; `email` is that address; `next_owner`
- * is whoever it asked to take the account over. Null for any other account.
+ * is whoever it asked to take the account over. `access` is there once the organization changed its owner: whether
+ * this session is closed until the owner approves the account's password (organization-transfer.ts), in which case
+ * `open` is false whatever else holds. Null for any other account.
  */
 export type OrganizationAccountState = {
+  access?: OrganizationAccountAccess | null;
   organization: Organization | null;
   owner: EventPersonSummary | null;
   open: boolean;
@@ -651,6 +663,41 @@ export async function cancelOwnershipTransfer(supabase: Client, organizationId: 
   const { data, error } = await supabase.rpc("organization_transfer_cancel", { p_org: organizationId });
   if (error) throw error;
   return transferResult(data);
+}
+
+/**
+ * A closed organization account asks for the code its owner approves its password with (migration 89). The password
+ * goes to Supabase Auth first (confirmPasswordAgain: the session then says it was typed just now, which is what the
+ * database asks, and a wrong one stops here); the database never sees it. "open" means the session is the account
+ * again: read the state anew.
+ */
+export async function requestOrganizationAccountCode(supabase: Client, password: string): Promise<OrganizationAccountCodeResult> {
+  await confirmPasswordAgain(supabase, password);
+  const { data, error } = await supabase.rpc("organization_account_code");
+  if (error) throw error;
+  return (data as unknown as OrganizationAccountCodeResult | null) ?? { status: "no_password" };
+}
+
+/**
+ * The owner approves the organization account's password from their own account: the code the account showed, and
+ * their own password typed again (confirmPasswordAgain, as for a change of owner). Every session of the account from
+ * before the approval stops counting, so the account is logged in to once more.
+ */
+export async function approveOrganizationAccountPassword(supabase: Client, organizationId: string, code: string, password: string): Promise<OrganizationAccountApproveResult> {
+  await confirmPasswordAgain(supabase, password);
+  const { data, error } = await supabase.rpc("organization_account_approve", { p_org: organizationId, p_code: code.replace(/\s+/g, "") });
+  if (error) throw error;
+  return (data as unknown as OrganizationAccountApproveResult | null) ?? { status: "no_code" };
+}
+
+/** The organizations the caller owns whose account waits for them to approve its password. None before migration 89. */
+export async function listOrganizationAccountsToOpen(supabase: Client): Promise<OrganizationAccountToOpen[]> {
+  const { data, error } = await supabase.rpc("organization_accounts_to_open");
+  if (error) {
+    if (isMissingRelation(error) || error.code === "PGRST202" || error.code === "42883") return [];
+    throw error;
+  }
+  return (data as unknown as OrganizationAccountToOpen[] | null) ?? [];
 }
 
 /** The changes of owner the caller has a part in, as the person asked or as the owner in place. */

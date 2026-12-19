@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import {
   acceptOwnershipTransfer,
+  approveOrganizationAccountPassword,
   approveOwnershipTransfer,
   cancelOwnershipTransfer,
   confirmEmailChange,
@@ -11,9 +12,12 @@ import {
   contactEmailIsStale,
   flattenZodError,
   getOrganizationAccount,
+  organizationAccountApproveMessage,
+  organizationAccountCodeMessage,
   organizationDetailsSchema,
   ownershipTransferMessage,
   requestEmailChange,
+  requestOrganizationAccountCode,
   requestOwnershipTransferCode,
   respondToOrganizationOwnership,
   saveOrganizationAccount,
@@ -205,6 +209,41 @@ export async function cancelOwnershipTransferAction(organizationId: string): Pro
     const result = await cancelOwnershipTransfer(await createClient(), organizationId);
     revalidatePath(`/organizations/${organizationId}`);
     return answered(result);
+  } catch (error) {
+    return refused(error);
+  }
+}
+
+export type AccountCodeActionResult = TransferActionResult & { code?: string; open?: boolean };
+
+/**
+ * A closed organization account (its owner changed, or its password did since) asks for the code its owner approves
+ * the password with. The password signs this session in again first, which is what the database reads; a wrong one
+ * changes nothing. `open` says the session is the account again, so the page is read anew.
+ */
+export async function organizationAccountCodeAction(password: string): Promise<AccountCodeActionResult> {
+  if (!(await getCurrentUser())) return { ok: false, message: "Log in again." };
+  try {
+    const result = await requestOrganizationAccountCode(await createClient(), String(password ?? ""));
+    revalidatePath("/organization");
+    const said = organizationAccountCodeMessage(result);
+    return { ok: said.ok, message: said.text, code: result.status === "code" ? result.code : undefined, open: result.status === "open" };
+  } catch (error) {
+    return refused(error);
+  }
+}
+
+/** The owner approves the organization account's password from their own account: its code, and their own password typed again. */
+export async function approveOrganizationAccountAction(organizationId: string, code: string, password: string): Promise<TransferActionResult> {
+  if (!(await getCurrentUser())) return { ok: false, message: "Log in to open the account." };
+  if (!UUID.test(organizationId)) return { ok: false, message: "That organization is not available." };
+  const typed = String(code ?? "").replace(/\s+/g, "");
+  if (!/^\d{8}$/.test(typed)) return { ok: false, message: "Enter the eight digits the organization's account shows." };
+  try {
+    const result = await approveOrganizationAccountPassword(await createClient(), organizationId, typed, String(password ?? ""));
+    revalidatePath(`/organizations/${organizationId}`);
+    const said = organizationAccountApproveMessage(result);
+    return { ok: said.ok, message: said.text };
   } catch (error) {
     return refused(error);
   }

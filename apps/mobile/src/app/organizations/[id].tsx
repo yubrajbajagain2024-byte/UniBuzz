@@ -3,14 +3,18 @@ import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from "r
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import {
   acceptOwnershipTransfer,
+  approveOrganizationAccountPassword,
   approveOwnershipTransfer,
   cancelOwnershipTransfer,
   confirmPasswordAgain,
   getOrganizationWithOwner,
   listEvents,
   listHandoverInvitations,
+  listOrganizationAccountsToOpen,
   listOrganizationMembers,
   ORGANIZATION_KINDS,
+  organizationAccountApproveMessage,
+  organizationAccountToOpenCard,
   OWNERSHIP_TRANSFER_OWNER_INTRO,
   ownershipCardForNewOwner,
   ownershipCardForOwner,
@@ -65,11 +69,15 @@ export default function OrganizationScreen() {
   const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
   const [starting, setStarting] = useState(false);
   const [newOwner, setNewOwner] = useState("");
+  // The code the organization's account shows, typed here by its owner to approve the account's password.
+  const [accountCode, setAccountCode] = useState("");
   const now = useNow(60_000);
   const members = useQuery(() => listOrganizationMembers(supabase, id), [id]);
   const events = useQuery(() => listEvents(supabase, { organizationId: id, from: new Date().toISOString(), limit: 50 }), [id]);
   // The hand-overs waiting on this person: asked to take an account, or the owner of one that asks to be handed on.
   const handovers = useQuery(() => (user?.id ? listHandoverInvitations(supabase) : Promise.resolve([])), [user?.id]);
+  // The organizations this person owns whose account is closed until they approve its password (migration 89).
+  const toOpen = useQuery(() => (user?.id ? listOrganizationAccountsToOpen(supabase) : Promise.resolve([])), [user?.id]);
   const timeZone = useCampusTimeZone(org.data?.university_id);
   const saved = savedEvents.useIds(user?.id ?? null);
   const toggleSave = useToggleSavedEvent();
@@ -98,6 +106,8 @@ export default function OrganizationScreen() {
   // The person this organization's account named to answer for it: asked to accept, and able to step down afterwards.
   const namedOwner = Boolean(user && o.account_id && o.owner_id === user.id);
   const handover = handovers.data?.find((h) => h.id === o.id) ?? null;
+  const accountToOpen = toOpen.data?.find((a) => a.id === o.id) ?? null;
+  const openCard = accountToOpen ? organizationAccountToOpenCard(accountToOpen) : null;
   // What this person reads of a change of owner they have a part in, and what they can do about it right now.
   const card = handover
     ? handover.side === "current"
@@ -119,9 +129,30 @@ export default function OrganizationScreen() {
         setStarting(false);
         setNewOwner("");
       }
-      await Promise.all([refreshOrg(), refreshMembers(), refreshEvents(), handovers.refresh()]);
+      await Promise.all([refreshOrg(), refreshMembers(), refreshEvents(), handovers.refresh(), toOpen.refresh()]);
     } catch (e) {
       alertWithHaptic("error", failed, errorText(e));
+    } finally {
+      setPassword("");
+      setAnswering(false);
+    }
+  }
+  /**
+   * The owner approves the password of the organization's account: the code the account shows, and their own
+   * password typed again. A password they did not set is one they do not approve; the account then stays closed.
+   */
+  async function openAccount() {
+    setAnswering(true);
+    try {
+      const told = organizationAccountApproveMessage(await approveOrganizationAccountPassword(supabase, id, accountCode, password));
+      setSaid(told);
+      if (told.ok) {
+        hapticSuccess();
+        setAccountCode("");
+      }
+      await toOpen.refresh();
+    } catch (e) {
+      alertWithHaptic("error", "Could not approve", errorText(e));
     } finally {
       setPassword("");
       setAnswering(false);
@@ -207,6 +238,22 @@ export default function OrganizationScreen() {
             </View>
           </View>
         ) : null}
+        {accountToOpen && openCard ? (
+          <View style={styles.invite} testID="organization-account-to-open">
+            <Text style={styles.inviteTitle}>{openCard.title}</Text>
+            <Text style={styles.inviteBody}>{openCard.body}</Text>
+            {openCard.steps.map((step, i) => (
+              <Text key={step} style={styles.inviteBody}>
+                {i + 1}. {step}
+              </Text>
+            ))}
+            <View style={styles.answers}>
+              <Field label="Code from the organization's account" value={accountCode} onChangeText={setAccountCode} keyboardType="number-pad" maxLength={12} placeholder="1234 5678" testID="organization-account-open-code" />
+              <PasswordField label="Your password" value={password} onChangeText={setPassword} textContentType="password" autoComplete="current-password" testID="organization-account-open-password" />
+              <Button title="Approve the password" icon="checkmark" loading={answering} disabled={!password || accountCode.replace(/\s+/g, "").length !== 8} onPress={() => void openAccount()} testID="organization-account-approve" />
+            </View>
+          </View>
+        ) : null}
         {said ? (
           <Text style={said.ok ? styles.said : styles.refused} accessibilityLiveRegion="polite" testID="transfer-said">
             {said.text}
@@ -240,7 +287,7 @@ export default function OrganizationScreen() {
             <Text style={styles.stepDown}>Step down as owner</Text>
           </Pressable>
         ) : null}
-        {namedOwner && o.owner_status === "accepted" && o.verified && o.status === "active" && !handover ? (
+        {namedOwner && o.owner_status === "accepted" && o.verified && o.status === "active" && !handover && !accountToOpen ? (
           starting ? (
             <View style={styles.invite} testID="owner-transfer-start">
               <Text style={styles.inviteBody}>{OWNERSHIP_TRANSFER_OWNER_INTRO}</Text>

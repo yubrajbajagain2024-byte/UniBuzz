@@ -19,6 +19,14 @@
 //       and its codes are kept in the state file (staging's mailer sends two emails an hour and refuses made-up addresses)
 //   … organization-e2e-accounts.mjs hour
 //       moves back the clock of "one request to hand over an hour"
+//   … organization-e2e-accounts.mjs recover <site>
+//       prints a one-time address on <site> that lands the organization's account on the reset page, as the link of a
+//       "Forgot password" email would (made with the admin API: no email). For the account after a change of owner
+//       (migration 89), which opens only with a new password. The caller reads it; it is never logged.
+//   … organization-e2e-accounts.mjs password
+//       gives the organization's account a new password with the admin API and keeps it, with the address it signs in
+//       with by now (`signInEmail`), in the state file: after a change of owner that closes the account until its owner approves the
+//       password, which is the state the app's closed screen is looked at in
 //   … organization-e2e-accounts.mjs delete
 //       removes everything the accounts made and the accounts, compares every table's row count with the start, then
 //       removes the state file
@@ -63,7 +71,7 @@ if (command === "env") {
   }
   process.exit(0);
 }
-if (!["create", "codes", "hour", "delete"].includes(command)) throw new Error("Usage: organization-e2e-accounts.mjs create | env | codes <new address> | hour | delete");
+if (!["create", "codes", "hour", "recover", "password", "delete"].includes(command)) throw new Error("Usage: organization-e2e-accounts.mjs create | env | codes <new address> | hour | recover <site> | password | delete");
 
 // --- Staging ----------------------------------------------------------------------------------------------------------------------
 const REF = process.env.STAGING_SUPABASE_REF;
@@ -120,6 +128,29 @@ if (command === "hour") {
   if (!state) throw new Error("No accounts yet: run `create` first.");
   await sql(`update public.organization_handover_asks set asked_at = now() - interval '2 hours' where organization_id = (select id from public.organizations where account_id = ${lit(state.accounts.org.id)})`);
   console.log("The organization may ask again.");
+  process.exit(0);
+}
+
+// --- recover: a one-time way to the reset page for the organization's account, without an email ------------------------------------
+if (command === "recover") {
+  if (!state || !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(arg1 ?? "")) throw new Error("Usage: recover <site> (a local site, after `create`)");
+  const email = await val(`select email::text from auth.users where id = ${lit(state.accounts.org.id)}`);
+  const { data, error } = await admin.auth.admin.generateLink({ type: "recovery", email });
+  if (error) throw new Error(`recovery: ${error.status ?? "?"} ${error.message}`);
+  console.log(`${arg1}/auth/callback?token_hash=${data.properties.hashed_token}&type=recovery`);
+  process.exit(0);
+}
+
+// --- password: a new password for the organization's account, kept in the state file ---------------------------------------------
+if (command === "password") {
+  if (!state) throw new Error("No accounts yet: run `create` first.");
+  const password = `Oe2e-${randomBytes(15).toString("base64url")}!9`;
+  const { error } = await admin.auth.admin.updateUserById(state.accounts.org.id, { password });
+  if (error) throw new Error(`password: ${error.status ?? "?"} ${error.message}`);
+  state.accounts.org.password = password;
+  state.accounts.org.signInEmail = await val(`select email::text from auth.users where id = ${lit(state.accounts.org.id)}`);
+  saveState(state);
+  console.log("The organization's account has a new password (in the state file).");
   process.exit(0);
 }
 

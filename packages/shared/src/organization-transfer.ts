@@ -173,7 +173,7 @@ export function ownershipTransferMessage(result: OwnershipTransferResult): { ok:
     case "no_code":
       return { ok: false, text: "That code has run out, or none was sent for this request. Send a new code." };
     case "completed":
-      return { ok: true, text: "Done. The organization has its new owner." };
+      return { ok: true, text: "Done. The organization has its new owner. Its account is closed until you give it a new password and approve it on this page." };
     case "cancelled":
       return { ok: true, text: "The request was cancelled. Nothing changed." };
     case "not_ready":
@@ -223,4 +223,123 @@ export function ownershipStaffLine(o: {
   }
   const approved = o.handover_approved_as === "staff" ? "approved by staff in the owner's place" : "approved by the owner";
   return { text: `${to}: ${approved}; waits for ${step === "code" ? "the organization to confirm its code" : "the new owner to accept"}.`, mayApprove: false };
+}
+
+/*
+ * The organization's account after its owner changed (migration 89). The change closes the account: it is signed out
+ * everywhere and its password no longer opens it. It opens again with a password its owner approved, from the owner's
+ * own account, with a code the account shows; from then on every new password needs that approval, and only a
+ * session that typed the approved password is the account. So the person who held the account before, a session left
+ * signed in, and a link sent to the organization's mailbox open nothing by themselves.
+ */
+
+/** Where the session of an organization account stands. Absent for an organization that never changed its owner. */
+export type OrganizationAccountAccess = {
+  /** This session is closed: it reads and changes nothing of the organization's. */
+  shut: boolean;
+  /** No password approved since the owner changed; the password is not the approved one; or it is, and this session did not type it since. */
+  why: "owner_changed" | "password_changed" | "sign_in";
+  has_password: boolean;
+  since: string;
+};
+
+/** What asking for the code answered. */
+export type OrganizationAccountCodeResult = { status: "code" | "no_password" | "sign_in" | "wait" | "open"; code?: string; minutes?: number; seconds?: number };
+
+/** What the owner's approval answered. */
+export type OrganizationAccountApproveResult = { status: "approved" | "wrong" | "no_code" | "open"; left?: number };
+
+/** An organization whose account waits for its owner, as the owner's own account reads it. */
+export type OrganizationAccountToOpen = { id: string; name: string; since: string; why: "owner_changed" | "password_changed"; has_password: boolean; code_waiting: boolean };
+
+/** The limits the database holds for it, for the words that mention them. */
+export const ORGANIZATION_ACCOUNT_CODE = { digits: 8, minutes: 10, tries: 5 } as const;
+
+/** What a closed session of the account reads, and what it can do: nothing, type the password for a code, or type it to get in. */
+export type OrganizationAccountClosedCopy = { title: string; body: string; steps: string[]; action: "code" | "open" | null; button: string | null };
+
+export function organizationAccountClosed(access: Pick<OrganizationAccountAccess, "why" | "has_password">): OrganizationAccountClosedCopy {
+  if (access.why === "sign_in") {
+    return {
+      title: "Enter this account's password",
+      body: "Your owner approved this account's password. Enter it once more to open the account here.",
+      steps: [],
+      action: "open",
+      button: "Open the account",
+    };
+  }
+  const changed = access.why === "password_changed";
+  const title = changed ? "This account is closed: its password changed" : "This account is closed: its owner changed";
+  const lead = changed
+    ? "Since this organization changed its owner, a new password opens the account only after the owner approves it."
+    : "When an organization changes its owner, its account is signed out everywhere and the password it had stops working.";
+  const approve = `Your owner enters the code on the organization's page, in their own ${APP_NAME} account, with their own password.`;
+  if (!access.has_password) {
+    return {
+      title,
+      body: `${lead} Nothing was lost: the profile, posts, followers and events are as they were.`,
+      steps: ["Log out, choose Forgot password at log in, and set a new password with this account's sign-in address.", "Log in here with it: this page then shows a code.", approve],
+      action: null,
+      button: null,
+    };
+  }
+  return {
+    title,
+    body: `${lead} Nothing was lost: the profile, posts, followers and events are as they were.`,
+    steps: ["Enter this account's new password below: this page then shows a code.", approve, "Log in here once more with that password."],
+    action: "code",
+    button: "Show the code",
+  };
+}
+
+/** "1234 5678": the code as the account shows it, easy to read across to another screen. */
+export function formatAccountCode(code: string): string {
+  const digits = code.replace(/\D/g, "");
+  return digits.length === 8 ? `${digits.slice(0, 4)} ${digits.slice(4)}` : digits;
+}
+
+/** Asking for the code, in words. `ok` is false when no code is shown. */
+export function organizationAccountCodeMessage(result: OrganizationAccountCodeResult): { ok: boolean; text: string } {
+  switch (result.status) {
+    case "code":
+      return { ok: true, text: `Give this code to your owner. It is good for ${plural(result.minutes ?? ORGANIZATION_ACCOUNT_CODE.minutes, "minute", "minutes")}, and approves this password alone.` };
+    case "open":
+      return { ok: true, text: "The account is open." };
+    case "sign_in":
+      return { ok: false, text: "Your owner approved this password. Log in again with it to open the account." };
+    case "wait":
+      return { ok: false, text: `Wait ${plural(result.seconds ?? 20, "second", "seconds")} before asking for another code.` };
+    default:
+      return { ok: false, text: "This account has no new password yet. Log out, choose Forgot password at log in, and set one." };
+  }
+}
+
+/** What the owner reads on the organization's page while its account waits for them. */
+export function organizationAccountToOpenCard(account: Pick<OrganizationAccountToOpen, "name" | "why">): { title: string; body: string; steps: string[] } {
+  return {
+    title: `${account.name}'s account is closed`,
+    body:
+      account.why === "password_changed"
+        ? "Its password changed, and a new password opens the account only after you approve it here. If you did not change it, do nothing: the account stays closed, and nothing of the organization's is lost."
+        : "It closed when you became the owner: it was signed out everywhere, and the password it had no longer works. It opens with a new password that you approve here. If someone else can still read the organization's mailbox, change that mailbox's password first.",
+    steps: [
+      "Set a new password for the account: Forgot password at log in, with the organization's sign-in address.",
+      "Log in to the account with it. It shows a code.",
+      "Enter the code here with your own password, then log in to the account once more.",
+    ],
+  };
+}
+
+/** The owner's approval, in words. Approve only a password you set yourself: the code is what ties the two together. */
+export function organizationAccountApproveMessage(result: OrganizationAccountApproveResult): { ok: boolean; text: string } {
+  switch (result.status) {
+    case "approved":
+      return { ok: true, text: "Approved. Log in to the organization's account with that password: it is open." };
+    case "wrong":
+      return { ok: false, text: `That code is not right. ${plural(result.left ?? 0, "try", "tries")} left before the code ends.` };
+    case "open":
+      return { ok: true, text: "The account is already open." };
+    default:
+      return { ok: false, text: "No code is waiting: it ran out, or the account's password changed since. Show a new code in the organization's account." };
+  }
 }

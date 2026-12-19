@@ -4,6 +4,11 @@
 -- organization's code) that 82's functions do not ask for, so none of it may be finished under the older rules. Tell
 -- them by hand if any waits (select organization_id, user_id from public.organization_handovers). The audit log keeps
 -- every row this migration wrote. Run it before 82's own rollback. Then: notify pgrst, 'reload schema'.
+--
+-- An account that a change of owner closed under 89 is no longer closed by anything here: its record goes with
+-- organization_account_access. Such an account has no password (89 removed it) until someone resets it through its
+-- address, and nothing asks its owner any more. Look before rolling back on a database where an owner changed
+-- (select account_id, organization_id, approved_at from public.organization_account_access).
 
 do $$
 begin
@@ -14,6 +19,93 @@ end;
 $$;
 
 delete from public.organization_handovers;
+
+-- The account after a change of owner (89's section 6): the triggers on Auth's table and the policies first, then the
+-- functions of migrations 82 and 88 that asked about a closed session, word for word, then the rest.
+do $$
+begin
+  if to_regclass('auth.users') is not null then
+    execute 'drop trigger if exists organization_password_changed on auth.users';
+    execute 'drop trigger if exists organization_account_keep on auth.users';
+  end if;
+end $$;
+drop function if exists public.organization_account_keep();
+drop policy if exists "objects_organization_shut_delete" on storage.objects;
+drop policy if exists notifications_organization_shut on public.notifications;
+drop policy if exists device_push_tokens_organization_shut on public.device_push_tokens;
+drop trigger if exists organizations_block_shut_account on public.organizations;
+drop function if exists public.organizations_block_shut_account();
+
+create or replace function public.student_side_ok()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select not public.is_business_account(auth.uid()) and not public.organization_account_closed(auth.uid());
+$$;
+
+create or replace function public.block_business_social_writes()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if public.is_business_account(auth.uid()) then
+    raise exception 'Business accounts post listings and deals from the business portal; the student side is for students.'
+      using errcode = '42501';
+  end if;
+  if public.organization_account_closed(auth.uid()) then
+    raise exception 'Your organization''s account opens once its owner accepted and UniBuzz staff approved it.'
+      using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+
+create or replace function public.organization_role(p_org uuid)
+returns text
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce(
+    (select 'owner' from public.organizations o where o.id = p_org and o.account_id = auth.uid()),
+    (select m.role from public.organization_members m where m.organization_id = p_org and m.user_id = auth.uid())
+  );
+$$;
+
+create or replace function public.organization_upload_ok(p_bucket text, p_name text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select auth.uid() is not null
+    and p_bucket = 'uploads'
+    and array_length(storage.foldername(p_name), 1) = 2
+    and (storage.foldername(p_name))[1] = 'organizations'
+    and (storage.foldername(p_name))[2] = auth.uid()::text
+    and public.role_of(auth.uid()) = 'organization'
+    and public.account_confirmed(auth.uid())
+    and (select count(*) from storage.objects o
+         where o.bucket_id = 'uploads' and o.name like 'organizations/' || auth.uid()::text || '/%') < 20;
+$$;
+
+drop function if exists public.organization_accounts_to_open();
+drop function if exists public.organization_account_approve(uuid, text);
+drop function if exists public.organization_account_code();
+drop function if exists public.organization_account_shut(uuid, uuid);
+drop function if exists public.organization_password_changed();
+drop function if exists public.organization_session_shut();
+drop function if exists public.organization_account_unapproved(uuid);
+drop function if exists public.organization_password_typed_since(timestamptz);
+drop function if exists public.organization_password_print(uuid);
+drop table if exists public.organization_account_access;
 
 drop function if exists public.organization_transfer_start(uuid, text);
 drop function if exists public.organization_transfer_approve(uuid);

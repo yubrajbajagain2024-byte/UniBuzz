@@ -79,6 +79,13 @@ export async function refuseReadingOrganization(): Promise<void> {
 /** Redirects to the login page (remembering where to come back to) when signed out. */
 export async function requireUser(nextPath = "/"): Promise<User> {
   const user = await getCurrentUser();
-  if (!user) redirect(`/login?next=${encodeURIComponent(nextPath)}`);
+  // A token that still checks out with no user behind it: the session was ended on the server. The login page would
+  // send it straight back here (the proxy goes by the token), so it goes where the session can be forgotten first.
+  if (!user) redirect((await getSignedInUserId()) ? sessionEndedPath(nextPath) : `/login?next=${encodeURIComponent(nextPath)}`);
   return user;
+}
+
+/** The address that forgets a session Supabase Auth no longer knows, then shows the login page (app/auth/ended). */
+export function sessionEndedPath(nextPath = "/"): string {
+  return nextPath === "/" ? "/auth/ended" : `/auth/ended?next=${encodeURIComponent(nextPath)}`;
 }

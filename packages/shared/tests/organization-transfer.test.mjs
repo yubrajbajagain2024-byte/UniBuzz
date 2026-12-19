@@ -23,7 +23,7 @@ register(
 const t = await import("../src/organization-transfer.ts");
 const { PASSWORD_AGAIN_REFUSED, ORGANIZATION_EMAIL_HELD, authErrorMessage } = await import("../src/auth.ts");
 const { confirmPasswordAgain } = await import("../src/queries/auth.ts");
-const { requestOwnershipTransferCode, confirmOwnershipTransferCode, acceptOwnershipTransfer } = await import("../src/queries/events.ts");
+const { requestOwnershipTransferCode, confirmOwnershipTransferCode, acceptOwnershipTransfer, requestOrganizationAccountCode, approveOrganizationAccountPassword, listOrganizationAccountsToOpen } = await import("../src/queries/events.ts");
 
 test("the three confirmations come in one order: the owner, the code, the new owner", () => {
   assert.deepEqual(t.OWNERSHIP_TRANSFER_STEPS.map((s) => s.step), ["owner", "code", "new_owner"]);
@@ -165,4 +165,71 @@ test("Auth is asked to email the code only after the database counted the reques
 
 test("the database's refusal to move an organization's address during a change of owner is answered in the person's words", () => {
   assert.equal(authErrorMessage("Your organization's email address cannot change while a change of owner is waiting. Finish or cancel that first."), ORGANIZATION_EMAIL_HELD);
+});
+
+test("a closed account reads why it is closed and the one thing it can do", () => {
+  // After the owner changed, with no password yet: nothing to type, the way to set one.
+  const none = t.organizationAccountClosed({ why: "owner_changed", has_password: false });
+  assert.match(none.title, /its owner changed/);
+  assert.equal(none.action, null);
+  assert.equal(none.button, null);
+  assert.match(none.steps[0], /Forgot password/);
+  assert.match(none.body, /Nothing was lost/);
+  // With a new password: it is typed for a code, and the owner approves with their own password in their own account.
+  const set = t.organizationAccountClosed({ why: "owner_changed", has_password: true });
+  assert.equal(set.action, "code");
+  assert.match(set.steps.join(" "), /in their own UniBuzz account, with their own password/);
+  // A later change of password closes it the same way, and says so.
+  const changed = t.organizationAccountClosed({ why: "password_changed", has_password: true });
+  assert.match(changed.title, /its password changed/);
+  assert.equal(changed.action, "code");
+  // Approved, in a session that did not type the password since: the password alone, no steps.
+  const again = t.organizationAccountClosed({ why: "sign_in", has_password: true });
+  assert.equal(again.action, "open");
+  assert.deepEqual(again.steps, []);
+  assert.equal(t.formatAccountCode("12345678"), "1234 5678");
+  assert.equal(t.formatAccountCode("1234"), "1234");
+});
+
+test("the code's and the approval's answers are told apart, and only a shown code or an approval reads as done", () => {
+  assert.deepEqual(["code", "open", "sign_in", "wait", "no_password"].map((status) => t.organizationAccountCodeMessage({ status }).ok), [true, true, false, false, false]);
+  assert.match(t.organizationAccountCodeMessage({ status: "code", minutes: 10 }).text, /good for 10 minutes, and approves this password alone/);
+  assert.match(t.organizationAccountCodeMessage({ status: "wait", seconds: 1 }).text, /Wait 1 second /);
+  assert.match(t.organizationAccountCodeMessage({ status: "no_password" }).text, /Forgot password/);
+  assert.deepEqual(["approved", "open", "wrong", "no_code"].map((status) => t.organizationAccountApproveMessage({ status }).ok), [true, true, false, false]);
+  assert.match(t.organizationAccountApproveMessage({ status: "wrong", left: 1 }).text, /1 try left/);
+  assert.match(t.organizationAccountApproveMessage({ status: "no_code" }).text, /password changed since/);
+  // The owner is told what to do, and that a password they did not set is not theirs to approve.
+  const mine = t.organizationAccountToOpenCard({ name: "Robotics Club", why: "owner_changed" });
+  assert.match(mine.title, /Robotics Club's account is closed/);
+  assert.equal(mine.steps.length, 3);
+  assert.match(mine.body, /change that mailbox's password first/);
+  assert.match(t.organizationAccountToOpenCard({ name: "Robotics Club", why: "password_changed" }).body, /If you did not change it, do nothing/);
+  // The acceptance says the account is closed, so the new owner is not surprised by it.
+  assert.match(t.ownershipTransferMessage({ status: "completed" }).text, /account is closed until you give it a new password/);
+});
+
+test("the password is typed to Auth before the database is asked, and a wrong one asks the database nothing", async () => {
+  const seen = [];
+  const client = (answer, signIn = { error: null }) => ({
+    rpc: async (name, args) => { seen.push([name, args]); return { data: answer, error: null }; },
+    auth: {
+      getUser: async () => ({ data: { user: { email: "robotics@txstate.edu" } }, error: null }),
+      signInWithPassword: async (args) => { seen.push(["signIn", args.email]); return signIn; },
+    },
+  });
+  assert.deepEqual(await requestOrganizationAccountCode(client({ status: "code", code: "12345678", minutes: 10 }), "new-pass-1"), { status: "code", code: "12345678", minutes: 10 });
+  assert.deepEqual(seen.map((c) => c[0]), ["signIn", "organization_account_code"]);
+  seen.length = 0;
+  await assert.rejects(() => requestOrganizationAccountCode(client({ status: "code" }, { error: { message: "Invalid login credentials", code: "invalid_credentials" } }), "old-pass"), { message: PASSWORD_AGAIN_REFUSED });
+  assert.deepEqual(seen.map((c) => c[0]), ["signIn"], "the database was asked after a wrong password");
+  seen.length = 0;
+  assert.deepEqual(await approveOrganizationAccountPassword(client({ status: "approved" }), "o1", " 1234 5678 ", "owner-pass"), { status: "approved" });
+  assert.deepEqual(seen, [["signIn", "robotics@txstate.edu"], ["organization_account_approve", { p_org: "o1", p_code: "12345678" }]]);
+  seen.length = 0;
+  await assert.rejects(() => approveOrganizationAccountPassword(client({ status: "approved" }, { error: { message: "Invalid login credentials", code: "invalid_credentials" } }), "o1", "12345678", "nope"), { message: PASSWORD_AGAIN_REFUSED });
+  assert.deepEqual(seen.map((c) => c[0]), ["signIn"]);
+  // A database from before the migration lists nothing to open, instead of failing the organization's page.
+  assert.deepEqual(await listOrganizationAccountsToOpen({ rpc: async () => ({ data: null, error: { code: "PGRST202", message: "Could not find the function" } }) }), []);
+  assert.deepEqual(await listOrganizationAccountsToOpen({ rpc: async () => ({ data: [{ id: "o1", name: "Robotics Club", why: "owner_changed" }], error: null }) }), [{ id: "o1", name: "Robotics Club", why: "owner_changed" }]);
 });

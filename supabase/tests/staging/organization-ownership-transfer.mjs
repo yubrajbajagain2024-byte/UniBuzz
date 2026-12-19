@@ -10,8 +10,11 @@
 // is the one the database checks (the code is read from the caught email, compared with Auth's stored form of it, and
 // taken once). Around those, as the apps would ask: the three confirmations in their order, a second request and a
 // second request within the hour refused, the address held meanwhile, the owner changing at once with the previous
-// owner's rights gone and the organization's event, follower and editor kept; a request started by the owner from
-// their own account; cancelled by each of its three parties; run out, on a step and by the sweep; a new owner who is
+// owner's rights gone and the organization's event, follower and editor kept; the organization's account closed by
+// the change, through Auth itself (the password it had and its session's renewal refused, the token it still holds
+// reading and changing nothing, a new password set by a recovery link opening nothing until the new owner approves it
+// with the code the account shows and their own password, a later reset closing it again); a request started by the
+// owner from their own account; cancelled by each of its three parties; run out, on a step and by the sweep; a new owner who is
 // no longer verified when they accept; an owner whose account was deleted, approved by staff with a written reason
 // and for no owner who can approve; every step in the audit log, read through the Master Admin Portal's feed; then
 // the rollback (the public schema as it was, object by object) and 89 again. Everything made is deleted at the end
@@ -21,7 +24,9 @@
 // mail: one email, the code of the first change of owner, sent only while staging's mail is caught by the sandbox
 // (scripts/mail-sandbox.mjs) and read back from it (MAILTRAP_API_TOKEN and MAILTRAP_SANDBOX_ID; without them the code
 // is found from Auth's stored form of it, by trying every code). The later requests count a code the same way and
-// are given Auth's record by hand, in the form the first one proved, so they send nothing. That the address is held
+// are given Auth's record by hand, in the form the first one proved, so they send nothing. The account's new passwords
+// are set in sessions from recovery links made with the admin API (no email); where the project emails a notice of
+// every changed password, those steps take the sandbox's turn first or are reported as skipped. That the address is held
 // while a request waits is asked of Auth's table itself; the same asked through Auth sends the change's emails before
 // the database is asked (two at once where both addresses confirm), so that step runs only where the sandbox's plan
 // takes them and is reported as skipped otherwise.
@@ -63,9 +68,9 @@ const ROLLBACK = "supabase/rollbacks/20261223000000_organization_ownership_trans
 const NEEDS = "20261216000000_organization_accounts.sql";
 const S = (rel) => import(new URL(`packages/shared/src/${rel}`, ROOT));
 const {
-  acceptOwnershipTransfer, approveOwnershipTransfer, cancelOwnershipTransfer, confirmOwnershipTransferCode, createEvent, getEvent, getOrganizationAccount,
-  getOrganizationWithOwner, listHandoverInvitations, listOrganizationMembers, requestOwnershipTransferCode, respondToOrganizationOwnership,
-  setOrganizationAccountOwner, startOwnershipTransfer, toggleOrganizationFollow, withdrawOrganizationHandover,
+  acceptOwnershipTransfer, approveOrganizationAccountPassword, approveOwnershipTransfer, cancelOwnershipTransfer, confirmOwnershipTransferCode, createEvent, getEvent,
+  getOrganizationAccount, getOrganizationWithOwner, listHandoverInvitations, listOrganizationAccountsToOpen, listOrganizationMembers, requestOrganizationAccountCode,
+  requestOwnershipTransferCode, respondToOrganizationOwnership, setOrganizationAccountOwner, startOwnershipTransfer, toggleOrganizationFollow, withdrawOrganizationHandover,
 } = await S("queries/events.ts");
 const { confirmPasswordAgain } = await S("queries/auth.ts");
 const { PASSWORD_AGAIN_REFUSED } = await S("auth.ts");
@@ -175,13 +180,50 @@ async function codeByHand(code = "31415926") {
   await sql(`update auth.users set reauthentication_token = ${lit(stored(ORG_EMAIL, code))}, reauthentication_sent_at = now() where id = ${lit(org.id)}`);
   return code;
 }
+/** A client that carries one access token and nothing else: what a browser left signed in still holds. */
+const holding = (token) => createClient(URL_, ANON, { ...opts, global: { headers: { Authorization: `Bearer ${token}` } } });
+/** A session of the organization's account from a recovery link (made with the admin API: no email), as its mailbox gives one. */
+async function byRecoveryLink() {
+  const link = await admin.auth.admin.generateLink({ type: "recovery", email: ORG_EMAIL });
+  if (link.error) throw new Error(`the recovery link: ${link.error.message}`);
+  const c = createClient(URL_, ANON, opts);
+  const signedIn = await c.auth.verifyOtp({ type: "recovery", token_hash: link.data.properties.hashed_token });
+  if (signedIn.error) throw new Error(`the recovery sign-in: ${signedIn.error.message}`);
+  return c;
+}
+const newPassword = () => `Re-${run}-${Math.random().toString(36).slice(2, 10)}!`;
+/** Where the organization's account stands, as its own session reads it. */
+const standing = async (c) => { const a = await getOrganizationAccount(c); return { open: a?.open, shut: a?.access?.shut, why: a?.access?.why, has_password: a?.access?.has_password }; };
+const accountAudited = (action) => val(`select count(*)::int from public.audit_log where target_type = 'organization' and target_id = ${lit(orgId)} and action = ${lit(`organization.account_${action}`)}`);
+/**
+ * The account's owner opens it after a change of owner, as the apps do: a new password in a recovery session, typed
+ * again for the code (a second after it was set: a session's record of a password is in whole seconds), the owner's
+ * approval with their own password, and the password once more. `org.c` is the account's open session afterwards.
+ */
+async function reopenAccount(owner) {
+  const c = await byRecoveryLink();
+  const password = newPassword();
+  const set = await c.auth.updateUser({ password });
+  if (set.error) throw new Error(`setting the account's password: ${set.error.message}`);
+  await sleep(2100);
+  let shown = await requestOrganizationAccountCode(c, password);
+  if (shown.status === "wait") { await sleep((shown.seconds + 1) * 1000); shown = await requestOrganizationAccountCode(c, password); }
+  expect(shown.status === "code", `the account's code: ${shown.status}`);
+  const approved = await approveOrganizationAccountPassword(owner.c, orgId, shown.code, owner.password);
+  expect(approved.status === "approved", `the owner's approval: ${JSON.stringify(approved)}`);
+  await sleep(1100);
+  await confirmPasswordAgain(c, password);
+  expect((await getOrganizationAccount(c)).open === true, "the account did not open");
+  org.c = c;
+  org.password = password;
+}
 /** The owner types their password again, as the apps do before the approval, and approves. */
 async function approveAs(owner) {
   await confirmPasswordAgain(owner.c, owner.password);
   return approveOwnershipTransfer(owner.c, orgId);
 }
 
-let ann, bob, cara, staff, org, orgId, annName, bobName, caraName, eventId, proven = false;
+let ann, bob, cara, staff, org, orgId, annName, bobName, caraName, eventId, proven = false, stale = null, notices = false;
 try {
   // --- The state production has, and 89 on top of it ----------------------------------------------------------------------------
   await check("three students of one campus, a staff admin past the second factor, and an organization account that is open: Ann its owner, an event, a follower and an editor", async () => {
@@ -199,6 +241,9 @@ try {
     eventId = (await createEvent(org.c, eventFormSchema.parse({ title: `Transfer rehearsal ${run}`, startsAt: new Date(Date.now() + 864e5).toISOString(), category: "tech", allDay: "" }))).id;
     await toggleOrganizationFollow(cara.c, cara.id, orgId);
     await sql(`insert into public.organization_members (organization_id, user_id, role) values (${lit(orgId)}, ${lit(cara.id)}, 'editor') on conflict do nothing`);
+    // A phone the account is signed in on, for what a change of owner takes away with its sessions.
+    const phone = await org.c.from("device_push_tokens").insert({ user_id: org.id, token: `st-own-${run}`, platform: "ios" });
+    if (phone.error) throw new Error(`the account's push token: ${phone.error.message}`);
     expect((await ownerSeen()) === ann.id, "Ann is not shown as its owner");
   });
 
@@ -207,12 +252,20 @@ try {
     await apply();
     console.log(`    applied in ${Date.now() - started - 3000} ms`);
     expect(await applied(MIGRATION), "not recorded");
-    const api = ["organization_transfer_start(uuid, text)", "organization_transfer_approve(uuid)", "organization_transfer_code_request()", "organization_transfer_code_confirm(text)", "organization_transfer_accept(uuid)", "organization_transfer_cancel(uuid)"];
-    const inner = ["organization_recent_password()", "organization_owner_cannot_approve(uuid)", "organization_transfer_may_own(uuid)", "organization_transfer_check(uuid)", "organization_transfers_sweep()"];
+    const api = ["organization_transfer_start(uuid, text)", "organization_transfer_approve(uuid)", "organization_transfer_code_request()", "organization_transfer_code_confirm(text)", "organization_transfer_accept(uuid)", "organization_transfer_cancel(uuid)",
+      "organization_account_code()", "organization_account_approve(uuid, text)", "organization_accounts_to_open()"];
+    const inner = ["organization_recent_password()", "organization_owner_cannot_approve(uuid)", "organization_transfer_may_own(uuid)", "organization_transfer_check(uuid)", "organization_transfers_sweep()",
+      "organization_account_shut(uuid, uuid)", "organization_password_print(uuid)", "organization_account_unapproved(uuid)", "organization_password_typed_since(timestamp with time zone)"];
     const g = (await sql(`select ${api.map((f, i) => `has_function_privilege('anon', 'public.${f}', 'execute') as a${i}, has_function_privilege('authenticated', 'public.${f}', 'execute') as s${i}`).join(", ")}, ${inner.map((f, i) => `has_function_privilege('authenticated', 'public.${f}', 'execute') as h${i}`).join(", ")}`))[0];
     expect(api.every((_, i) => g[`a${i}`] === false && g[`s${i}`] === true) && inner.every((_, i) => g[`h${i}`] === false), JSON.stringify(g));
     const out = await createClient(URL_, ANON, opts).rpc("organization_transfer_accept", { p_org: orgId });
     expect(out.error, "signed out, the call was answered");
+    expect((await bob.c.from("organization_account_access").select("account_id")).error, "the account's record answers the API");
+    const onAuth = await val("select count(*)::int from pg_trigger where not tgisinternal and tgrelid = 'auth.users'::regclass and tgname in ('organization_password_changed', 'organization_account_keep')");
+    const onStorage = await val("select count(*)::int from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname = 'objects_organization_shut_delete'");
+    expect(onAuth === 2 && onStorage === 1, `on Auth's table: ${onAuth} of 2 triggers; on Storage's: ${onStorage} of 1 policy`);
+    // An organization that never changed its owner is as it was: no record, and its account open.
+    expect((await val("select count(*)::int from public.organization_account_access")) === 0 && (await getOrganizationAccount(org.c)).open === true && (await getOrganizationAccount(org.c)).access == null, "89 closed an account whose owner never changed");
     if (await val("select to_regclass('cron.job') is not null")) {
       const job = (await sql("select schedule, active from cron.job where jobname = 'organization-transfers-sweep'"))[0];
       expect(job?.schedule === "*/10 * * * *" && job.active === true, `the sweep's job: ${JSON.stringify(job)}`);
@@ -340,8 +393,111 @@ try {
     const edit = await ann.c.from("organizations").update({ description: "Ann was here" }).eq("id", orgId).select("id");
     expect((edit.error || edit.data.length === 0) && (await val(`select description from public.organizations where id = ${lit(orgId)}`)) === "A rehearsal.", "the previous owner still edits it");
     await rejects(respondToOrganizationOwnership(ann.c, orgId, false), ".");
-    expect((await waiting()) === 0 && (await getOrganizationAccount(org.c)).open === true && (await getOrganizationAccount(org.c)).next_owner === null, "a request still waits, or the account closed");
+    expect((await waiting()) === 0, "a request still waits");
     expect((await told(ann, "completed")) === 1 && (await told(bob, "completed")) === 1 && (await audited("complete")) === 1, "its two people were not told, or it was not audited");
+  });
+
+  // --- The organization's account after the change ------------------------------------------------------------------------------------
+  await check("the change closed the organization's account in the same moment: Auth refuses the password it had and its session's renewal, its sessions and its phone's token are gone, and the token a browser still holds reads and changes nothing of it", async () => {
+    const row = (await sql(`select (select encrypted_password is null from auth.users where id = ${lit(org.id)}) as no_password, (select count(*)::int from auth.sessions where user_id = ${lit(org.id)}) as sessions,
+      (select count(*)::int from public.device_push_tokens where user_id = ${lit(org.id)}) as phones, (select count(*)::int from public.notifications where user_id = ${lit(org.id)}) as notices,
+      (select metadata ->> 'account_closed' from public.audit_log where target_id = ${lit(orgId)} and action = 'organization.transfer_complete' limit 1) as audited`))[0];
+    expect(row.no_password === true && row.sessions === 0 && row.phones === 0 && row.audited === "true" && row.notices >= 1, JSON.stringify(row));
+    const again = await createClient(URL_, ANON, opts).auth.signInWithPassword({ email: ORG_EMAIL, password: org.password });
+    expect(again.error && !again.data?.session, "Auth took the password the account had");
+    const token = (await org.c.auth.getSession()).data.session?.access_token;
+    expect(token, "the account's session was not kept by this script");
+    expect((await org.c.auth.refreshSession()).error, "the session it held was renewed");
+    stale = holding(token);
+    const state = await getOrganizationAccount(stale);
+    expect(state.open === false && state.access?.shut === true && state.access.why === "owner_changed" && state.access.has_password === false && state.next_owner === null, JSON.stringify(await standing(stale)));
+    // What it read a moment ago: its notices, another person's profile, the feed. Now nothing.
+    for (const [table, filter] of [["notifications", (q) => q.eq("user_id", org.id)], ["profiles", (q) => q.eq("id", cara.id)], ["feed_posts", (q) => q], ["conversations", (q) => q], ["device_push_tokens", (q) => q]]) {
+      const read = await filter(stale.from(table).select("id")).limit(3);
+      expect(read.error || read.data.length === 0, `it still reads ${table}: ${read.data?.length} rows`);
+    }
+    // And changes nothing: its details, a new event, a new change of owner, its own deletion.
+    const edit = await stale.from("organizations").update({ description: "The previous owner was here" }).eq("id", orgId).select("id");
+    expect((edit.error || edit.data.length === 0) && (await val(`select description from public.organizations where id = ${lit(orgId)}`)) === "A rehearsal.", "the session it held still edits the organization");
+    await rejects(createEvent(stale, eventFormSchema.parse({ title: `After the change ${run}`, startsAt: new Date(Date.now() + 2 * 864e5).toISOString(), category: "tech", allDay: "" })), ".");
+    await rejects(setOrganizationAccountOwner(stale, annName), "closed until its owner approves");
+    await rejects(rpc(stale, "delete_my_account"), ".");
+    expect((await val(`select count(*)::int from auth.users where id = ${lit(org.id)}`)) === 1 && (await val(`select count(*)::int from public.events where organization_id = ${lit(orgId)}`)) === 1, "the account or an event changed");
+    // Only the new owner is told the account waits; the previous owner approves nothing.
+    const mine = await listOrganizationAccountsToOpen(bob.c);
+    expect(mine.length === 1 && mine[0].id === orgId && mine[0].why === "owner_changed" && mine[0].has_password === false && mine[0].code_waiting === false, JSON.stringify(mine));
+    expect((await listOrganizationAccountsToOpen(ann.c)).length === 0 && (await listOrganizationAccountsToOpen(cara.c)).length === 0, "someone else is told the account waits for them");
+    await rejects(rpc(ann.c, "organization_account_approve", { p_org: orgId, p_code: "12345678" }), "not yours");
+  });
+  // Where the project emails a notice of every changed password, setting one sends an email: the sandbox's turn first.
+  notices = (await mgmt("GET", `/v1/projects/${REF}/config/auth`)).mailer_notifications_password_changed_enabled === true;
+  const passwordTurn = async (n) => (!notices ? { ok: true } : mail.ok ? mailTurn(n) : mail);
+  const OPENS = "a new password alone opens nothing: set in a session from the mailbox's recovery link, Auth's change is recorded, that session and a password's are still closed, the code is given only for the password typed, and only the new owner's approval (the code, with their own password) opens the account, to a session that types it afterwards";
+  const opensTurn = await passwordTurn(1);
+  if (!opensTurn.ok) skip(OPENS, opensTurn.why);
+  else await check(OPENS, async () => {
+    const c = await byRecoveryLink();
+    expect(JSON.stringify(await standing(c)) === JSON.stringify({ open: false, shut: true, why: "owner_changed", has_password: false }), `the link's session: ${JSON.stringify(await standing(c))}`);
+    const password = newPassword();
+    const set = await c.auth.updateUser({ password });
+    if (set.error) throw new Error(`setting the password: ${set.error.message}`);
+    const kept = (await sql(`select password_seen is not null and password_changed_at > now() - interval '1 minute' as seen, approved_password is null as unapproved from public.organization_account_access where account_id = ${lit(org.id)}`))[0];
+    expect(kept?.seen === true && kept.unapproved === true, `Auth's change of the password was not recorded: ${JSON.stringify(kept)}`);
+    expect(JSON.stringify(await standing(c)) === JSON.stringify({ open: false, shut: true, why: "owner_changed", has_password: true }), `after the password was set: ${JSON.stringify(await standing(c))}`);
+    // The link's session never typed the password: no code for it.
+    const untyped = await c.rpc("organization_account_code");
+    expect(isPasswordNeededAgain(untyped.error), `the link's session was answered: ${JSON.stringify(untyped.data ? { status: untyped.data.status } : untyped.error?.message)}`);
+    await sleep(2100);
+    expect((await refusal(requestOrganizationAccountCode(c, `not-${password}`))).message === PASSWORD_AGAIN_REFUSED, "a wrong password was not refused by Auth");
+    const shown = await requestOrganizationAccountCode(c, password);
+    expect(shown.status === "code" && /^\d{8}$/.test(shown.code ?? "") && shown.minutes === 10, `the code: ${shown.status}`);
+    expect((await requestOrganizationAccountCode(c, password)).status === "wait", "a second code at once");
+    expect((await standing(c)).open === false, "a password's session opened the account before the owner approved");
+    const waits = (await listOrganizationAccountsToOpen(bob.c))[0];
+    expect(waits?.has_password === true && waits.code_waiting === true, JSON.stringify(waits));
+    // Nobody but the owner approves, and not with a session that did not type their own password.
+    for (const other of [ann, cara]) await rejects(rpc(other.c, "organization_account_approve", { p_org: orgId, p_code: shown.code }), "not yours");
+    const link = await admin.auth.admin.generateLink({ type: "magiclink", email: bob.email });
+    const bobByLink = createClient(URL_, ANON, opts);
+    const linked = await bobByLink.auth.verifyOtp({ type: "magiclink", token_hash: link.data.properties.hashed_token });
+    if (linked.error) throw new Error(`the owner's one-time sign-in: ${linked.error.message}`);
+    expect(isPasswordNeededAgain((await bobByLink.rpc("organization_account_approve", { p_org: orgId, p_code: shown.code })).error), "the owner's one-time-link session approved");
+    const miss = await approveOrganizationAccountPassword(bob.c, orgId, String((Number(shown.code) + 1) % 1e8).padStart(8, "0"), bob.password);
+    expect(miss.status === "wrong" && miss.left === 4, JSON.stringify(miss));
+    const approved = await approveOrganizationAccountPassword(bob.c, orgId, shown.code, bob.password);
+    expect(approved.status === "approved", JSON.stringify(approved));
+    // The session that showed the code is from before the approval: the password once more.
+    expect(JSON.stringify(await standing(c)) === JSON.stringify({ open: false, shut: true, why: "sign_in", has_password: true }), `after the approval: ${JSON.stringify(await standing(c))}`);
+    await sleep(1100);
+    await confirmPasswordAgain(c, password);
+    expect(JSON.stringify(await standing(c)) === JSON.stringify({ open: true, shut: false, why: "sign_in", has_password: true }), `after typing the approved password: ${JSON.stringify(await standing(c))}`);
+    expect((await listOrganizationAccountsToOpen(bob.c)).length === 0 && (await standing(stale)).open === false, "the account still waits for its owner, or the session from before the change opened");
+    org.c = c;
+    org.password = password;
+    const mine = await org.c.from("notifications").select("id").eq("user_id", org.id).limit(3);
+    expect(!mine.error && mine.data.length >= 1 && (await getEvent(org.c, eventId))?.id === eventId, "the opened account does not read its own notices or event");
+    expect((await accountAudited("code")) >= 1 && (await accountAudited("code_wrong")) === 1 && (await accountAudited("open")) === 1, "the code, the wrong code or the approval is not in the audit log");
+  });
+  const AGAIN = "the mailbox alone never opens it again: a recovery link's session is closed, a password it sets closes the account for every session until the owner approves one, the organization stays as it was for everyone else meanwhile, and the owner opens it with a password of his own";
+  const againTurn = org.c && stale && (await standing(org.c).catch(() => ({}))).open === true ? await passwordTurn(2) : { ok: false, why: "the account was not opened before it" };
+  if (!againTurn.ok) {
+    skip(AGAIN, againTurn.why);
+    // What follows needs the account open: opened here when the step above could not run for the mail's sake alone.
+    if (notices && (await passwordTurn(1)).ok) await reopenAccount(bob);
+  } else await check(AGAIN, async () => {
+    const good = org.c;
+    const c = await byRecoveryLink();
+    expect(JSON.stringify(await standing(c)) === JSON.stringify({ open: false, shut: true, why: "sign_in", has_password: true }), `the link's session: ${JSON.stringify(await standing(c))}`);
+    await rejects(setOrganizationAccountOwner(c, annName), "closed until its owner approves");
+    const set = await c.auth.updateUser({ password: newPassword() });
+    if (set.error) throw new Error(`setting a password from the link: ${set.error.message}`);
+    expect(JSON.stringify(await standing(good)) === JSON.stringify({ open: false, shut: true, why: "password_changed", has_password: true }), `the account's own session after the reset: ${JSON.stringify(await standing(good))}`);
+    expect((await listOrganizationAccountsToOpen(bob.c))[0]?.why === "password_changed", "the owner is not told the password changed");
+    await rejects(setOrganizationAccountOwner(good, annName), "closed until its owner approves");
+    const o = await getOrganizationWithOwner(cara.c, { id: orgId });
+    expect(o?.owner?.id === bob.id && o.verified === true && (await getEvent(cara.c, eventId))?.id === eventId, "the organization changed for a student while its account was closed");
+    await reopenAccount(bob);
+    expect((await standing(good)).open === false && (await standing(c)).open === false && (await standing(stale)).open === false, "a session from before the owner's approval opened");
   });
 
   // --- The limits around it ----------------------------------------------------------------------------------------------------------
@@ -428,6 +584,8 @@ try {
     expect(confirmed.status === "confirmed", JSON.stringify(confirmed));
     const done = await acceptOwnershipTransfer(ann.c, orgId);
     expect(done.status === "completed" && (await ownerSeen()) === ann.id, JSON.stringify(done));
+    // Closed again by this change, for the session that confirmed the code a moment ago too.
+    expect(JSON.stringify(await standing(holding((await org.c.auth.getSession()).data.session.access_token))) === JSON.stringify({ open: false, shut: true, why: "owner_changed", has_password: false }), "the account stayed open after staff's approval led to a change of owner");
     const log = (await sql(`select actor_id, actor_role, reason, metadata ->> 'cause' as cause from public.audit_log where target_id = ${lit(orgId)} and action = 'organization.transfer_staff_approve'`))[0];
     expect(log?.actor_id === staff.id && log.reason === reason && log.cause === "deleted", JSON.stringify(log));
     expect(eventHost(await getEvent(cara.c, eventId)).runBy?.id === ann.id, "its event does not name the new owner");
@@ -443,12 +601,18 @@ try {
   });
 
   // --- The rollback ------------------------------------------------------------------------------------------------------------------
-  await check("the rollback leaves the public schema as it was, object by object, with a request waiting when it runs; the organization and its owner stay", async () => {
+  await check("the rollback leaves the public schema as it was, object by object, with a request waiting when it runs, and takes its triggers off Auth's table and its policy off Storage's; the organization and its owner stay", async () => {
+    // The last change of owner closed the account: its owner opens it first (where a changed password is emailed, in the sandbox's turn).
+    const turn = !notices ? { ok: true } : mail.ok ? await mailTurn(1) : mail;
+    if (!turn.ok) throw new Error(`the account could not be opened before the rollback: ${turn.why}`);
+    await reopenAccount(ann);
     await hourPassed();
     await setOrganizationAccountOwner(org.c, caraName);
     await rollBack();
     const changed = diffCatalogs(original, await catalog(sql));
     expect(changed.length === 0, changed.slice(0, 8).join("; "));
+    const left = await val("select (select count(*) from pg_trigger where not tgisinternal and tgrelid = 'auth.users'::regclass and tgname in ('organization_password_changed', 'organization_account_keep'))::int + (select count(*) from pg_policies where schemaname = 'storage' and policyname = 'objects_organization_shut_delete')::int");
+    expect(left === 0, `${left} of its triggers and policies outside public are left`);
     expect(!(await applied(MIGRATION)) && (await waiting()) === 0, "still recorded, or a request of the new kind was left");
     if (await val("select to_regclass('cron.job') is not null")) expect((await val("select count(*)::int from cron.job where jobname = 'organization-transfers-sweep'")) === 0, "the sweep's job is still scheduled");
     expect((await ownerSeen()) === ann.id && (await getOrganizationAccount(org.c)).open === true, "the organization lost its owner or closed");
@@ -481,7 +645,8 @@ try {
     // Staging's own: the media queue and the day's activity counts pg_cron adds grow by themselves; _migrations holds
     // 89's row while it is applied.
     const growsAlone = ["media_jobs", "platform_activity_daily", "_migrations"];
-    const drift = Object.entries(after).filter(([t, n]) => !growsAlone.includes(t) && n !== expected[t]).map(([t, n]) => `${t}: ${expected[t]} → ${n}`);
+    // A table 89 made (the accounts' record) is not in the start's counts: it must be empty once the accounts are gone.
+    const drift = Object.entries(after).filter(([t, n]) => !growsAlone.includes(t) && n !== (expected[t] ?? 0)).map(([t, n]) => `${t}: ${expected[t] ?? 0} → ${n}`);
     console.log(`    ${Object.values(kept).reduce((a, b) => a + b, 0)} log rows of this run stay (append-only)`);
     expect(drift.length === 0, drift.join(", "));
   });

@@ -2,9 +2,17 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { OWNERSHIP_TRANSFER_OWNER_INTRO, ownershipCardForNewOwner, ownershipCardForOwner, type OrganizationHandoverInvitation } from "@apartment-book/shared";
+import {
+  OWNERSHIP_TRANSFER_OWNER_INTRO,
+  organizationAccountToOpenCard,
+  ownershipCardForNewOwner,
+  ownershipCardForOwner,
+  type OrganizationAccountToOpen,
+  type OrganizationHandoverInvitation,
+} from "@apartment-book/shared";
 import {
   acceptOwnershipTransferAction,
+  approveOrganizationAccountAction,
   approveOwnershipTransferAction,
   cancelOwnershipTransferAction,
   startOwnershipTransferAction,
@@ -79,6 +87,59 @@ export function OwnershipRequest({ organizationId, name, request, endsIn }: { or
       </div>
       <Said said={said} />
     </div>
+  );
+}
+
+/**
+ * For the owner, from their own account, while the organization's account is closed (migration 89): after they became
+ * the owner, and after any later change of its password. The account opens with a password they approve here: the
+ * code the account shows for that password, and their own password typed again. A password they did not set is one
+ * they do not approve; the account then stays closed, and nothing of the organization's is lost.
+ */
+export function OrganizationAccountToOpenCard({ account }: { account: OrganizationAccountToOpen }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [said, setSaid] = useState<TransferActionResult | null>(null);
+  const [code, setCode] = useState("");
+  const [password, setPassword] = useState("");
+  const card = organizationAccountToOpenCard(account);
+  return (
+    <form
+      className="flex flex-col gap-3 rounded-2xl bg-amber-50 p-4 ring-1 ring-amber-200"
+      data-testid="organization-account-to-open"
+      data-why={account.why}
+      onSubmit={(e) => {
+        e.preventDefault();
+        start(async () => {
+          const result = await approveOrganizationAccountAction(account.id, code, password);
+          setSaid(result);
+          setPassword("");
+          if (result.ok) setCode("");
+          router.refresh();
+        });
+      }}
+    >
+      <p className="text-sm text-gray-900">
+        <span className="font-semibold">{card.title}.</span> {card.body}
+      </p>
+      <ol className="flex list-decimal flex-col gap-1 pl-5 text-sm text-gray-800">
+        {card.steps.map((step) => (
+          <li key={step}>{step}</li>
+        ))}
+      </ol>
+      <div className="flex flex-wrap items-end gap-2">
+        <Field label="Code from the organization's account" htmlFor="account-open-code" className="min-w-0 flex-1">
+          <Input id="account-open-code" inputMode="numeric" autoComplete="off" placeholder="1234 5678" maxLength={12} required value={code} onChange={(e) => setCode(e.target.value)} />
+        </Field>
+        <Field label="Your password" htmlFor="account-open-password" className="min-w-0 flex-1">
+          <Input id="account-open-password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+        </Field>
+        <Button type="submit" loading={pending} disabled={!password || code.replace(/\s+/g, "").length !== 8} data-testid="organization-account-approve">
+          Approve the password
+        </Button>
+      </div>
+      <Said said={said} />
+    </form>
   );
 }
 

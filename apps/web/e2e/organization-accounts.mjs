@@ -6,7 +6,10 @@
 // address, the new owner's acceptance), the sign-in address held meanwhile, the request cancelled by the organization,
 // declined by the person asked, cancelled by the owner in place and ended by staff, who are offered no approval for an
 // owner who can approve; then, while staging's mail is caught, a whole change of owner and one back, started by the
-// new owner from his own account. Staff approving in the place of an owner who cannot is not walked here: no browser
+// new owner from his own account. After each, the organization's account is closed: the browser it was signed in on
+// is sent to log in, the password it had is refused, a new password (set on the reset page) shows the closed panel
+// and a code instead of the account, and the account opens once the new owner typed that code with his own password
+// on the organization's page. Staff approving in the place of an owner who cannot is not walked here: no browser
 // deletes or deactivates an account (supabase/tests/organization-ownership-transfer.test.mjs covers it).
 //
 //   eval "$(node supabase/tests/staging/organization-e2e-accounts.mjs env)"       # after its `create`
@@ -20,8 +23,9 @@
 // 2026-12-16, and it streams a layout's redirect after the page's load event, which this script waits out anyway.
 // That build points at staging: build again before anything else uses `.next`.
 // The accounts come from supabase/tests/staging/organization-e2e-accounts.mjs (its state file); this script asks that
-// tool for the two things a browser cannot do on staging: the codes of a change of address (staging's mailer sends two
-// emails an hour and refuses made-up addresses) and an hour passing between two requests to hand over. Run it once
+// tool for the three things a browser cannot do on staging: the codes of a change of address (staging's mailer sends two
+// emails an hour and refuses made-up addresses), an hour passing between two requests to hand over, and the link of a
+// "Forgot password" email for the organization's account (made with the admin API, so no email is sent). Run it once
 // per `create`: it walks the account from closed to open and back. Screenshots go to e2e/screenshots/organization-accounts/.
 //
 // It ends with the owner stepping down, which closes the account again, and with what the organization posted on the
@@ -510,10 +514,12 @@ const approve = async () => {
  * Auth sends one such email a minute to an address, so a second code in this walk waits for that minute first.
  */
 let codeSentAt = 0;
+/** The address the organization signs in with by now, and its password (a change of owner takes the password away). */
+let signInAddress = A.org.email, accountPassword = A.org.password, resets = 0;
 const confirmCode = async () => {
   const page = await open(people.org, "/organization");
   // The address it signs in with by now: the university's one, where the change of address above went through.
-  const address = (await text(page)).includes(NEW_EMAIL) ? NEW_EMAIL : A.org.email;
+  const address = (signInAddress = (await text(page)).includes(NEW_EMAIL) ? NEW_EMAIL : A.org.email);
   const minute = codeSentAt + 65000 - Date.now();
   if (minute > 0) await page.waitForTimeout(minute);
   const sentAt = (codeSentAt = Date.now());
@@ -599,6 +605,90 @@ await check("staff are offered no approval for an owner who can approve, and end
   await shot(staff, "18-console-transfer-ended");
   await noLongerAsked("ended by staff");
 });
+/** The organization's account at the login page, with a password. Returns its page, wherever that landed. */
+const logInAccount = async (password) => {
+  const page = await open(people.org, "/login");
+  expect(path(page) === "/login", `the account's browser was not asked to log in: it is at ${path(page)}`);
+  await page.fill("#email", signInAddress);
+  await page.fill("#password", password);
+  await page.locator("button[type=submit]").first().click();
+  await page.waitForTimeout(3000);
+  return page;
+};
+/**
+ * After a change of owner: the account is closed, and its new owner opens it as a person would. The browser it was
+ * signed in on is at the login page and the password it had is refused; a new password is chosen on the reset page
+ * (reached by a one-time address from the account tool: what a "Forgot password" email links to, without the email);
+ * logging in with it shows the closed panel, which gives a code for that password; the owner types the code with
+ * their own password on the organization's page (a wrong code first); the account's password once more opens it.
+ */
+const openAccount = async (ownerKey, shots) => {
+  // The browser the account was signed in on: its session ended with the change.
+  const old = await logInAccount(accountPassword);
+  expect(path(old) === "/login" && /don't match|not right|Invalid|incorrect/i.test(await text(old)), `the password it had was not refused: ${path(old)}`);
+  if (shots) await shot(old, `${shots}-old-password`);
+  const owning = await open(await as(ownerKey), orgPage);
+  await tid(owning, "organization-account-to-open").waitFor();
+  expect(await tid(owning, "owner-transfer-open").count() === 0, "the owner is offered a new change of owner while the account is closed");
+  if (shots) await shot(owning, `${shots}-owner-card`);
+  // A new password, on the reset page.
+  const password = `Ob-${S.run}-${++resets}-${Math.random().toString(36).slice(2, 8)}!`;
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const reset = await ctx.newPage();
+  reset.setDefaultTimeout(45000);
+  reset.on("request", (r) => { if (r.url().includes(PRODUCTION)) production++; });
+  await reset.goto(tool("recover", BASE), { waitUntil: "load" });
+  await reset.waitForURL((u) => u.pathname === "/reset-password", { timeout: 30000 });
+  await reset.locator("#password").waitFor({ timeout: 30000 });
+  await reset.fill("#password", password);
+  await reset.fill("#confirm", password);
+  await reset.locator("button[type=submit]").first().click();
+  await reset.getByText("Your password is changed.").waitFor({ timeout: 30000 });
+  // The link's own session is not the account either: its page is the closed panel.
+  await open(reset, "/");
+  expect(path(reset) === "/organization", `the reset link's session landed on ${path(reset)}`);
+  await tid(reset, "organization-account-closed").waitFor();
+  await ctx.close();
+  // Logging in with the new password: the closed panel, never the account.
+  const page = await logInAccount(password);
+  await open(page, "/");
+  expect(path(page) === "/organization", `with a new password alone the account landed on ${path(page)}`);
+  const panel = tid(page, "organization-account-closed");
+  await panel.waitFor();
+  expect(await tid(page, "organization-handover").count() === 0 && await tid(page, "organization-email").count() === 0, "the closed account is offered its forms");
+  if (shots) await shot(page, `${shots}-closed`);
+  await page.fill("#account-closed-password", `not-${password}`);
+  await tid(page, "organization-account-closed-submit").click();
+  await tid(page, "organization-account-closed-said").getByText("That password is not right").waitFor();
+  expect(await tid(page, "organization-account-code").count() === 0, "a wrong password was given a code");
+  await page.fill("#account-closed-password", password);
+  await tid(page, "organization-account-closed-submit").click();
+  await tid(page, "organization-account-code").waitFor();
+  const code = (await tid(page, "organization-account-code").innerText()).replace(/\D/g, "");
+  expect(code.length === 8, `the code shown has ${code.length} digits`);
+  // The owner approves it from their own account: a wrong code first, then the right one.
+  await open(owning, orgPage);
+  await owning.fill("#account-open-code", String((Number(code) + 1) % 1e8).padStart(8, "0"));
+  await owning.fill("#account-open-password", A[ownerKey].password);
+  await tid(owning, "organization-account-approve").click();
+  await tid(owning, "transfer-said").getByText("That code is not right").waitFor();
+  await owning.fill("#account-open-code", code);
+  await owning.fill("#account-open-password", A[ownerKey].password);
+  await tid(owning, "organization-account-approve").click();
+  await tid(owning, "transfer-said").getByText("Approved").waitFor();
+  await tid(owning, "organization-account-to-open").waitFor({ state: "detached" });
+  if (shots) await shot(owning, `${shots}-approved`);
+  // The account's browser is from before the approval: the password once more, and it is the account again.
+  await open(page, "/");
+  expect(path(page) === "/organization" && (await tid(page, "organization-account-closed").getAttribute("data-why")) === "sign_in", "the browser that showed the code is the account without typing the approved password");
+  await page.fill("#account-closed-password", password);
+  await tid(page, "organization-account-closed-submit").click();
+  await tid(page, "organization-open").waitFor();
+  if (shots) await shot(page, `${shots}-open`);
+  await open(page, "/");
+  expect(path(page) === "/", `the opened account landed on ${path(page)}`);
+  accountPassword = password;
+};
 // A whole change of owner needs the code Auth emails to the organization's sign-in address: one email each.
 const WHOLE = "the three confirmations in order: the owner's password, the emailed code, then Bob accepts and is the owner at once";
 const BACK = "the new owner hands it back from his own account: asking with his password is his approval, the organization confirms a second code, and Ann accepts";
@@ -616,8 +706,14 @@ else await check(WHOLE, async () => {
   expect((await ownerShown()).includes(A.bob.username), "Bob is not shown as the owner");
   owner = "bob";
   const ann = await open(people.ann, orgPage);
-  expect(await tid(ann, "owner-step-down").count() === 0 && await tid(ann, "owner-transfer-open").count() === 0, "the previous owner still has an owner's buttons");
+  expect(await tid(ann, "owner-step-down").count() === 0 && await tid(ann, "owner-transfer-open").count() === 0 && await tid(ann, "organization-account-to-open").count() === 0, "the previous owner still has an owner's buttons");
   await shot(people.cara, "19-transfer-done");
+});
+const OPENED = "the change closed the organization's account: its browser is sent to log in and the password it had is refused; a new password alone shows the closed panel and a code; the new owner approves it with the code and his own password; the password once more opens the account";
+if (owner !== "bob") skip(OPENED, "the change of owner before it did not happen");
+else await check(OPENED, async () => {
+  await openAccount("bob", "19-account");
+  expect((await ownerShown()).includes(A.bob.username), "the owner changed while the account was opened");
 });
 const backTurn = owner === "bob" ? (mail.ok ? await mailTurn() : mail) : { ok: false, why: "the change of owner before it did not happen" };
 if (!backTurn.ok) skip(BACK, backTurn.why);
@@ -637,6 +733,8 @@ else await check(BACK, async () => {
   expect((await ownerShown()).includes(A.ann.username), "Ann is not the owner again");
   owner = "ann";
   await shot(people.cara, "19-transfer-back-done");
+  // Closed again by this change: Ann opens it, so the account is there for what follows.
+  await openAccount("ann", null);
 });
 
 // --- Tabs a student keeps open from before the closing ------------------------------------------------------------------------
