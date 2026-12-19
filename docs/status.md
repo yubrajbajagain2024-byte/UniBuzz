@@ -55,7 +55,7 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
 ## Open work, in priority order
 
 - **A secure change of an organization's owner: written, tested and rehearsed on staging; waits for the release**
-  (as of 2026-12-19 UTC; branch `organization-ownership-transfer`, **PR #PRNUMBER open, not merged**; migration 89
+  (as of 2026-12-19 UTC; branch `organization-ownership-transfer`, **PR #167 open, not merged**; migration 89
   not on production; [branches/organization-ownership-transfer.md](branches/organization-ownership-transfer.md)). The owner's brief of
   2026-12-18: started from the organization account or by the owner from their own account; three confirmations in
   order (the owner's approval with their password again, a single-use code emailed to the organization's registered

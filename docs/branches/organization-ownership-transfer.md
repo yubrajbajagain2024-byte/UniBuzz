@@ -1,6 +1,6 @@
 # `organization-ownership-transfer`
 
-Owner: Sunil. Branched from `main` at `69b8eb6` on 2026-12-18. **Pushed with PR #PRNUMBER open into `main` as of
+Owner: Sunil. Branched from `main` at `69b8eb6` on 2026-12-18. **Pushed with PR #167 open into `main` as of
 2026-12-19 UTC; not merged, nothing on production.** Migration 89 was rehearsed on staging that day and rolled back
 there. It waits for the owner's approval of the release (the steps are under "Next steps").
 
