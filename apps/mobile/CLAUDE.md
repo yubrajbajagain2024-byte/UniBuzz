@@ -67,6 +67,10 @@ npx eas-cli@latest update --channel preview --environment preview   # publish JS
   the root's scripts, not the app's (2026-12-14: a longer `typecheck` line there would have kept an update from every
   installed build). Before publishing, `npx eas-cli@latest fingerprint:compare --build-id <id>` against
   the testers' build should say the fingerprints match.
+- The fingerprint is computed from the installed `node_modules`, and EAS installs the lockfile with `npm ci`. After
+  switching branches, run `npm ci` at the root before `fingerprint:compare`, `eas update` or `eas build`, and merge a
+  dependency change into `main` once its builds reach testers (2026-12-15: an install left from an unmerged branch
+  made the Mac's runtime version differ from EAS's, and an Android build from `main` failed in *Configure expo-updates*).
 - Publishing an update reaches real testers, so it is a production write.
 
 ## Configuration
