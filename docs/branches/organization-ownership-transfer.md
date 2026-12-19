@@ -1,8 +1,8 @@
 # `organization-ownership-transfer`
 
-Owner: Sunil. Branched from `main` at `69b8eb6` on 2026-12-18. **Local only as of 2026-12-18: not pushed, no PR,
-nothing applied to staging or production** (the owner's brief: no production migration, no merge, no deploy; a push
-would also build Vercel previews, so it waits for his word).
+Owner: Sunil. Branched from `main` at `69b8eb6` on 2026-12-18. **Pushed with PR #PRNUMBER open into `main` as of
+2026-12-19 UTC; not merged, nothing on production.** Migration 89 was rehearsed on staging that day and rolled back
+there. It waits for the owner's approval of the release (the steps are under "Next steps").
 
 ## Purpose
 
@@ -40,7 +40,7 @@ On completion, in one transaction: the organization's owner changes, the previou
 right over its page and events) is removed, the new owner is its owner member, and its content, followers, events
 and editors are untouched.
 
-## Done (as of 2026-12-18)
+## Done (as of 2026-12-19 UTC)
 
 - The migration, its rollback (restores 82's nine functions word for word; the suite compares the catalog with a
   database at 88) and the PGlite suite `supabase/tests/organization-ownership-transfer.test.mjs`, in `db:test`.
@@ -50,26 +50,44 @@ and editors are untouched.
 - App: the same three surfaces (`components/organization/organization-account-extras.tsx`, `app/organizations/[id].tsx`).
 - Staff: the website's console (Events, Organizations) and the Master Admin Portal (Support) show the step, offer
   the approval only for an owner who cannot approve and only with a reason, and end any request.
-- The browser walk `apps/web/e2e/organization-accounts.mjs` follows the new steps; migration 82's staging rehearsal
-  skips its two-person checks where 89 is applied. **Neither was run** (both need staging).
+- **Staging, 2026-12-19 UTC** (results and counts: [../testing.md](../testing.md)): 83, 82 and 84 to 89 applied in
+  production's order; the rehearsal `supabase/tests/staging/organization-ownership-transfer.mjs` through real sessions
+  and Auth's own email; the browser walk `apps/web/e2e/organization-accounts.mjs` with the three confirmations on
+  the real pages; the whole change once through the app on the iOS Simulator. Then the walk's accounts were deleted
+  and all eight migrations rolled back, newest first: staging's schema, accounts, jobs and migrations are as before
+  (append-only audit rows of the runs stay).
 
-Test results: [../testing.md](../testing.md).
+## What staging showed
+
+- **Auth's `amr` claim is as the migration reads it.** A session from a one-time link has no password entry and
+  approves nothing; the same person approves once the password is typed again.
+- **Auth keeps the reauthentication code as SHA-224 of the address and the code** (`auth.users.reauthentication_token`,
+  with `reauthentication_sent_at`): the code of a caught email matched, and the migration's function may read and
+  clear the column on a hosted project. The code's length is the project's setting (8 digits on staging). If a later
+  Auth version stored it differently, every code would read as wrong, never as right.
+- **Auth sends an address change's emails before it writes the row.** The database refuses the change while a
+  request waits, but after the emails have gone; nothing changes, and the apps hide the form meanwhile.
+- Auth sends one reauthentication email a minute to an address, which is also the request's own spacing.
+- Staging's "Reauthentication" email prints the code (`{{ .Token }}`). **Production's template is unread** (it needs a
+  production token): it must print the code, or step 2 cannot be done there.
+- In the app, a tap on Approve while the keyboard was up only closed the keyboard: fixed on the organization's page.
+  The number pad covers most of "Confirm code" until the screen is scrolled, like the address change's code beside
+  it: left as it is.
 
 ## Not checked, and why
 
-- **Nothing ran against real Supabase Auth.** The suite stands in the session's `amr` claim and Auth's
-  reauthentication code. The code's stored form (SHA-224 of the address and the code, in
-  `auth.users.reauthentication_token`, with `reauthentication_sent_at`) was taken from reading GoTrue's source, not
-  from a project. Whether a hosted project lets the migration's functions read and clear that column is unverified
-  too; it would fail loudly, not silently.
-- **No screen was looked at**: the website, the app and both staff views are typechecked, linted and built, not seen.
-  A signed-in look needs staging.
-- The reauthentication email's wording is Auth's default template unless the project sets one.
+- **Nothing on production**, its Reauthentication template and Auth settings included.
+- A real phone, Android, dark mode. In the app: the owner's own form to start a request, a cancellation, a refusal.
+- **The Master Admin Portal's Support card in a browser** (typechecked, linted and built only), and **staff approving
+  in the place of an owner who cannot through a browser** (the database suite and the staging rehearsal hold the
+  rule; the walk checks that the approval is not offered for an owner who can).
+- Auth's own answer to an address change while a request waits: it sends two emails at once, which the sandbox's
+  plan does not take. The guard is checked on `auth.users` directly.
 
 ## Judgment calls for the owner
 
 - The code is Auth's reauthentication email, so no new mail secret or server is needed; its text is the project's
-  "Reauthentication" template.
+  "Reauthentication" template, which says nothing about a change of owner (the screen that asks for the code does).
 - "Reauthentication" is the password typed again within ten minutes. Limits chosen: four codes a request, a minute
   apart, ten minutes each, five wrong tries.
 - Only the organization account's address is held during a request, not the two people's own.
@@ -88,7 +106,12 @@ Test results: [../testing.md](../testing.md).
 
 ## Next steps
 
-1. The owner's word to push and open the PR.
-2. A staging rehearsal (a fresh staging token; one or two sandbox emails): 89 applied, the three confirmations through
-   real Auth, the rollback, and the browser walk. Its script is not written yet.
-3. Then production, on the owner's approval: backup, migration 89, merge, the app update.
+Each production step waits for the owner's approval; migration and code go out together.
+
+1. A fresh production token and a full backup (`scripts/backup.mjs before-migration-89 --full`).
+2. Read production's Auth settings: the "Reauthentication" template must print `{{ .Token }}` (set it only if it
+   does not, which is a production write of its own), and look for a hand-over waiting under the old rule.
+3. Apply migration 89 alone, check its objects, then merge the PR (which deploys the website and the Master Admin
+   Portal) and publish the app's update to `preview`.
+4. A docs-only PR with the record; this file's summary moves to [../history.md](../history.md) when the branch is
+   deleted.

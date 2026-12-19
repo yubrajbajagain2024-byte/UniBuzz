@@ -48,7 +48,8 @@ import { useNow } from "@/lib/use-activity-status";
  * (migration 89) shows its two people their part here, in the shared words: the owner in place approves with their
  * password typed again (the first of three confirmations; the organization's emailed code is the second, on its own
  * account), and the person asked accepts last. Either cancels it until it happens. The owner of an open organization
- * can also start one here, which takes their password and is their approval.
+ * can also start one here, which takes their password and is their approval. Those fields are why the page's scroll
+ * view lets a tap through while the keyboard is up: Approve must not take two taps.
  */
 export default function OrganizationScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -146,7 +147,7 @@ export default function OrganizationScreen() {
   }
 
   return (
-    <ScrollView contentContainerStyle={{ paddingBottom: 48 }} showsVerticalScrollIndicator={false}>
+    <ScrollView contentContainerStyle={{ paddingBottom: 48 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
       <View style={styles.header}>
         <View style={styles.identity}>
           <Avatar name={o.name} url={o.avatar_url} size={72} />
