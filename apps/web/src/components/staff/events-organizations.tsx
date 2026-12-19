@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { BadgeCheck, Building2 } from "lucide-react";
-import { ORGANIZATION_KINDS, organizationOrbitLabel } from "@apartment-book/shared";
+import { ORGANIZATION_KINDS, OWNERSHIP_TRANSFER_LIMITS, organizationOrbitLabel, ownershipStaffLine } from "@apartment-book/shared";
 import { decideOrganizationHandoverAction, setOrganizationAction } from "@/lib/staff/actions";
 import type { ConsoleOrganization } from "@/lib/staff/events";
 import { Avatar } from "@/components/ui/avatar";
@@ -16,8 +16,10 @@ import { EmptyBox, Pill } from "@/components/staff/parts";
  * Clubs, departments and organizations: the unverified ones first, each with Verify / Unverify and Hide / Restore and
  * an optional note for the audit row. One with its own sign-in (migration 82) shows its account's address, its contact
  * details and the owner it named; Verify opens its account, and waits for that owner to accept. Verifying publishes the organization's pending events; unverifying or hiding
- * takes them off the campus again (the database does both). A hand-over that is waiting shows who agreed so far, with
- * Approve (in place of an owner who cannot be reached; the person asked still has to accept) and Refuse.
+ * takes them off the campus again (the database does both). A change of owner that is waiting (migration 89) shows the
+ * step it waits for. Staff approve its first step only in the place of an owner who cannot (the account deleted,
+ * deactivated or no longer verified), and only with the reason written in the note; the database refuses anything
+ * else. Staff may end any request.
  */
 export function EventOrganizationsPanel({ organizations }: { organizations: ConsoleOrganization[] }) {
   const [notes, setNotes] = useState<Record<string, string>>({});
@@ -56,6 +58,8 @@ export function EventOrganizationsPanel({ organizations }: { organizations: Cons
         const rowBusy = pending && busy === o.id;
         // An organization with its own account is verified only after the person it named accepted (the database refuses otherwise).
         const ownerAccepted = !o.account_id || o.owner_status === "accepted";
+        const transfer = ownershipStaffLine(o);
+        const reasonGiven = (notes[o.id] ?? "").trim().length >= OWNERSHIP_TRANSFER_LIMITS.reasonMin;
         return (
           <li key={o.id} className="flex flex-col gap-2 px-4 py-3">
             <div className="flex items-center gap-3">
@@ -93,10 +97,9 @@ export function EventOrganizationsPanel({ organizations }: { organizations: Cons
                   {o.account_confirmed ? "" : " (not confirmed)"}{" "}
                   <Pill tone={o.account_orbit ? "green" : "amber"}>{organizationOrbitLabel(o.account_orbit === true)}</Pill>
                 </span>
-                {o.next_owner_username ? (
-                  <span data-testid="organization-handover-row">
-                    <span className="font-semibold">Hand-over</span> to @{o.next_owner_username}: they {o.handover_accepted ? "accepted" : "have not answered"}; the owner{" "}
-                    {o.handover_released ? "agreed" : "has not agreed"}
+                {transfer ? (
+                  <span data-testid="organization-handover-row" data-step={o.handover_step ?? "owner"}>
+                    {transfer.text}
                   </span>
                 ) : null}
                 <span>
@@ -117,7 +120,7 @@ export function EventOrganizationsPanel({ organizations }: { organizations: Cons
               </div>
             ) : null}
             <div className="flex flex-wrap items-center gap-2">
-              <Input value={notes[o.id] ?? ""} onChange={(e) => setNotes((n) => ({ ...n, [o.id]: e.target.value }))} placeholder="Note for the audit log (optional)" className="h-8 min-w-48 flex-1 text-xs" maxLength={2000} />
+              <Input value={notes[o.id] ?? ""} onChange={(e) => setNotes((n) => ({ ...n, [o.id]: e.target.value }))} placeholder={transfer?.mayApprove ? "Note, or the reason for approving in the owner's place (kept in the audit log)" : "Note for the audit log (optional)"} className="h-8 min-w-48 flex-1 text-xs" maxLength={2000} />
               {o.verified ? (
                 <Button type="button" variant="outline" size="sm" disabled={rowBusy} onClick={() => act(o.id, { verified: false })}>
                   Unverify
@@ -137,17 +140,26 @@ export function EventOrganizationsPanel({ organizations }: { organizations: Cons
                 </Button>
               )}
             </div>
-            {o.next_owner_username ? (
+            {transfer ? (
               <div className="flex flex-wrap items-center gap-2 text-xs text-gray-600">
-                <span>Hand-over to @{o.next_owner_username}:</span>
-                {o.handover_released ? null : (
-                  <Button type="button" variant="outline" size="sm" disabled={rowBusy} title="Agree in place of an owner who cannot be reached. The person asked still has to accept." onClick={() => decideHandover(o.id, true)}>
-                    Approve for the owner
+                <span>Change of owner to @{o.next_owner_username}:</span>
+                {transfer.mayApprove ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={rowBusy || !reasonGiven}
+                    title={reasonGiven ? "Approve in the owner's place. The organization's code and the new owner's acceptance still follow." : "Write the reason in the note first: it is kept in the audit log."}
+                    onClick={() => decideHandover(o.id, true)}
+                    data-testid="organization-handover-approve"
+                  >
+                    Approve in the owner&apos;s place
                   </Button>
-                )}
-                <Button type="button" variant="ghost" size="sm" className="text-red-600 hover:bg-red-50" disabled={rowBusy} onClick={() => decideHandover(o.id, false)}>
-                  Refuse
+                ) : null}
+                <Button type="button" variant="ghost" size="sm" className="text-red-600 hover:bg-red-50" disabled={rowBusy} onClick={() => decideHandover(o.id, false)} data-testid="organization-handover-end">
+                  End the request
                 </Button>
+                {transfer.mayApprove && !reasonGiven ? <span>Approving needs the reason, written in the note above.</span> : null}
               </div>
             ) : null}
             {errors[o.id] ? <p className="text-xs text-red-600">{errors[o.id]}</p> : null}

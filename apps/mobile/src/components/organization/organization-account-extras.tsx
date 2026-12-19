@@ -3,18 +3,27 @@ import { Alert, Text, View } from "react-native";
 import {
   APP_NAME,
   confirmEmailChange,
+  confirmOwnershipTransferCode,
   contactEmailIsStale,
   contactEmailLine,
   getAllowedEmailDomains,
-  handoverWaitsFor,
   ORGANIZATION_EMAIL_COPY,
+  ORGANIZATION_EMAIL_HELD,
   ORGANIZATION_ORBIT_READ_ONLY,
+  OWNERSHIP_TRANSFER_INTRO,
+  OWNERSHIP_TRANSFER_STEPS,
+  ownershipEndsIn,
+  ownershipStepNote,
+  ownershipStepState,
+  ownershipTransferMessage,
   requestEmailChange,
+  requestOwnershipTransferCode,
   saveOrganizationAccount,
   setOrganizationAccountOwner,
   universityIdForEmail,
   withdrawOrganizationHandover,
   type OrganizationAccountState,
+  type OwnershipTransferResult,
 } from "@apartment-book/shared";
 import { FormSection } from "@/components/form";
 import { Button, Field } from "@/components/ui";
@@ -22,21 +31,27 @@ import { alertWithHaptic, hapticSuccess } from "@/lib/haptics";
 import { errorText, useQuery } from "@/lib/hooks";
 import { useSession } from "@/lib/session";
 import { supabase } from "@/lib/supabase";
-import { space, textStyle } from "@/lib/theme";
+import { radius, space, textStyle } from "@/lib/theme";
+import { useNow } from "@/lib/use-activity-status";
 import { makeStyles } from "@/lib/theme-provider";
 import { RunByRow } from "./organization-panel";
 import { OwnerPicker, type OwnerPick } from "./owner-picker";
 
 /**
- * A verified organization hands its account to someone else, found by name as its first owner was (owner-picker.tsx).
- * Two people must agree: the person named, and the owner in place (UniBuzz staff, for an owner who cannot be reached).
- * The owner stays who it was, on the profile and on every event, until both have. One request at a time; it can be
- * taken back.
+ * A verified organization asks to change its owner (migration 89), the new one found by name as its first owner was
+ * (owner-picker.tsx). Three confirmations, in this order, and nothing changes until all are done: the owner in place
+ * approves from their own account with their password (UniBuzz staff, only for an owner whose account is gone,
+ * deactivated or no longer verified); this account confirms a code emailed to the address it signs in with; the new
+ * owner accepts. The database keeps the order and the limits (one request at a time, one an hour, 48 hours, four
+ * codes, five tries); this draws what it says, in the shared words. The request can be cancelled until it happens.
  */
 export function OrganizationHandoverSection({ state, refresh }: { state: OrganizationAccountState; refresh: () => Promise<void> }) {
   const styles = useStyles();
+  const now = useNow(60_000);
   const [pick, setPick] = useState<OwnerPick | null>(null);
   const [busy, setBusy] = useState(false);
+  const [code, setCode] = useState("");
+  const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
   const next = state.next_owner;
   const owner = state.owner;
 
@@ -46,6 +61,7 @@ export function OrganizationHandoverSection({ state, refresh }: { state: Organiz
     try {
       await setOrganizationAccountOwner(supabase, pick.username);
       setPick(null);
+      setSaid({ ok: true, text: "Asked. Your owner approves first." });
       await refresh();
       hapticSuccess();
     } catch (e) {
@@ -54,41 +70,95 @@ export function OrganizationHandoverSection({ state, refresh }: { state: Organiz
       setBusy(false);
     }
   }
-  async function takeBack() {
+  /** One step of the request: what the database answered is said in the shared words, and the state is read again. */
+  async function step(run: () => Promise<OwnershipTransferResult>, failed: string) {
+    setBusy(true);
+    try {
+      const told = ownershipTransferMessage(await run());
+      setSaid(told);
+      if (told.ok) {
+        setCode("");
+        hapticSuccess();
+      }
+      await refresh();
+    } catch (e) {
+      alertWithHaptic("error", failed, errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function cancel() {
     setBusy(true);
     try {
       await withdrawOrganizationHandover(supabase);
+      setCode("");
+      setSaid({ ok: true, text: "The request was cancelled. Nothing changed." });
       await refresh();
     } catch (e) {
-      alertWithHaptic("error", "Could not take it back", errorText(e));
+      alertWithHaptic("error", "Could not cancel it", errorText(e));
     } finally {
       setBusy(false);
     }
   }
 
+  const people = { owner: owner ? `@${owner.username}` : null, newOwner: next ? `@${next.username}` : "" };
   return (
     <FormSection title="Account owner">
-      {owner ? <RunByRow owner={owner} /> : <Text style={styles.note}>Your owner's {APP_NAME} account is gone. Name the person who runs this account now; {APP_NAME} staff agree in the old owner's place.</Text>}
+      {owner ? <RunByRow owner={owner} /> : <Text style={styles.note}>Your owner's {APP_NAME} account is gone. Name the person who runs this account now; {APP_NAME} staff approve in the old owner's place.</Text>}
       {next ? (
-        <>
-          <Text style={styles.body}>You asked @{next.username} to take the account over. Two people must agree, and nothing changes until both have.</Text>
-          <Text style={styles.note}>
-            @{next.username}: {next.accepted ? "accepted" : "has not answered yet"}
-            {"\n"}
-            {owner ? `@${owner.username}, your owner` : "Your owner"}: {next.released ? "agreed" : "has not agreed yet"}
+        <View style={{ gap: space.sm }} testID="organization-handover-pending">
+          <Text style={styles.body}>
+            You asked to make @{next.username} this account's owner. Nothing changes until all three steps are done. {ownershipEndsIn(next.expires_at, now)}
           </Text>
-          {handoverWaitsFor(next) === "current" || !owner ? (
-            <Text style={styles.note}>If your owner cannot be reached, write to {APP_NAME} support (Settings, About & Support): staff can agree in their place.</Text>
-          ) : null}
-          <Button title="Take it back" variant="secondary" size="compact" loading={busy} onPress={() => void takeBack()} style={{ alignSelf: "flex-start" }} />
-        </>
+          {OWNERSHIP_TRANSFER_STEPS.map(({ step: which, title }, i) => {
+            const standing = ownershipStepState(next.step, which);
+            return (
+              <View key={which} style={styles.step} testID={`organization-handover-step-${which}`}>
+                <Text style={styles.stepTitle}>
+                  {i + 1}. {title}
+                  <Text style={styles.note}> · {standing === "done" ? "done" : standing === "now" ? "now" : "next"}</Text>
+                </Text>
+                <Text style={styles.note}>
+                  {ownershipStepNote(which, next, people)}
+                  {which === "owner" && standing === "now" && next.owner_unable ? " Support is in Settings, About & Support." : ""}
+                </Text>
+                {which === "code" && standing === "now" ? (
+                  <View style={{ gap: space.sm }}>
+                    {next.code_requested_at ? (
+                      <>
+                        <Field label="Code from the email" value={code} onChangeText={setCode} keyboardType="number-pad" textContentType="oneTimeCode" autoComplete="one-time-code" placeholder="12345678" maxLength={12} testID="transfer-code" />
+                        <Button title="Confirm code" loading={busy} disabled={busy || code.replace(/\s+/g, "").length < 6} onPress={() => void step(() => confirmOwnershipTransferCode(supabase, code), "Could not confirm the code")} testID="transfer-code-confirm" />
+                      </>
+                    ) : null}
+                    <Button
+                      title={next.code_requested_at ? "Send another code" : "Email me the code"}
+                      variant="secondary"
+                      disabled={busy || next.codes_left === 0}
+                      onPress={() => void step(() => requestOwnershipTransferCode(supabase), "Could not send the code")}
+                      testID="transfer-code-send"
+                    />
+                    <Text style={styles.note}>
+                      {next.codes_left ?? 0} {next.codes_left === 1 ? "code" : "codes"} left to ask for, {next.tries_left ?? 0} {next.tries_left === 1 ? "try" : "tries"} left. A code is good for ten minutes.
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+            );
+          })}
+          <Button title="Cancel the request" variant="secondary" size="compact" disabled={busy} onPress={() => void cancel()} style={{ alignSelf: "flex-start" }} testID="transfer-cancel" />
+        </View>
       ) : (
         <>
-          <Text style={styles.note}>To hand the account to someone else, find them here. They replace the owner once they and your owner have both agreed; staff agree for an owner who cannot be reached.</Text>
-          <OwnerPicker value={pick} onChange={setPick} excludeId={owner?.id} note="They are asked to take the account over, and your owner is asked to agree." />
+          <Text style={styles.note}>{OWNERSHIP_TRANSFER_INTRO}</Text>
+          <OwnerPicker value={pick} onChange={setPick} excludeId={owner?.id} note="They accept last, after your owner approved and you confirmed the code." />
           {pick ? <Button title={`Ask ${pick.full_name || `@${pick.username}`}`} plain loading={busy} onPress={() => void ask()} testID="organization-handover-ask" /> : null}
         </>
       )}
+      {said ? (
+        <Text style={said.ok ? styles.said : styles.refused} accessibilityLiveRegion="polite" testID="transfer-said">
+          {said.text}
+        </Text>
+      ) : null}
     </FormSection>
   );
 }
@@ -102,6 +172,9 @@ export function OrganizationHandoverSection({ state, refresh }: { state: Organiz
  * each other. The section says which one the profile shows; after a change that left the profile showing the old
  * sign-in address it offers the new one in its place (`onContactEmail` puts it in the Details form too, so a later
  * save does not write the old one back).
+ *
+ * While a change of owner waits (migration 89) the address is held: the request's code goes to it, so the database
+ * refuses a change until the request is finished or cancelled, and this says so in place of the form.
  */
 export function OrganizationEmailSection({ state, refresh, onContactEmail }: { state: OrganizationAccountState; refresh: () => Promise<void>; onContactEmail: (email: string) => void }) {
   const styles = useStyles();
@@ -181,6 +254,17 @@ export function OrganizationEmailSection({ state, refresh, onContactEmail }: { s
   }
 
   const domain = domains.data?.[0];
+  if (state.next_owner) {
+    return (
+      <FormSection title={ORGANIZATION_EMAIL_COPY.signInTitle}>
+        <Text style={styles.body}>{current}</Text>
+        <Text style={styles.note}>{ORGANIZATION_EMAIL_COPY.signInNote}</Text>
+        <Text style={styles.note} testID="organization-email-held">
+          {ORGANIZATION_EMAIL_HELD}
+        </Text>
+      </FormSection>
+    );
+  }
   return (
     <FormSection title={ORGANIZATION_EMAIL_COPY.signInTitle}>
       <Text style={styles.body}>{current}</Text>
@@ -210,4 +294,8 @@ export function OrganizationEmailSection({ state, refresh, onContactEmail }: { s
 const useStyles = makeStyles((colors) => ({
   body: { ...textStyle.body, color: colors.text },
   note: { ...textStyle.footnote, color: colors.muted },
+  step: { gap: 4, padding: space.sm, borderRadius: radius.md, borderCurve: "continuous", backgroundColor: colors.brandSoft },
+  stepTitle: { ...textStyle.subheadline, fontWeight: "600", color: colors.text },
+  said: { ...textStyle.footnote, color: colors.text },
+  refused: { ...textStyle.footnote, color: colors.red },
 }));

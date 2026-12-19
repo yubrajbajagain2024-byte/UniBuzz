@@ -24,6 +24,9 @@ const OWNER_SEARCH = "20261221000000_organization_owner_search";
 // Migration 88 replaces a storage policy with one that asks the Business portal's helpers and counts for organization
 // accounts alone: nothing here depends on it, and it goes first and comes back last so the schema is 82's when 82 goes.
 const PHOTO_UPLOAD = "20261222000000_organization_photo_upload";
+// Migration 89 replaces 82's hand-over functions and adds columns to its table: the newest, so it goes first and comes
+// back last.
+const OWNERSHIP_TRANSFER = "20261223000000_organization_ownership_transfer";
 
 const { db, mk, as, asAnon } = await boot();
 const one = async (p) => (await p).rows[0];
@@ -160,6 +163,7 @@ await expectOk("the rollback is refused while migration 82's organization hours 
 });
 
 await expectOk("the rollback removes the column, the check and its functions; the migration then applies again", async () => {
+  await db.exec(read(`rollbacks/${OWNERSHIP_TRANSFER}.down.sql`));
   await db.exec(read(`rollbacks/${PHOTO_UPLOAD}.down.sql`));
   await db.exec(read(`rollbacks/${OWNER_SEARCH}.down.sql`));
   for (const name of [...AFTER_SIGN_UP_FLOW].reverse()) await db.exec(read(`rollbacks/${name}.down.sql`));
@@ -178,6 +182,7 @@ await expectOk("the rollback removes the column, the check and its functions; th
   for (const name of AFTER_SIGN_UP_FLOW) await db.exec(read(`migrations/${name}.sql`));
   await db.exec(read(`migrations/${OWNER_SEARCH}.sql`));
   await db.exec(read(`migrations/${PHOTO_UPLOAD}.sql`));
+  await db.exec(read(`migrations/${OWNERSHIP_TRANSFER}.sql`));
   await mustChange(() => setHours(owner, HOURS));
 });
 

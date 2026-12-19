@@ -167,7 +167,7 @@ details, Log out), with the editing forms a tap away at `/organization`.
 The owner is found by a live search (`owner-picker.tsx`; migration 87's `organization_owner_search()`: owner-eligible
 people of the organization's own campus, and a member of staff from elsewhere only by their whole username; name,
 @username and photo, two characters or more, six a search, thirty searches an hour and a hundred a day; their photos
-open to the account only for people a search handed it that day, its owner and its hand-over person; live on
+open to the account only for people a search handed it that day, its owner and the person it asked to become its owner; live on
 production since 2026-12-18). On a project without 87 the picker takes the exact username instead. Hours are edited in a sheet (`hours-editor.tsx`, the helpers
 in `packages/shared/src/business-hours.ts`). The picture is uploaded by the account itself to
 `uploads/organizations/<its id>/` before it is approved, which migration 88 allows (that folder alone, twenty files
@@ -297,21 +297,68 @@ section says which address the profile shows (`contactEmailLine`). After a confi
 shows the address the account signed in with before (`contactEmailIsStale`), both apps offer to show the new one
 there; nothing changes it unasked.
 
-**Handing the account over** (`organization_account_set_owner()` on a verified organization). The account names
-another verified student or staff member, and **two people must agree**: the person named, and the owner in place
-(`organization_handover_respond()`, each from the organization's page; `organization_handovers_mine()` lists the
-request for those two alone, with the side each is on and who has agreed; it lives in `organization_handovers`, closed
-to the API). The organization's own login can agree for neither, so holding that login is not enough to move the
-account. Where the owner cannot be reached (graduated, the account lost or deleted), a member of staff who may verify
-that organization agrees in their place (`events_console_handover()`, audited: the platform's staff, or a campus admin
-for their campus; never for a hand-over that names themselves), from the website's console (Events, Organizations) or
-the Master Admin Portal (Support). Either person declining, or staff refusing, ends it. Until both have agreed, the
-owner people see and the account's standing stay as they are; then the new owner replaces the old one on the profile
-and every event at once, the organization stays verified, and the owner before is told and is no longer among its
-people. An agreement is for the person named: naming someone else starts over. One request an hour, counted in
-`organization_handover_asks` (closed to the API; one row an organization, which taking a request back, a decline and
-staff ending it all leave in place), apart from `organizations.owner_invited_at`, the clock of the owner's first
-invitation; the account can take one back until it has happened.
+**Changing the owner** (migration 89, not live as of 2026-12-18; it replaces migration 82's two-person hand-over).
+A request is started by the organization account (`organization_account_set_owner()` on an open organization) or by
+the owner in place from their own account (`organization_transfer_start()`). It names another verified student or
+staff member and takes **three confirmations, in this order**:
+
+1. The owner in place approves from their own account, with their password typed again
+   (`organization_transfer_approve()`; an owner who started the request approved by starting it). The apps sign in
+   again with the account's own address (`confirmPasswordAgain()`), and `organization_recent_password()` reads the
+   session's `amr` claim: a password, given in the last ten minutes.
+2. The organization account confirms a code emailed to the address it is registered with.
+   `organization_transfer_code_request()` counts the request (four a request, a minute apart) and only then do the
+   apps ask Auth for its reauthentication email (`supabase.auth.reauthenticate()`);
+   `organization_transfer_code_confirm()` checks what was typed against Auth's own record of that code (good for ten
+   minutes, sent for a counted request), clears it when it is right, and counts a wrong one: the fifth ends the request.
+3. The person asked accepts from their own account (`organization_transfer_accept()`) and must be a verified student
+   or staff member in good standing at that moment (`organization_transfer_may_own()`); otherwise the request ends.
+
+The request lives in `organization_handovers` (one row an organization, closed to the API);
+`organization_handovers_mine()` lists it for its two people with the step it waits for and whether each can act, and
+`organization_account_open()` gives the account the step, the time left and what is left of its codes and tries.
+The account or either person cancels it (`organization_transfer_cancel()`). It ends by itself after 48 hours
+(`organization_transfer_check()` on every step, and the pg_cron job `organization-transfers-sweep`). One request at a
+time and one an hour (`organization_handover_asks`, closed to the API, apart from `organizations.owner_invited_at`,
+the clock of the owner's first invitation); none for an organization that is not open; the account's address cannot
+change while one waits (`organization_email_guard()`), and none starts while a change of address waits.
+**An owner who cannot approve** (`organization_owner_cannot_approve()`: the account deleted, deactivated, or no longer
+verified): a member of staff who may verify that organization approves step 1 in their place, with a reason of ten
+characters or more kept on the request (`events_console_handover()`: the platform's staff, or a campus admin for
+their campus; refused for an owner who can approve and for a request that names the member of staff), from the
+website's console (Events, Organizations) or the Master Admin Portal (Support). Staff may end any request.
+On acceptance, in one transaction, the new owner replaces the old one on the profile and every event, the previous
+owner leaves the organization's people (and with that every right over its page and events), and its posts,
+followers, events and editors stay; it stays verified. Every step is a row of `ts_audit`
+(`organization.transfer_request`, `_owner_approve`, `_staff_approve`, `_code_request`, `_code_wrong`,
+`_code_confirm`, `_accept_refused`, `_complete`, `_cancel`, `_expire`, `_void`), which the Master Admin Portal's
+audit view reads, and the account and both people are told at each turn. The words every screen shows are in
+`packages/shared/src/organization-transfer.ts`. The email is the project's "Reauthentication" template in Supabase
+Auth: it must print the code (`{{ .Token }}`).
+
+**The account after the change.** The acceptance also closes the organization's account, in the same transaction
+(`organization_account_shut()`): its password is removed, Auth's sessions and second factors for it are deleted, the
+phones registered for its notifications are forgotten, and a row in `organization_account_access` (closed to the API)
+says so. From then on, for that account, a session counts only while `organization_session_shut()` is false: the
+owner approved a password for it, the account's password is still that one (a SHA-256 fingerprint of Auth's hash is
+kept, never a password), and the session typed that password itself after the approval (its `amr` claim). A token
+that outlives its deleted session, a session from an emailed link or code, and a password nobody approved are all
+closed: `student_side_ok()`, `block_business_social_writes()`, `organization_role()`, `organization_upload_ok()`,
+the account's own functions and restrictive policies on its notifications, push tokens and files answer such a
+session nothing, and a trigger on `organizations` and one on `auth.users` refuse its changes and its deletion.
+The organization itself is untouched and stays public. **Opening it:** the new owner sets a new password for the
+account (Forgot password, with its sign-in address); the account, in a session that typed that password after it
+was set, asks for a code (`organization_account_code()`: eight digits, ten minutes, kept with that password's
+fingerprint); the owner types the code on the organization's page in their own account, with their own password
+typed again (`organization_account_approve()`; five wrong codes end the code); the account's password is typed once
+more, and the session is the account. Every later change of the password closes it again until the owner approves
+the new one, which is what keeps a reset through the organization's mailbox from opening anything. The account sees
+a closed panel in place of everything else (website `components/organization/account-closed.tsx`, app
+`components/organization/organization-shut.tsx`), the owner a card on the organization's page
+(`organization_accounts_to_open()`); the audit log gains `organization.account_code`, `_code_wrong` and `_open`.
+An organization that never changed its owner has no row and is as before. A browser whose session Auth ended goes
+to `/auth/ended`, which forgets the session there and shows the login page (the proxy goes by the token, a page by
+Auth: without it the two sent the browser in a circle until the token ran out).
 
 **Events.** Three tabs: **For you** (ranked; official and students' events together since 2026-12-17, official only before), **Official** (the campus calendars and verified
 organizations) and **Unofficial** (students' own). Any verified student may post an event of their own

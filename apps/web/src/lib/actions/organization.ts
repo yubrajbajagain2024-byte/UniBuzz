@@ -2,19 +2,31 @@
 
 import { revalidatePath } from "next/cache";
 import {
+  acceptOwnershipTransfer,
+  approveOrganizationAccountPassword,
+  approveOwnershipTransfer,
+  cancelOwnershipTransfer,
   confirmEmailChange,
+  confirmOwnershipTransferCode,
+  confirmPasswordAgain,
   contactEmailIsStale,
   flattenZodError,
   getOrganizationAccount,
+  organizationAccountApproveMessage,
+  organizationAccountCodeMessage,
   organizationDetailsSchema,
+  ownershipTransferMessage,
   requestEmailChange,
-  respondToOrganizationHandover,
+  requestOrganizationAccountCode,
+  requestOwnershipTransferCode,
   respondToOrganizationOwnership,
   saveOrganizationAccount,
   setOrganizationAccountOwner,
+  startOwnershipTransfer,
   universityIdForEmail,
   withdrawOrganizationHandover,
   type FieldErrors,
+  type OwnershipTransferResult,
 } from "@apartment-book/shared";
 import { getCurrentUser } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
@@ -86,24 +98,158 @@ export async function setOrganizationOwnerAction(_prev: OrganizationFormState, f
 }
 
 /**
- * A verified organization hands its account to someone else: the person named and the owner in place are both asked,
- * and the owner stays who it was until both agreed (UniBuzz staff agree for an owner who cannot be reached).
+ * A verified organization asks to change its owner (migration 89). The owner stays who it was until three
+ * confirmations are done, in order: the owner in place approves with their password (UniBuzz staff only for an owner
+ * who cannot), the organization confirms a code emailed to its sign-in address, and the person named accepts.
  */
 export async function handOverOrganizationAction(_prev: OrganizationFormState, formData: FormData): Promise<OrganizationFormState> {
   const username = String(formData.get("owner") ?? "").trim().replace(/^@+/, "");
   const values = { owner: username };
   if (username.length < 2) return { error: "Enter their UniBuzz username.", values };
-  if (!(await getCurrentUser())) return { error: "Log in again to hand the account over.", values };
+  if (!(await getCurrentUser())) return { error: "Log in again to change the owner.", values };
   try {
     await setOrganizationAccountOwner(await createClient(), username);
   } catch (error) {
     return { error: errorMessage(error), values };
   }
   revalidatePath("/organization");
-  return { success: `We asked @${username} and your owner. Nothing changes until both have agreed.` };
+  return { success: "Asked. Nothing changes until all three steps below are done." };
 }
 
-/** The account takes back a hand-over that has not happened yet. */
+/** What a step of a change of owner answered, in words: `ok` is false when what was asked did not happen. */
+export type TransferActionResult = { ok: boolean; message: string };
+
+const answered = (result: OwnershipTransferResult): TransferActionResult => {
+  const said = ownershipTransferMessage(result);
+  return { ok: said.ok, message: said.text };
+};
+const refused = (error: unknown): TransferActionResult => ({ ok: false, message: errorMessage(error) });
+
+/** Step 2, asking: the organization account has a code emailed to its sign-in address (counted by the database first). */
+export async function sendTransferCodeAction(): Promise<TransferActionResult> {
+  if (!(await getCurrentUser())) return { ok: false, message: "Log in again." };
+  try {
+    const result = await requestOwnershipTransferCode(await createClient());
+    revalidatePath("/organization");
+    return answered(result);
+  } catch (error) {
+    revalidatePath("/organization");
+    return refused(error);
+  }
+}
+
+/** Step 2, answering: the organization account types the code. The database counts a wrong one, and ends the request at the fifth. */
+export async function confirmTransferCodeAction(code: string): Promise<TransferActionResult> {
+  if (!(await getCurrentUser())) return { ok: false, message: "Log in again." };
+  const typed = String(code ?? "").replace(/\s+/g, "");
+  if (!/^\d{6,10}$/.test(typed)) return { ok: false, message: "Enter the code from the email: digits only." };
+  try {
+    const result = await confirmOwnershipTransferCode(await createClient(), typed);
+    revalidatePath("/organization");
+    return answered(result);
+  } catch (error) {
+    return refused(error);
+  }
+}
+
+/**
+ * Step 1: the owner in place approves, with their password typed again. The password signs this session in again
+ * first, which is what the database reads; a wrong one changes nothing.
+ */
+export async function approveOwnershipTransferAction(organizationId: string, password: string): Promise<TransferActionResult> {
+  if (!(await getCurrentUser())) return { ok: false, message: "Log in to answer." };
+  if (!UUID.test(organizationId)) return { ok: false, message: "That organization is not available." };
+  try {
+    const supabase = await createClient();
+    await confirmPasswordAgain(supabase, String(password ?? ""));
+    const result = await approveOwnershipTransfer(supabase, organizationId);
+    revalidatePath(`/organizations/${organizationId}`);
+    return answered(result);
+  } catch (error) {
+    return refused(error);
+  }
+}
+
+/** The owner asks from their own account, with their password typed again: the request, and their approval of it. */
+export async function startOwnershipTransferAction(organizationId: string, username: string, password: string): Promise<TransferActionResult> {
+  if (!(await getCurrentUser())) return { ok: false, message: "Log in to change the owner." };
+  if (!UUID.test(organizationId)) return { ok: false, message: "That organization is not available." };
+  const name = String(username ?? "").trim().replace(/^@+/, "");
+  if (name.length < 2) return { ok: false, message: "Enter their UniBuzz username." };
+  try {
+    const supabase = await createClient();
+    await confirmPasswordAgain(supabase, String(password ?? ""));
+    const result = await startOwnershipTransfer(supabase, organizationId, name);
+    revalidatePath(`/organizations/${organizationId}`);
+    return answered(result);
+  } catch (error) {
+    return refused(error);
+  }
+}
+
+/** Step 3: the person asked accepts, and the organization changes hands. */
+export async function acceptOwnershipTransferAction(organizationId: string): Promise<TransferActionResult> {
+  if (!(await getCurrentUser())) return { ok: false, message: "Log in to answer." };
+  if (!UUID.test(organizationId)) return { ok: false, message: "That organization is not available." };
+  try {
+    const result = await acceptOwnershipTransfer(await createClient(), organizationId);
+    revalidatePath(`/organizations/${organizationId}`);
+    revalidatePath("/events");
+    return answered(result);
+  } catch (error) {
+    return refused(error);
+  }
+}
+
+/** The owner in place or the person asked cancels a request that has not happened. */
+export async function cancelOwnershipTransferAction(organizationId: string): Promise<TransferActionResult> {
+  if (!(await getCurrentUser())) return { ok: false, message: "Log in to answer." };
+  if (!UUID.test(organizationId)) return { ok: false, message: "That organization is not available." };
+  try {
+    const result = await cancelOwnershipTransfer(await createClient(), organizationId);
+    revalidatePath(`/organizations/${organizationId}`);
+    return answered(result);
+  } catch (error) {
+    return refused(error);
+  }
+}
+
+export type AccountCodeActionResult = TransferActionResult & { code?: string; open?: boolean };
+
+/**
+ * A closed organization account (its owner changed, or its password did since) asks for the code its owner approves
+ * the password with. The password signs this session in again first, which is what the database reads; a wrong one
+ * changes nothing. `open` says the session is the account again, so the page is read anew.
+ */
+export async function organizationAccountCodeAction(password: string): Promise<AccountCodeActionResult> {
+  if (!(await getCurrentUser())) return { ok: false, message: "Log in again." };
+  try {
+    const result = await requestOrganizationAccountCode(await createClient(), String(password ?? ""));
+    revalidatePath("/organization");
+    const said = organizationAccountCodeMessage(result);
+    return { ok: said.ok, message: said.text, code: result.status === "code" ? result.code : undefined, open: result.status === "open" };
+  } catch (error) {
+    return refused(error);
+  }
+}
+
+/** The owner approves the organization account's password from their own account: its code, and their own password typed again. */
+export async function approveOrganizationAccountAction(organizationId: string, code: string, password: string): Promise<TransferActionResult> {
+  if (!(await getCurrentUser())) return { ok: false, message: "Log in to open the account." };
+  if (!UUID.test(organizationId)) return { ok: false, message: "That organization is not available." };
+  const typed = String(code ?? "").replace(/\s+/g, "");
+  if (!/^\d{8}$/.test(typed)) return { ok: false, message: "Enter the eight digits the organization's account shows." };
+  try {
+    const result = await approveOrganizationAccountPassword(await createClient(), organizationId, typed, String(password ?? ""));
+    revalidatePath(`/organizations/${organizationId}`);
+    const said = organizationAccountApproveMessage(result);
+    return { ok: said.ok, message: said.text };
+  } catch (error) {
+    return refused(error);
+  }
+}
+
+/** The account cancels a change of owner that has not happened yet. */
 export async function withdrawOrganizationHandoverAction(): Promise<{ error?: string }> {
   if (!(await getCurrentUser())) return { error: "Log in again." };
   try {
@@ -187,20 +333,6 @@ export async function showSignInEmailOnProfileAction(): Promise<{ success?: stri
   revalidatePath("/organization");
   revalidatePath("/profile/me");
   return { success: `Your profile now shows ${user.email}.` };
-}
-
-/** One of a hand-over's two people (the person asked, or the owner in place) accepts or declines. */
-export async function respondOrganizationHandoverAction(organizationId: string, accept: boolean): Promise<{ status?: string; error?: string }> {
-  if (!(await getCurrentUser())) return { error: "Log in to answer." };
-  if (!UUID.test(organizationId)) return { error: "That organization is not available." };
-  try {
-    const status = await respondToOrganizationHandover(await createClient(), organizationId, accept);
-    revalidatePath(`/organizations/${organizationId}`);
-    revalidatePath("/events");
-    return { status };
-  } catch (error) {
-    return { error: errorMessage(error) };
-  }
 }
 
 /** The person an organization named as its owner accepts, declines, or later steps down. */

@@ -2,10 +2,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Check, Clock, CircleAlert } from "lucide-react";
-import { isOrganizationRole, listUniversities, organizationKindLabel, parseBusinessHours } from "@apartment-book/shared";
+import { isOrganizationRole, listUniversities, organizationKindLabel, ownershipEndsIn, parseBusinessHours } from "@apartment-book/shared";
 import { getCurrentProfile, getOrganizationAccountState, requireUser } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { cn } from "@/lib/utils";
+import { cn, requestNow } from "@/lib/utils";
+import { OrganizationAccountClosed } from "@/components/organization/account-closed";
 import { OrganizationDetailsForm, OrganizationEmailForm, OrganizationHandoverForm, OrganizationOwnerForm } from "@/components/organization/account-forms";
 
 export const metadata: Metadata = { title: "Your organization" };
@@ -29,7 +30,8 @@ function Step({ state, title, children }: { state: StepState; title: string; chi
 /**
  * An organization account's own page (migration 82): where it stands (its details, the owner it named, staff's
  * approval), and the forms for its details and its owner. A closed account sees only this; an open one edits its
- * profile here, since its profile is its organization's.
+ * profile here, since its profile is its organization's. A session closed after a change of owner (migration 89) sees
+ * why and how the account opens, and no form: the database would refuse each of them.
  */
 export default async function OrganizationAccountPage() {
   const user = await requireUser("/organization");
@@ -37,6 +39,17 @@ export default async function OrganizationAccountPage() {
   if (!profile || !isOrganizationRole(profile.role)) redirect("/");
   const account = await getOrganizationAccountState();
   const org = account?.organization ?? null;
+  if (account?.access?.shut) {
+    return (
+      <div className="flex flex-col gap-5" data-testid="organization-account">
+        <div>
+          <h1 className="text-2xl font-bold">{org?.name ?? "Your organization"}</h1>
+          <p className="text-sm text-gray-600">Signed in as {user.email}</p>
+        </div>
+        <OrganizationAccountClosed access={account.access} />
+      </div>
+    );
+  }
   const owner = account?.owner ?? null;
   const ownerStatus = org?.owner_status ?? "none";
   // The campus is chosen only while there is no organization yet (a sign-up that named none, or a name already taken).
@@ -91,8 +104,19 @@ export default async function OrganizationAccountPage() {
       )}
 
       {org && !org.verified ? <OrganizationOwnerForm current={owner?.username ?? null} status={ownerStatus} /> : null}
-      {org?.verified && org.owner_status === "accepted" ? <OrganizationHandoverForm owner={owner ?? null} next={account?.next_owner ?? null} /> : null}
-      {org && user.email ? <OrganizationEmailForm email={user.email} contactEmail={org.contact_email ?? null} orbit={account?.orbit === true} pendingEmail={user.new_email ?? null} domain={domain} /> : null}
+      {org?.verified && org.owner_status === "accepted" ? (
+        <OrganizationHandoverForm owner={owner ?? null} next={account?.next_owner ?? null} endsIn={ownershipEndsIn(account?.next_owner?.expires_at, requestNow())} />
+      ) : null}
+      {org && user.email ? (
+        <OrganizationEmailForm
+          email={user.email}
+          contactEmail={org.contact_email ?? null}
+          orbit={account?.orbit === true}
+          pendingEmail={user.new_email ?? null}
+          domain={domain}
+          held={Boolean(account?.next_owner)}
+        />
+      ) : null}
 
       <OrganizationDetailsForm
         userId={user.id}

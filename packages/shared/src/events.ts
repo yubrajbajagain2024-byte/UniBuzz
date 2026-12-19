@@ -71,16 +71,6 @@ export type EventHost =
   | { kind: "student"; name: string; avatar_url: string | null; path: string; person: EventPersonSummary }
   | { kind: "calendar"; name: string };
 
-/**
- * Whose answer a hand-over still waits for: the person asked to take the account ("incoming"), the owner in place or
- * staff for an owner who cannot be reached ("current"), both, or nobody (it happens as the second one agrees).
- */
-export function handoverWaitsFor(h: { accepted: boolean; released: boolean }): "both" | "incoming" | "current" | "nobody" {
-  if (h.accepted && h.released) return "nobody";
-  if (h.accepted) return "current";
-  return h.released ? "incoming" : "both";
-}
-
 export function eventHost(event: Pick<EventSummary, "source" | "organization" | "author">): EventHost {
   const org = event.organization;
   if (org) {

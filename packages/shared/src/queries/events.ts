@@ -1,9 +1,20 @@
 import type { EventCategory } from "../constants";
 import { EVENTS_PAGE_SIZE, FOR_YOU_EVENTS_POOL } from "../constants";
 import { affinityFrom, unendedEventStarts, type EventOrganizationSummary, type EventPersonSummary, type EventSummary, type ForYouContext } from "../events";
+import { authErrorMessage } from "../auth";
 import { organizationProgressMetadata, type OrganizationStep } from "../organization-signup";
+import type {
+  OrganizationAccountAccess,
+  OrganizationAccountApproveResult,
+  OrganizationAccountCodeResult,
+  OrganizationAccountToOpen,
+  OwnerUnableCause,
+  OwnershipTransferResult,
+  OwnershipTransferStep,
+} from "../organization-transfer";
 import type { EventFormInput, OrganizationDetailsInput, OrganizationFormInput } from "../schemas/events";
 import type { Client, Organization, ProfileSummary } from "../types/models";
+import { confirmPasswordAgain } from "./auth";
 import { isMissingRelation } from "./profile-page";
 
 const PERSON = "id, full_name, username, avatar_url";
@@ -446,19 +457,37 @@ export type OrganizationWithOwner = Organization & { owner: EventPersonSummary |
 export type OrganizationSignUpDraft = { name: string | null; kind: string | null; about: string | null; website: string | null; phone: string | null; address: string | null; owner: string | null; services: string[] | null; university_id: string | null };
 
 /**
- * The person a verified organization asked to take its account over, until the hand-over happens. Two people must
- * agree: this person (`accepted`) and the owner in place, or staff for an owner who cannot be reached (`released`).
+ * The person a verified organization asked to become its owner, while the request waits (migration 89). `step` is
+ * the confirmation it waits for: the owner's approval, the organization's code, or this person's acceptance;
+ * `released` says the owner's side approved (`approved_as`: themselves, or staff in their place), and
+ * `owner_unable` why the owner cannot when they cannot. `codes_left` and `tries_left` are what is left of the
+ * code's limits. `accepted` is always false: accepting is the last step, and the request is gone with it.
  */
-export type OrganizationNextOwner = EventPersonSummary & { invited_at: string; accepted: boolean; released: boolean };
+export type OrganizationNextOwner = EventPersonSummary & {
+  invited_at: string;
+  accepted: boolean;
+  released: boolean;
+  step?: OwnershipTransferStep;
+  expires_at?: string;
+  started_as?: "account" | "owner";
+  approved_as?: "owner" | "staff" | null;
+  owner_unable?: OwnerUnableCause | null;
+  code_requested_at?: string | null;
+  codes_left?: number;
+  tries_left?: number;
+};
 
 /**
  * An organization account's own state: its organization (null when the sign-up could not keep its details: a name
  * already taken on its campus, or no campus yet), the owner it named, and whether the account is open (the owner
  * accepted and staff verified the organization). `orbit` says whether it posts and interacts on Orbit (its account is
  * registered with a confirmed address at its campus's domain) or only reads it; `email` is that address; `next_owner`
- * is whoever it asked to take the account over. Null for any other account.
+ * is whoever it asked to take the account over. `access` is there once the organization changed its owner: whether
+ * this session is closed until the owner approves the account's password (organization-transfer.ts), in which case
+ * `open` is false whatever else holds. Null for any other account.
  */
 export type OrganizationAccountState = {
+  access?: OrganizationAccountAccess | null;
   organization: Organization | null;
   owner: EventPersonSummary | null;
   open: boolean;
@@ -499,9 +528,10 @@ export async function saveOrganizationAccount(supabase: Client, input: Partial<O
 
 /**
  * The account names the verified student or staff member who answers for it. Before staff verified the organization
- * the name replaces the last one. A verified organization hands its account over instead: `next_owner_id` is the
- * person asked, and the owner stays who it was until that person and the owner in place both agreed
- * (respondToOrganizationHandover; staff agree for an owner who cannot be reached).
+ * the name replaces the last one (unless that person accepted: they step down first). A verified organization asks
+ * for a change of owner instead (migration 89): `next_owner_id` is the person asked, and the owner stays who it was
+ * until the three confirmations are done (approveOwnershipTransfer, confirmOwnershipTransferCode,
+ * acceptOwnershipTransfer). A second request while one waits is refused.
  */
 export async function setOrganizationAccountOwner(supabase: Client, username: string): Promise<{ owner_id: string | null; owner_status: OrganizationOwnerStatus; next_owner_id: string | null }> {
   const { data, error } = await supabase.rpc("organization_account_set_owner", { p_username: username });
@@ -545,15 +575,17 @@ export async function saveOrganizationProgress(supabase: Client, progress: { ste
   if (error) throw error;
 }
 
-/** The account takes back a hand-over that has not happened yet, whoever agreed so far. */
+/** The account cancels a change of owner that has not happened yet, whatever was confirmed so far. */
 export async function withdrawOrganizationHandover(supabase: Client): Promise<void> {
   const { error } = await supabase.rpc("organization_account_set_owner", { p_username: "" });
   if (error) throw error;
 }
 
 /**
- * A hand-over the caller is one of the two people of: asked to take the account (`side` "incoming"), or its owner in
- * place (`side` "current"). `accepted` and `released` say who agreed so far; `next_owner` is the person asked.
+ * A change of owner the caller is one of the two people of: asked to become the owner (`side` "incoming"), or the
+ * owner in place (`side` "current"). `step` is the confirmation it waits for, `can_act` whether the caller can do
+ * their part right now (an owner whose account can approve; a person asked who may own an organization), and
+ * `next_owner` the person asked. `id` is the organization's.
  */
 export type OrganizationHandoverInvitation = {
   id: string;
@@ -564,20 +596,111 @@ export type OrganizationHandoverInvitation = {
   side: "incoming" | "current";
   accepted: boolean;
   released: boolean;
+  step?: OwnershipTransferStep;
+  expires_at?: string;
+  started_as?: "account" | "owner";
+  approved_as?: "owner" | "staff" | null;
+  can_act?: boolean;
   next_owner: EventPersonSummary | null;
 };
 
-/** Where a hand-over stands after an answer: it happened, it was declined, or one side is still awaited. */
-export type OrganizationHandoverStatus = "handed_over" | "declined" | "waiting_incoming" | "waiting_current";
+const transferResult = (data: unknown): OwnershipTransferResult => (data as OwnershipTransferResult | null) ?? { status: "none" };
 
-/** One of a hand-over's two people accepts or declines. It happens once both agreed; either declining ends it. */
-export async function respondToOrganizationHandover(supabase: Client, organizationId: string, accept: boolean): Promise<OrganizationHandoverStatus> {
-  const { data, error } = await supabase.rpc("organization_handover_respond", { p_org: organizationId, p_accept: accept });
+/**
+ * The owner asks, from their own account, to hand the organization to someone else (migration 89). It needs their
+ * password typed again in the last ten minutes (confirmPasswordAgain; refused otherwise with a hint that reads true
+ * to isPasswordNeededAgain) and is their approval too: the request then waits for the organization's code.
+ */
+export async function startOwnershipTransfer(supabase: Client, organizationId: string, username: string): Promise<OwnershipTransferResult> {
+  const { data, error } = await supabase.rpc("organization_transfer_start", { p_org: organizationId, p_username: username });
   if (error) throw error;
-  return (data as unknown as { status: OrganizationHandoverStatus }).status;
+  return transferResult(data);
 }
 
-/** The hand-overs the caller has a say in (respondToOrganizationHandover accepts or declines one). */
+/** Step 1: the owner in place approves a request the organization account made. It needs the password again, as above. */
+export async function approveOwnershipTransfer(supabase: Client, organizationId: string): Promise<OwnershipTransferResult> {
+  const { data, error } = await supabase.rpc("organization_transfer_approve", { p_org: organizationId });
+  if (error) throw error;
+  return transferResult(data);
+}
+
+/**
+ * Step 2, asking: the organization account has a code emailed to the address it is registered with. The database
+ * counts the request first (four a request, a minute apart); only when it answers "send" is Supabase Auth asked for
+ * its reauthentication email, which carries the code. An email Auth refuses to send still used up the request.
+ */
+export async function requestOwnershipTransferCode(supabase: Client): Promise<OwnershipTransferResult> {
+  const { data, error } = await supabase.rpc("organization_transfer_code_request");
+  if (error) throw error;
+  const result = transferResult(data);
+  if (result.status === "send") {
+    const sent = await supabase.auth.reauthenticate();
+    if (sent.error) throw new Error(authErrorMessage(sent.error.message));
+  }
+  return result;
+}
+
+/** Step 2, answering: the organization account types the code. A wrong one is counted; the fifth ends the request. */
+export async function confirmOwnershipTransferCode(supabase: Client, code: string): Promise<OwnershipTransferResult> {
+  const { data, error } = await supabase.rpc("organization_transfer_code_confirm", { p_code: code.replace(/\s+/g, "") });
+  if (error) throw error;
+  return transferResult(data);
+}
+
+/**
+ * Step 3: the person asked accepts, and the organization changes hands at once. Refused ("not_ready") until the
+ * owner's side approved and the code was confirmed, and ("not_eligible", which ends the request) for an account that
+ * is not a verified student or staff member in good standing at that moment.
+ */
+export async function acceptOwnershipTransfer(supabase: Client, organizationId: string): Promise<OwnershipTransferResult> {
+  const { data, error } = await supabase.rpc("organization_transfer_accept", { p_org: organizationId });
+  if (error) throw error;
+  return transferResult(data);
+}
+
+/** The organization account, the owner in place or the person asked cancels a request that has not happened. */
+export async function cancelOwnershipTransfer(supabase: Client, organizationId: string): Promise<OwnershipTransferResult> {
+  const { data, error } = await supabase.rpc("organization_transfer_cancel", { p_org: organizationId });
+  if (error) throw error;
+  return transferResult(data);
+}
+
+/**
+ * A closed organization account asks for the code its owner approves its password with (migration 89). The password
+ * goes to Supabase Auth first (confirmPasswordAgain: the session then says it was typed just now, which is what the
+ * database asks, and a wrong one stops here); the database never sees it. "open" means the session is the account
+ * again: read the state anew.
+ */
+export async function requestOrganizationAccountCode(supabase: Client, password: string): Promise<OrganizationAccountCodeResult> {
+  await confirmPasswordAgain(supabase, password);
+  const { data, error } = await supabase.rpc("organization_account_code");
+  if (error) throw error;
+  return (data as unknown as OrganizationAccountCodeResult | null) ?? { status: "no_password" };
+}
+
+/**
+ * The owner approves the organization account's password from their own account: the code the account showed, and
+ * their own password typed again (confirmPasswordAgain, as for a change of owner). Every session of the account from
+ * before the approval stops counting, so the account is logged in to once more.
+ */
+export async function approveOrganizationAccountPassword(supabase: Client, organizationId: string, code: string, password: string): Promise<OrganizationAccountApproveResult> {
+  await confirmPasswordAgain(supabase, password);
+  const { data, error } = await supabase.rpc("organization_account_approve", { p_org: organizationId, p_code: code.replace(/\s+/g, "") });
+  if (error) throw error;
+  return (data as unknown as OrganizationAccountApproveResult | null) ?? { status: "no_code" };
+}
+
+/** The organizations the caller owns whose account waits for them to approve its password. None before migration 89. */
+export async function listOrganizationAccountsToOpen(supabase: Client): Promise<OrganizationAccountToOpen[]> {
+  const { data, error } = await supabase.rpc("organization_accounts_to_open");
+  if (error) {
+    if (isMissingRelation(error) || error.code === "PGRST202" || error.code === "42883") return [];
+    throw error;
+  }
+  return (data as unknown as OrganizationAccountToOpen[] | null) ?? [];
+}
+
+/** The changes of owner the caller has a part in, as the person asked or as the owner in place. */
 export async function listHandoverInvitations(supabase: Client): Promise<OrganizationHandoverInvitation[]> {
   const { data, error } = await supabase.rpc("organization_handovers_mine");
   if (error) {
@@ -590,7 +713,7 @@ export async function listHandoverInvitations(supabase: Client): Promise<Organiz
 
 /**
  * The named owner accepts, declines, or later steps down (which unverifies the organization until another accepts,
- * and ends a hand-over that was waiting). A hand-over's two people answer with respondToOrganizationHandover.
+ * and ends a change of owner that was waiting). A change of owner's people answer with the functions above.
  */
 export async function respondToOrganizationOwnership(supabase: Client, organizationId: string, accept: boolean): Promise<OrganizationOwnerStatus> {
   const { data, error } = await supabase.rpc("organization_owner_respond", { p_org: organizationId, p_accept: accept });

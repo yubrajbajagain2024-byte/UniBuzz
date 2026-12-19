@@ -16,6 +16,7 @@ export * from "./activity";
 export * from "./profile";
 export * from "./onboarding";
 export * from "./organization-signup";
+export * from "./organization-transfer";
 export * from "./campus";
 export * from "./business";
 export * from "./account-access";

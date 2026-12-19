@@ -19,7 +19,7 @@ register(
   import.meta.url,
 );
 
-const { eventHost, handoverWaitsFor, isOfficialEvent } = await import("../src/events.ts");
+const { eventHost, isOfficialEvent } = await import("../src/events.ts");
 const { eventFormSchema, organizationDetailsSchema, organizationSignUpSchema, organizationSignUpMetadata } = await import("../src/schemas/events.ts");
 const { EVENT_SECTIONS, ORGANIZATION_KINDS, organizationKindLabel } = await import("../src/constants.ts");
 const { isOrganizationRole, isBusinessRole, USER_ROLES } = await import("../src/business.ts");
@@ -210,13 +210,6 @@ test("a change of address: a wrong or stale code is answered in the person's wor
   assert.deepEqual(await confirmEmailChange(client({ email: "club@gmail.com", new_email: "club@txstate.edu" }), " Club@TXSTATE.edu ", "1234 5678"), { email: "club@gmail.com", pending: "club@txstate.edu" });
   assert.deepEqual(calls[0], { email: "club@txstate.edu", token: "12345678", type: "email_change" });
   assert.deepEqual(await confirmEmailChange(client({ email: "club@txstate.edu" }), "club@gmail.com", "87654321"), { email: "club@txstate.edu", pending: null });
-});
-
-test("a hand-over waits for two people: the person asked and the owner in place, in either order", () => {
-  assert.equal(handoverWaitsFor({ accepted: false, released: false }), "both");
-  assert.equal(handoverWaitsFor({ accepted: true, released: false }), "current");
-  assert.equal(handoverWaitsFor({ accepted: false, released: true }), "incoming");
-  assert.equal(handoverWaitsFor({ accepted: true, released: true }), "nobody");
 });
 
 test("the database's refusal of an organization leaving its university address is answered in the person's words", async () => {

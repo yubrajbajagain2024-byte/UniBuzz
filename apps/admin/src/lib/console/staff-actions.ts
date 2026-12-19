@@ -59,8 +59,10 @@ export async function setOrganizationAction(input: { id: string; verified?: bool
 }
 
 /**
- * Agrees to an organization's hand-over in place of an owner who cannot be reached, or ends it (migration 82). The
- * person asked still has to accept; SQL refuses a hand-over that names the member of staff themselves.
+ * Approves the first step of an organization's change of owner in the place of an owner who cannot (the account
+ * deleted, deactivated or no longer verified), or ends the request (migration 89). Approving needs a written reason,
+ * kept with the request and in the audit log; the database refuses it for an owner who can approve themselves, and
+ * for a request that names the member of staff. The organization's code and the new owner's acceptance still follow.
  */
 export async function decideOrganizationHandoverAction(input: { id: string; approve: boolean; note?: string }): Promise<ActionResult<{ id: string; status: string }>> {
   return run("events_console_handover", { p_org: str(input.id, 64), p_approve: input.approve === true, p_note: str(input.note ?? "", 2000) || null }, { permission: "content.view" });

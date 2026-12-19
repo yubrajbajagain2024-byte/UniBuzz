@@ -2,14 +2,28 @@ import { useCallback, useRef, useState } from "react";
 import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import {
+  acceptOwnershipTransfer,
+  approveOrganizationAccountPassword,
+  approveOwnershipTransfer,
+  cancelOwnershipTransfer,
+  confirmPasswordAgain,
   getOrganizationWithOwner,
   listEvents,
   listHandoverInvitations,
+  listOrganizationAccountsToOpen,
   listOrganizationMembers,
   ORGANIZATION_KINDS,
-  respondToOrganizationHandover,
+  organizationAccountApproveMessage,
+  organizationAccountToOpenCard,
+  OWNERSHIP_TRANSFER_OWNER_INTRO,
+  ownershipCardForNewOwner,
+  ownershipCardForOwner,
+  ownershipEndsIn,
+  ownershipTransferMessage,
   respondToOrganizationOwnership,
+  startOwnershipTransfer,
   type EventSummary,
+  type OwnershipTransferResult,
 } from "@apartment-book/shared";
 import { Avatar } from "@/components/avatar";
 import { EventCard, useToggleSavedEvent } from "@/components/events/event-card";
@@ -17,7 +31,7 @@ import { RowGap } from "@/components/events/events-page";
 import { OrganizationFollowButton } from "@/components/events/organization-follow-button";
 import { RunByRow } from "@/components/organization/organization-panel";
 import { Icon } from "@/components/icon";
-import { Button, EmptyState, Loading } from "@/components/ui";
+import { Button, EmptyState, Field, Loading, PasswordField } from "@/components/ui";
 import { useCampusTimeZone } from "@/lib/campus-time-zone";
 import { savedEvents } from "@/lib/event-saves-store";
 import { alertWithHaptic, hapticSuccess } from "@/lib/haptics";
@@ -26,6 +40,7 @@ import { useSession } from "@/lib/session";
 import { supabase } from "@/lib/supabase";
 import { radius, space, textStyle } from "@/lib/theme";
 import { makeStyles, useColors } from "@/lib/theme-provider";
+import { useNow } from "@/lib/use-activity-status";
 
 /**
  * An organization's page: its picture, name and verified seal, what kind it is and how many follow it, its website, a
@@ -33,9 +48,12 @@ import { makeStyles, useColors } from "@/lib/theme-provider";
  * also Edit and Members. Pending (unverified) and hidden organizations show to their members and staff alone: the
  * database decides, this only draws what it sent. An organization with its own account (migration 82) also shows who
  * runs it once they accepted, and a way to its profile; the person it named sees the invitation here (Accept or
- * Decline: their notification opens this page), and once they accepted, a quiet Step down. A hand-over asks two
- * people here, each on their own: the person named to take the account, and the owner in place, who hands it over or
- * keeps it. It happens once both agreed.
+ * Decline: their notification opens this page), and once they accepted, a quiet Step down. A change of owner
+ * (migration 89) shows its two people their part here, in the shared words: the owner in place approves with their
+ * password typed again (the first of three confirmations; the organization's emailed code is the second, on its own
+ * account), and the person asked accepts last. Either cancels it until it happens. The owner of an open organization
+ * can also start one here, which takes their password and is their approval. Those fields are why the page's scroll
+ * view lets a tap through while the keyboard is up: Approve must not take two taps.
  */
 export default function OrganizationScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -45,10 +63,21 @@ export default function OrganizationScreen() {
   const { user } = useSession();
   const org = useQuery(() => getOrganizationWithOwner(supabase, { id }), [id]);
   const [answering, setAnswering] = useState(false);
+  // A change of owner: the password typed for it (never kept past the step), what the last step answered, and the
+  // owner's own form to start one.
+  const [password, setPassword] = useState("");
+  const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [newOwner, setNewOwner] = useState("");
+  // The code the organization's account shows, typed here by its owner to approve the account's password.
+  const [accountCode, setAccountCode] = useState("");
+  const now = useNow(60_000);
   const members = useQuery(() => listOrganizationMembers(supabase, id), [id]);
   const events = useQuery(() => listEvents(supabase, { organizationId: id, from: new Date().toISOString(), limit: 50 }), [id]);
   // The hand-overs waiting on this person: asked to take an account, or the owner of one that asks to be handed on.
   const handovers = useQuery(() => (user?.id ? listHandoverInvitations(supabase) : Promise.resolve([])), [user?.id]);
+  // The organizations this person owns whose account is closed until they approve its password (migration 89).
+  const toOpen = useQuery(() => (user?.id ? listOrganizationAccountsToOpen(supabase) : Promise.resolve([])), [user?.id]);
   const timeZone = useCampusTimeZone(org.data?.university_id);
   const saved = savedEvents.useIds(user?.id ?? null);
   const toggleSave = useToggleSavedEvent();
@@ -77,11 +106,62 @@ export default function OrganizationScreen() {
   // The person this organization's account named to answer for it: asked to accept, and able to step down afterwards.
   const namedOwner = Boolean(user && o.account_id && o.owner_id === user.id);
   const handover = handovers.data?.find((h) => h.id === o.id) ?? null;
-  async function answer(accept: boolean, kind: "ownership" | "handover" = "ownership") {
+  const accountToOpen = toOpen.data?.find((a) => a.id === o.id) ?? null;
+  const openCard = accountToOpen ? organizationAccountToOpenCard(accountToOpen) : null;
+  // What this person reads of a change of owner they have a part in, and what they can do about it right now.
+  const card = handover
+    ? handover.side === "current"
+      ? ownershipCardForOwner(o.name, handover, handover.next_owner ? `@${handover.next_owner.username}` : "someone else")
+      : ownershipCardForNewOwner(o.name, handover)
+    : null;
+  /**
+   * One step of a change of owner. A step that is the owner's approval types the password again first
+   * (`withPassword`): signing in again is what tells the database the password was given just now.
+   */
+  async function transfer(run: () => Promise<OwnershipTransferResult>, failed: string, withPassword = false) {
     setAnswering(true);
     try {
-      if (kind === "handover") await respondToOrganizationHandover(supabase, id, accept);
-      else await respondToOrganizationOwnership(supabase, id, accept);
+      if (withPassword) await confirmPasswordAgain(supabase, password);
+      const told = ownershipTransferMessage(await run());
+      setSaid(told);
+      if (told.ok) {
+        hapticSuccess();
+        setStarting(false);
+        setNewOwner("");
+      }
+      await Promise.all([refreshOrg(), refreshMembers(), refreshEvents(), handovers.refresh(), toOpen.refresh()]);
+    } catch (e) {
+      alertWithHaptic("error", failed, errorText(e));
+    } finally {
+      setPassword("");
+      setAnswering(false);
+    }
+  }
+  /**
+   * The owner approves the password of the organization's account: the code the account shows, and their own
+   * password typed again. A password they did not set is one they do not approve; the account then stays closed.
+   */
+  async function openAccount() {
+    setAnswering(true);
+    try {
+      const told = organizationAccountApproveMessage(await approveOrganizationAccountPassword(supabase, id, accountCode, password));
+      setSaid(told);
+      if (told.ok) {
+        hapticSuccess();
+        setAccountCode("");
+      }
+      await toOpen.refresh();
+    } catch (e) {
+      alertWithHaptic("error", "Could not approve", errorText(e));
+    } finally {
+      setPassword("");
+      setAnswering(false);
+    }
+  }
+  async function answer(accept: boolean) {
+    setAnswering(true);
+    try {
+      await respondToOrganizationOwnership(supabase, id, accept);
       if (accept) hapticSuccess();
       await Promise.all([refreshOrg(), refreshMembers(), refreshEvents(), handovers.refresh()]);
     } catch (e) {
@@ -98,7 +178,7 @@ export default function OrganizationScreen() {
   }
 
   return (
-    <ScrollView contentContainerStyle={{ paddingBottom: 48 }} showsVerticalScrollIndicator={false}>
+    <ScrollView contentContainerStyle={{ paddingBottom: 48 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
       <View style={styles.header}>
         <View style={styles.identity}>
           <Avatar name={o.name} url={o.avatar_url} size={72} />
@@ -132,35 +212,52 @@ export default function OrganizationScreen() {
             </View>
           </View>
         ) : null}
-        {handover?.side === "incoming" ? (
-          <View style={styles.invite}>
-            <Text style={styles.inviteTitle}>{handover.accepted ? `You accepted ${o.name}'s account` : `${o.name} asks you to take its account over`}</Text>
+        {handover && card ? (
+          <View style={styles.invite} testID={handover.side === "current" ? "owner-release" : "owner-handover"}>
+            <Text style={styles.inviteTitle}>{card.title}</Text>
             <Text style={styles.inviteBody}>
-              {handover.accepted
-                ? "It becomes yours once its owner agrees too, or UniBuzz staff do for an owner who cannot be reached."
-                : "Accept only if you now run this organization on UniBuzz: once its owner agrees too, your name replaces theirs on its profile and events, and you answer for its account."}
+              {card.body} {ownershipEndsIn(handover.expires_at, now)}
             </Text>
             <View style={styles.answers}>
-              {handover.accepted ? null : <Button title="Accept" icon="checkmark" loading={answering} onPress={() => void answer(true, "handover")} />}
-              <Button title={handover.accepted ? "Decline after all" : "Decline"} variant="secondary" disabled={answering} onPress={() => void answer(false, "handover")} />
+              {card.action === "approve" ? (
+                <>
+                  <PasswordField label="Your password" value={password} onChangeText={setPassword} textContentType="password" autoComplete="current-password" testID="owner-release-password" />
+                  <Button title="Approve" icon="checkmark" loading={answering} disabled={!password} onPress={() => void transfer(() => approveOwnershipTransfer(supabase, id), "Could not approve", true)} testID="owner-release-accept" />
+                </>
+              ) : null}
+              {card.action === "accept" ? <Button title="Accept" icon="checkmark" loading={answering} onPress={() => void transfer(() => acceptOwnershipTransfer(supabase, id), "Could not accept")} testID="owner-accept" /> : null}
+              {card.canCancel ? (
+                <Button
+                  title={handover.side === "current" ? "Cancel the request" : "Decline"}
+                  variant="secondary"
+                  disabled={answering}
+                  onPress={() => void transfer(() => cancelOwnershipTransfer(supabase, id), handover.side === "current" ? "Could not cancel it" : "Could not decline")}
+                  testID={handover.side === "current" ? "owner-release-decline" : "owner-decline"}
+                />
+              ) : null}
             </View>
           </View>
         ) : null}
-        {handover?.side === "current" ? (
-          <View style={styles.invite}>
-            <Text style={styles.inviteTitle}>
-              {o.name} asks to hand its account to {handover.next_owner ? `@${handover.next_owner.username}` : "someone else"}
-            </Text>
-            <Text style={styles.inviteBody}>
-              {handover.released
-                ? "You agreed. It changes hands once they accept too; until then you are still its owner."
-                : "Nothing changes unless you agree. Hand it over only if they now run this organization: their name replaces yours on its profile and on every event it posts."}
-            </Text>
+        {accountToOpen && openCard ? (
+          <View style={styles.invite} testID="organization-account-to-open">
+            <Text style={styles.inviteTitle}>{openCard.title}</Text>
+            <Text style={styles.inviteBody}>{openCard.body}</Text>
+            {openCard.steps.map((step, i) => (
+              <Text key={step} style={styles.inviteBody}>
+                {i + 1}. {step}
+              </Text>
+            ))}
             <View style={styles.answers}>
-              {handover.released ? null : <Button title="Hand it over" icon="checkmark" loading={answering} onPress={() => void answer(true, "handover")} />}
-              <Button title={handover.released ? "Keep it after all" : "Keep the account"} variant="secondary" disabled={answering} onPress={() => void answer(false, "handover")} />
+              <Field label="Code from the organization's account" value={accountCode} onChangeText={setAccountCode} keyboardType="number-pad" maxLength={12} placeholder="1234 5678" testID="organization-account-open-code" />
+              <PasswordField label="Your password" value={password} onChangeText={setPassword} textContentType="password" autoComplete="current-password" testID="organization-account-open-password" />
+              <Button title="Approve the password" icon="checkmark" loading={answering} disabled={!password || accountCode.replace(/\s+/g, "").length !== 8} onPress={() => void openAccount()} testID="organization-account-approve" />
             </View>
           </View>
+        ) : null}
+        {said ? (
+          <Text style={said.ok ? styles.said : styles.refused} accessibilityLiveRegion="polite" testID="transfer-said">
+            {said.text}
+          </Text>
         ) : null}
         {o.owner && o.owner_status === "accepted" ? <RunByRow owner={o.owner} /> : null}
         {!o.verified ? (
@@ -189,6 +286,37 @@ export default function OrganizationScreen() {
           <Pressable onPress={stepDown} disabled={answering} hitSlop={6} accessibilityRole="button" accessibilityLabel="Step down as this organization's owner" style={({ pressed }) => [{ alignSelf: "flex-start" }, pressed && { opacity: 0.6 }]}>
             <Text style={styles.stepDown}>Step down as owner</Text>
           </Pressable>
+        ) : null}
+        {namedOwner && o.owner_status === "accepted" && o.verified && o.status === "active" && !handover && !accountToOpen ? (
+          starting ? (
+            <View style={styles.invite} testID="owner-transfer-start">
+              <Text style={styles.inviteBody}>{OWNERSHIP_TRANSFER_OWNER_INTRO}</Text>
+              <View style={styles.answers}>
+                <Field label="New owner's UniBuzz username" value={newOwner} onChangeText={setNewOwner} autoCapitalize="none" autoCorrect={false} spellCheck={false} placeholder="@username" testID="owner-transfer-username" />
+                <PasswordField label="Your password" value={password} onChangeText={setPassword} textContentType="password" autoComplete="current-password" testID="owner-transfer-password" />
+                <Button
+                  title="Ask them"
+                  loading={answering}
+                  disabled={!password || newOwner.trim().replace(/^@+/, "").length < 2}
+                  onPress={() => void transfer(() => startOwnershipTransfer(supabase, id, newOwner.trim().replace(/^@+/, "")), "Could not ask them", true)}
+                  testID="owner-transfer-ask"
+                />
+                <Button
+                  title="Not now"
+                  variant="secondary"
+                  disabled={answering}
+                  onPress={() => {
+                    setStarting(false);
+                    setPassword("");
+                  }}
+                />
+              </View>
+            </View>
+          ) : (
+            <Pressable onPress={() => setStarting(true)} disabled={answering} hitSlop={6} accessibilityRole="button" style={({ pressed }) => [{ alignSelf: "flex-start" }, pressed && { opacity: 0.6 }]} testID="owner-transfer-open">
+              <Text style={styles.stepDown}>Hand {o.name} to someone else</Text>
+            </Pressable>
+          )
         ) : null}
       </View>
       <Text style={styles.sectionTitle} accessibilityRole="header">
@@ -236,14 +364,16 @@ const useStyles = makeStyles((colors) => ({
   notice: { flexDirection: "row", alignItems: "center", gap: 8, padding: 10, borderRadius: radius.md, borderCurve: "continuous", backgroundColor: colors.warningSoft },
   noticeText: { ...textStyle.footnote, color: colors.warningText, flex: 1 },
   buttons: { flexDirection: "row", gap: space.sm, alignItems: "center" },
-  // The answers to an invitation or a hand-over, one under the other at full width: side by side, half a small
-  // iPhone's width cut "Keep the account" to "Keep the acco…" (and a larger text size would cut the rest).
+  // The answers to an invitation or a change of owner, one under the other at full width: side by side, half a small
+  // iPhone's width cut a longer title short (and a larger text size would cut the rest).
   answers: { gap: space.sm, alignSelf: "stretch" },
   description: { ...textStyle.body, color: colors.text },
   invite: { gap: space.sm, padding: space.md, borderRadius: radius.lg, borderCurve: "continuous", backgroundColor: colors.brandSoft },
   inviteTitle: { ...textStyle.headline, color: colors.text },
   inviteBody: { ...textStyle.footnote, color: colors.text },
   stepDown: { ...textStyle.footnote, color: colors.muted, textDecorationLine: "underline" },
+  said: { ...textStyle.footnote, color: colors.text },
+  refused: { ...textStyle.footnote, color: colors.red },
   sectionTitle: { ...textStyle.headline, color: colors.text, paddingHorizontal: space.lg, paddingTop: space.lg, paddingBottom: space.sm },
   empty: { ...textStyle.subheadline, color: colors.muted, paddingHorizontal: space.lg },
   people: { gap: space.md, paddingHorizontal: space.lg, paddingBottom: space.sm },

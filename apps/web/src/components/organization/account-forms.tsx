@@ -5,14 +5,18 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   contactEmailLine,
-  handoverWaitsFor,
   ORGANIZATION_ADDRESS_MAX,
   ORGANIZATION_DESCRIPTION_MAX,
   ORGANIZATION_KINDS,
   ORGANIZATION_NAME_MAX,
   ORGANIZATION_PHONE_MAX,
   ORGANIZATION_EMAIL_COPY,
+  ORGANIZATION_EMAIL_HELD,
   ORGANIZATION_ORBIT_READ_ONLY,
+  OWNERSHIP_TRANSFER_INTRO,
+  OWNERSHIP_TRANSFER_STEPS,
+  ownershipStepNote,
+  ownershipStepState,
   type BusinessHours,
   type EventPersonSummary,
   type Organization,
@@ -21,12 +25,15 @@ import {
 } from "@apartment-book/shared";
 import {
   confirmOrganizationEmailAction,
+  confirmTransferCodeAction,
   handOverOrganizationAction,
   requestOrganizationEmailAction,
   saveOrganizationDetailsAction,
+  sendTransferCodeAction,
   setOrganizationOwnerAction,
   showSignInEmailOnProfileAction,
   withdrawOrganizationHandoverAction,
+  type TransferActionResult,
 } from "@/lib/actions/organization";
 import { AvatarUploader } from "@/components/common/avatar-uploader";
 import { HoursEditor } from "@/components/business/hours-editor";
@@ -159,22 +166,32 @@ export function OrganizationOwnerForm({ current, status }: { current: string | n
 }
 
 /**
- * A verified organization's owner, and handing the account to someone else: the person named and the owner in place
- * are both asked, and the owner stays who it was (on the profile, on every event) until both agreed. UniBuzz staff
- * agree for an owner who cannot be reached. One request at a time, once an hour; it can be taken back until it happens.
+ * A verified organization's owner, and changing it (migration 89). The owner stays who it was, on the profile and on
+ * every event, until three confirmations are done in order: the owner in place approves with their password (UniBuzz
+ * staff only for an owner who cannot), this account confirms a code emailed to its sign-in address, and the person
+ * named accepts. One request at a time, one an hour, ending by itself after 48 hours; it can be cancelled until it
+ * happens. This account does the second step here: it asks for the code and types it. `endsIn` is worded by the page.
  */
-export function OrganizationHandoverForm({ owner, next }: { owner: EventPersonSummary | null; next: OrganizationNextOwner | null }) {
+export function OrganizationHandoverForm({ owner, next, endsIn }: { owner: EventPersonSummary | null; next: OrganizationNextOwner | null; endsIn: string | null }) {
   const router = useRouter();
   const [state, action, pending] = useActionState(handOverOrganizationAction, null);
-  const [withdrawing, startWithdraw] = useTransition();
-  const [error, setError] = useState<string | null>(null);
-  const withdraw = () =>
-    startWithdraw(async () => {
-      setError(null);
-      const result = await withdrawOrganizationHandoverAction();
-      if (result.error) setError(result.error);
-      else router.refresh();
+  const [busy, start] = useTransition();
+  const [said, setSaid] = useState<TransferActionResult | null>(null);
+  const [code, setCode] = useState("");
+  const run = (step: () => Promise<TransferActionResult>, done?: () => void) =>
+    start(async () => {
+      const result = await step();
+      setSaid(result);
+      if (result.ok) done?.();
+      router.refresh();
     });
+  const cancel = () =>
+    start(async () => {
+      const result = await withdrawOrganizationHandoverAction();
+      setSaid(result.error ? { ok: false, message: result.error } : { ok: true, message: "The request was cancelled. Nothing changed." });
+      router.refresh();
+    });
+  const people = { owner: owner ? `@${owner.username}` : null, newOwner: next ? `@${next.username}` : "" };
   return (
     <section className="flex flex-col gap-3 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-gray-200" data-testid="organization-handover">
       <h2 className="text-lg font-semibold">Account owner</h2>
@@ -183,38 +200,64 @@ export function OrganizationHandoverForm({ owner, next }: { owner: EventPersonSu
           Run by <span className="font-semibold">{owner.full_name || `@${owner.username}`}</span> (@{owner.username}). Their name is shown on your profile and on every event you post.
         </p>
       ) : (
-        <p className="text-sm text-gray-700">Your owner&apos;s UniBuzz account is gone. Name the person who runs this account now; UniBuzz staff agree in the old owner&apos;s place.</p>
+        <p className="text-sm text-gray-700">Your owner&apos;s UniBuzz account is gone. Name the person who runs this account now; UniBuzz staff approve in the old owner&apos;s place.</p>
       )}
       {next ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900 ring-1 ring-amber-200" data-testid="organization-handover-pending">
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <p>
-              You asked <span className="font-semibold">@{next.username}</span> to take the account over. Two people must agree, and nothing changes until both have.
-            </p>
-            <ul className="text-xs" data-testid="organization-handover-answers">
-              <li>
-                @{next.username}: {next.accepted ? "accepted" : "has not answered yet"}
-              </li>
-              <li>
-                {owner ? `@${owner.username}, your owner` : "Your owner"}: {next.released ? "agreed" : "has not agreed yet"}
-              </li>
-            </ul>
-            {handoverWaitsFor(next) === "current" || !owner ? (
-              <p className="text-xs">
-                If your owner cannot be reached, write to <Link href="/support" className="font-semibold underline">UniBuzz support</Link>: staff can agree in their place.
-              </p>
-            ) : null}
+        <div className="flex flex-col gap-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900 ring-1 ring-amber-200" data-testid="organization-handover-pending" data-step={next.step ?? "owner"}>
+          <p>
+            You asked to make <span className="font-semibold">@{next.username}</span> this account&apos;s owner. Nothing changes until all three steps are done. {endsIn}
+          </p>
+          <ol className="flex flex-col gap-2" data-testid="organization-handover-steps">
+            {OWNERSHIP_TRANSFER_STEPS.map(({ step, title }, i) => {
+              const standing = ownershipStepState(next.step, step);
+              return (
+                <li key={step} className="flex flex-col gap-1 rounded-lg bg-white/70 p-2" data-step={step} data-state={standing}>
+                  <p className="font-semibold">
+                    {i + 1}. {title} <span className="font-normal text-amber-800">· {standing === "done" ? "done" : standing === "now" ? "now" : "next"}</span>
+                  </p>
+                  <p className="text-xs">{ownershipStepNote(step, next, people)}</p>
+                  {step === "owner" && standing === "now" && next.owner_unable ? (
+                    <p className="text-xs">
+                      <Link href="/support" className="font-semibold underline">
+                        Write to UniBuzz support
+                      </Link>
+                    </p>
+                  ) : null}
+                  {step === "code" && standing === "now" ? (
+                    <div className="flex flex-col gap-2">
+                      <div className="flex flex-wrap items-end gap-2">
+                        {next.code_requested_at ? (
+                          <>
+                            <Field label="Code from the email" htmlFor="transfer-code" className="min-w-0 flex-1">
+                              <Input id="transfer-code" inputMode="numeric" autoComplete="one-time-code" placeholder="12345678" maxLength={12} value={code} onChange={(e) => setCode(e.target.value)} />
+                            </Field>
+                            <Button type="button" size="sm" disabled={busy || code.replace(/\s+/g, "").length < 6} onClick={() => run(() => confirmTransferCodeAction(code), () => setCode(""))} data-testid="transfer-code-confirm">
+                              Confirm code
+                            </Button>
+                          </>
+                        ) : null}
+                        <Button type="button" variant="secondary" size="sm" disabled={busy || next.codes_left === 0} onClick={() => run(sendTransferCodeAction)} data-testid="transfer-code-send">
+                          {next.code_requested_at ? "Send another code" : "Email me the code"}
+                        </Button>
+                      </div>
+                      <p className="text-xs" data-testid="transfer-code-left">
+                        {next.codes_left ?? 0} {next.codes_left === 1 ? "code" : "codes"} left to ask for, {next.tries_left ?? 0} {next.tries_left === 1 ? "try" : "tries"} left. A code is good for ten minutes.
+                      </p>
+                    </div>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ol>
+          <div>
+            <Button type="button" variant="secondary" size="sm" onClick={cancel} disabled={busy} data-testid="transfer-cancel">
+              Cancel the request
+            </Button>
           </div>
-          <Button variant="secondary" size="sm" onClick={withdraw} loading={withdrawing}>
-            Take it back
-          </Button>
         </div>
       ) : (
         <form action={action} className="flex flex-col gap-3">
-          <p className="text-sm text-gray-600">
-            To hand the account to someone else, name a verified student or staff member with a UniBuzz account. They replace the owner once they and your owner have both agreed; UniBuzz staff agree for an owner who cannot
-            be reached.
-          </p>
+          <p className="text-sm text-gray-600">{OWNERSHIP_TRANSFER_INTRO}</p>
           <FormMessage error={state?.error} success={state?.success} />
           <div className="flex flex-wrap items-end gap-3">
             <Field label="New owner's UniBuzz username" htmlFor="handover-owner" className="min-w-0 flex-1">
@@ -226,7 +269,11 @@ export function OrganizationHandoverForm({ owner, next }: { owner: EventPersonSu
           </div>
         </form>
       )}
-      {error ? <p role="alert" className="text-sm text-red-600">{error}</p> : null}
+      {said ? (
+        <p role={said.ok ? "status" : "alert"} className={said.ok ? "text-sm text-green-700" : "text-sm text-red-600"} data-testid="transfer-said">
+          {said.message}
+        </p>
+      ) : null}
     </section>
   );
 }
@@ -240,7 +287,22 @@ export function OrganizationHandoverForm({ owner, next }: { owner: EventPersonSu
  * follow each other. The section says which one the profile shows, and after a change that left the profile showing
  * the old sign-in address it offers the new one in its place.
  */
-export function OrganizationEmailForm({ email, contactEmail, orbit, pendingEmail, domain }: { email: string; contactEmail: string | null; orbit: boolean; pendingEmail: string | null; domain: string | null }) {
+export function OrganizationEmailForm({
+  email,
+  contactEmail,
+  orbit,
+  pendingEmail,
+  domain,
+  held = false,
+}: {
+  email: string;
+  contactEmail: string | null;
+  orbit: boolean;
+  pendingEmail: string | null;
+  domain: string | null;
+  /** A change of owner waits (migration 89): its code goes to this address, so the address stays until that ends. */
+  held?: boolean;
+}) {
   const router = useRouter();
   const [asked, ask, asking] = useActionState(requestOrganizationEmailAction, null);
   const [confirmed, confirm, confirming] = useActionState(confirmOrganizationEmailAction, null);
@@ -281,7 +343,12 @@ export function OrganizationEmailForm({ email, contactEmail, orbit, pendingEmail
         </div>
       ) : null}
       {shown?.success ? <FormMessage success={shown.success} /> : shown?.error ? <FormMessage error={shown.error} /> : null}
-      <form action={ask} className="flex flex-col gap-3">
+      {held ? (
+        <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200" data-testid="organization-email-held">
+          {ORGANIZATION_EMAIL_HELD}
+        </p>
+      ) : null}
+      <form action={ask} className={held ? "hidden" : "flex flex-col gap-3"}>
         <FormMessage error={asked?.error} success={asked?.success} />
         <div className="flex flex-wrap items-end gap-3">
           <Field label={domain ? `New email (an address at ${domain})` : "New university email"} htmlFor="new-email" className="min-w-0 flex-1">
@@ -292,7 +359,7 @@ export function OrganizationEmailForm({ email, contactEmail, orbit, pendingEmail
           </Button>
         </div>
       </form>
-      {pending ? (
+      {pending && !held ? (
         <form action={confirm} className="flex flex-col gap-3 rounded-xl bg-gray-50 p-3 ring-1 ring-gray-200" data-testid="organization-email-code">
           <p className="text-sm text-gray-700">
             Waiting for <span className="font-semibold">{pending}</span> to be confirmed. The new address takes effect once the code is entered.

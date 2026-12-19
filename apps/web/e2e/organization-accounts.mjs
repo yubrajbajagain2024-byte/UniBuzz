@@ -1,8 +1,16 @@
 // Organization accounts (migration 82) in a browser, against a site that points at the staging project (never
 // production): the sign-up form, the closed account and what it is kept out of, the owner accepting, staff verifying,
 // the open account without listings, Buzz or new conversations, its event under Official, the change of its
-// registration address by code, its own post, like and comment on Orbit, and the hand-over: by its two people, taken
-// back, declined by the person asked, kept by the owner in place, refused by staff, and agreed by staff for the owner.
+// registration address by code, its own post, like and comment on Orbit, and the change of its owner (migration 89):
+// the three confirmations in their order (the owner's password, the code emailed to the organization's sign-in
+// address, the new owner's acceptance), the sign-in address held meanwhile, the request cancelled by the organization,
+// declined by the person asked, cancelled by the owner in place and ended by staff, who are offered no approval for an
+// owner who can approve; then, while staging's mail is caught, a whole change of owner and one back, started by the
+// new owner from his own account. After each, the organization's account is closed: the browser it was signed in on
+// is sent to log in, the password it had is refused, a new password (set on the reset page) shows the closed panel
+// and a code instead of the account, and the account opens once the new owner typed that code with his own password
+// on the organization's page. Staff approving in the place of an owner who cannot is not walked here: no browser
+// deletes or deactivates an account (supabase/tests/organization-ownership-transfer.test.mjs covers it).
 //
 //   eval "$(node supabase/tests/staging/organization-e2e-accounts.mjs env)"       # after its `create`
 //   NEXT_PUBLIC_SITE_URL=http://localhost:3062 npm run build -w web                # staging's public keys are built in
@@ -15,8 +23,9 @@
 // 2026-12-16, and it streams a layout's redirect after the page's load event, which this script waits out anyway.
 // That build points at staging: build again before anything else uses `.next`.
 // The accounts come from supabase/tests/staging/organization-e2e-accounts.mjs (its state file); this script asks that
-// tool for the two things a browser cannot do on staging: the codes of a change of address (staging's mailer sends two
-// emails an hour and refuses made-up addresses) and an hour passing between two requests to hand over. Run it once
+// tool for the three things a browser cannot do on staging: the codes of a change of address (staging's mailer sends two
+// emails an hour and refuses made-up addresses), an hour passing between two requests to hand over, and the link of a
+// "Forgot password" email for the organization's account (made with the admin API, so no email is sent). Run it once
 // per `create`: it walks the account from closed to open and back. Screenshots go to e2e/screenshots/organization-accounts/.
 //
 // It ends with the owner stepping down, which closes the account again, and with what the organization posted on the
@@ -29,7 +38,8 @@
 // notice ("This post is no longer available … Nothing was sent.") and takes the post off. Reloaded, all are without it.
 // STOP_AFTER="<words of a check's name>" ends the walk after that check and leaves the accounts as they then are.
 //
-// Two forms here make Auth send an email to a made-up address (the sign-up form, and the change of the sign-in address):
+// Three things here make Auth send an email to a made-up address (the sign-up form, the change of the sign-in address,
+// and "Email me the code" of a change of owner, twice):
 // they are submitted only while the staging project's mail is caught by a sandbox and the site is a local build
 // (scripts/mail-sandbox.mjs). Otherwise each is reported as skipped, never as passed; the walk goes on, since the codes
 // of the change come from the account tool either way.
@@ -475,7 +485,11 @@ await check("from a university address the form still refuses an outside one", a
   await shot(page, "15-email-way-back-refused");
 });
 
-// --- Handing over ---------------------------------------------------------------------------------------------------------------
+// --- Changing the owner (migration 89) -------------------------------------------------------------------------------------------
+// Who owns it now, and who is asked: Ann and Bob, changing places only when a whole change of owner went through.
+let owner = "ann";
+const other = () => (owner === "ann" ? "bob" : "ann");
+const orgPage = `/organizations/${ORG}`;
 const ask = async (username, { hour = true } = {}) => {
   if (hour) tool("hour");
   const page = await open(people.org, "/organization");
@@ -485,94 +499,243 @@ const ask = async (username, { hour = true } = {}) => {
   await tid(page, "organization-handover-pending").waitFor();
   return page;
 };
-const ownerShown = async () => { const page = await open(people.cara, `/organizations/${ORG}`); return text(page); };
-await check("it asks Bob to take over: the request waits for two answers, and one answer changes nothing", async () => {
-  // No hour is moved first: its owner was invited minutes ago, and that invitation is not a hand-over.
-  const page = await ask(A.bob.username, { hour: false });
-  await shot(page, "16-handover-asked");
-  const bob = await open(await as("bob"), `/organizations/${ORG}`);
-  await tid(bob, "owner-handover").waitFor();
-  await shot(bob, "16-handover-incoming");
-  await tid(bob, "owner-accept").click();
-  await tid(bob, "owner-handover-waiting").waitFor();
-  await shot(bob, "16-handover-incoming-waiting");
-  expect((await ownerShown()).includes(A.ann.username), "the owner changed on one answer");
-  await open(people.org, "/organization");
-  await shot(people.org, "16-handover-one-answer");
-});
-await check("the owner in place agrees: Bob is the owner on its page at once", async () => {
-  const ann = await open(people.ann, `/organizations/${ORG}`);
-  await tid(ann, "owner-release").waitFor();
-  await shot(ann, "17-handover-release");
-  await tid(ann, "owner-release-accept").click();
-  await ann.waitForTimeout(3000);
-  const body = await ownerShown();
-  expect(body.includes(A.bob.username), "Bob is not shown as the owner");
-  await shot(people.cara, "17-handover-done");
-});
-await check("a request can be taken back before anyone hands over", async () => {
-  const page = await ask(A.ann.username);
-  await tid(page, "organization-handover-pending").getByRole("button", { name: "Take it back" }).click();
-  await tid(page, "organization-handover-pending").waitFor({ state: "detached" });
-  const ann = await open(people.ann, `/organizations/${ORG}`);
-  expect(await tid(ann, "owner-handover").count() === 0, "Ann is still asked");
-});
+const ownerShown = async () => { const page = await open(people.cara, orgPage); return text(page); };
+/** The owner in place approves on the organization's page, with their password typed again. */
+const approve = async () => {
+  const page = await open(await as(owner), orgPage);
+  await tid(page, "owner-release").waitFor();
+  await page.fill("#owner-release-password", A[owner].password);
+  await tid(page, "owner-release-accept").click();
+  await page.locator('[data-testid="owner-release"][data-step="code"]').waitFor();
+  return page;
+};
+/**
+ * The organization has the code emailed to its sign-in address (one email: the caller took its turn) and enters it.
+ * Auth sends one such email a minute to an address, so a second code in this walk waits for that minute first.
+ */
+let codeSentAt = 0;
+/** The address the organization signs in with by now, and its password (a change of owner takes the password away). */
+let signInAddress = A.org.email, accountPassword = A.org.password, resets = 0;
+const confirmCode = async () => {
+  const page = await open(people.org, "/organization");
+  // The address it signs in with by now: the university's one, where the change of address above went through.
+  const address = (signInAddress = (await text(page)).includes(NEW_EMAIL) ? NEW_EMAIL : A.org.email);
+  const minute = codeSentAt + 65000 - Date.now();
+  if (minute > 0) await page.waitForTimeout(minute);
+  const sentAt = (codeSentAt = Date.now());
+  await tid(page, "transfer-code-send").click();
+  await page.locator("#transfer-code").waitFor();
+  const caught = await caughtMail({ to: address, since: sentAt });
+  const code = caught?.code ?? caught?.text.match(/\b\d{6,10}\b/)?.[0];
+  expect(code, "no code was caught for the organization's sign-in address in 45 seconds");
+  await page.fill("#transfer-code", code);
+  await tid(page, "transfer-code-confirm").click();
+  await page.locator('[data-testid="organization-handover-pending"][data-step="new_owner"]').waitFor();
+  return page;
+};
 const noLongerAsked = async (who) => {
   const org = await open(people.org, "/organization");
   expect(await tid(org, "organization-handover-pending").count() === 0, `${who}: the organization's page still shows a request waiting`);
-  const ann = await open(people.ann, `/organizations/${ORG}`);
-  expect(await tid(ann, "owner-handover").count() === 0, `${who}: Ann is still asked`);
-  const bob = await open(people.bob, `/organizations/${ORG}`);
-  expect(await tid(bob, "owner-release").count() === 0, `${who}: Bob is still asked to hand it over`);
-  expect((await ownerShown()).includes(A.bob.username), `${who}: the owner changed`);
+  expect(await tid(org, "organization-email-held").count() === 0, `${who}: its sign-in address is still held`);
+  const asked = await open(await as(other()), orgPage);
+  expect(await tid(asked, "owner-handover").count() === 0, `${who}: ${other()} is still asked`);
+  const owning = await open(await as(owner), orgPage);
+  expect(await tid(owning, "owner-release").count() === 0, `${who}: ${owner} is still asked to approve`);
+  expect((await ownerShown()).includes(A[owner].username), `${who}: the owner changed`);
 };
+await check("it asks Bob to become its owner: he cannot accept yet, its sign-in address is held, a wrong password approves nothing, and the owner's password is the first confirmation alone", async () => {
+  // No hour is moved first: its owner was invited minutes ago, and that invitation is not a change of owner.
+  const page = await ask(A.bob.username, { hour: false });
+  expect((await tid(page, "organization-handover-pending").getAttribute("data-step")) === "owner", "a new request does not wait for the owner");
+  await tid(page, "organization-email-held").waitFor();
+  expect(await tid(page, "transfer-code-send").count() === 0, "the code is offered before the owner approved");
+  await shot(page, "16-transfer-asked");
+  const bob = await open(await as("bob"), orgPage);
+  await tid(bob, "owner-handover").waitFor();
+  expect(await tid(bob, "owner-accept").count() === 0, "the person asked can accept before the other two confirmations");
+  await shot(bob, "16-transfer-incoming");
+  const ann = await open(people.ann, orgPage);
+  await tid(ann, "owner-release").waitFor();
+  await shot(ann, "16-transfer-owner");
+  await ann.fill("#owner-release-password", `not-${A.ann.password}`);
+  await tid(ann, "owner-release-accept").click();
+  await tid(ann, "transfer-said").getByText("That password is not right").waitFor();
+  expect((await tid(ann, "owner-release").getAttribute("data-step")) === "owner", "a wrong password approved");
+  await approve();
+  expect((await ownerShown()).includes(A.ann.username), "the owner changed on the first confirmation");
+  await open(people.org, "/organization");
+  await tid(people.org, "transfer-code-send").waitFor();
+  await shot(people.org, "16-transfer-approved");
+});
+await check("the organization cancels its request: nobody is asked any more and its sign-in address is free again", async () => {
+  const page = await open(people.org, "/organization");
+  await tid(page, "transfer-cancel").click();
+  await tid(page, "organization-handover-pending").waitFor({ state: "detached" });
+  await noLongerAsked("cancelled by the organization");
+});
 await check("the person asked declines: the request ends and the owner stays", async () => {
-  await ask(A.ann.username);
-  const ann = await open(people.ann, `/organizations/${ORG}`);
-  await tid(ann, "owner-handover").waitFor();
-  await shot(ann, "17-handover-decline-before");
-  await tid(ann, "owner-handover").locator('[data-testid="owner-decline"]').click();
-  await ann.waitForTimeout(3000);
-  await noLongerAsked("declined by the person asked");
-  await shot(people.org, "17-handover-declined");
-});
-await check("the owner in place keeps the account: the request ends and the owner stays", async () => {
-  await ask(A.ann.username);
-  const bob = await open(people.bob, `/organizations/${ORG}`);
-  await tid(bob, "owner-release").waitFor();
-  await tid(bob, "owner-release-decline").click();
+  await ask(A.bob.username);
+  const bob = await open(people.bob, orgPage);
+  await tid(bob, "owner-handover").waitFor();
+  await tid(bob, "owner-decline").click();
   await bob.waitForTimeout(3000);
-  await noLongerAsked("kept by the owner");
-  await shot(bob, "17-handover-kept");
+  await noLongerAsked("declined by the person asked");
+  await shot(people.org, "17-transfer-declined");
 });
-await check("staff refuse a hand-over in the console: it ends, the owner stays, and the row no longer shows it", async () => {
-  await ask(A.ann.username);
+await check("the owner in place cancels: the request ends and the owner stays", async () => {
+  await ask(A.bob.username);
+  const ann = await open(people.ann, orgPage);
+  await tid(ann, "owner-release").waitFor();
+  await tid(ann, "owner-release-decline").click();
+  await ann.waitForTimeout(3000);
+  await noLongerAsked("cancelled by the owner");
+  await shot(ann, "17-transfer-kept");
+});
+await check("staff are offered no approval for an owner who can approve, and end the request in the console: the owner stays, and the row no longer shows it", async () => {
+  await ask(A.bob.username);
   const staff = await open(people.staff, "/admin/events");
   const row = staffRow(staff);
   await row.locator('[data-testid="organization-handover-row"]').waitFor();
-  await shot(staff, "18-console-handover-before-refuse");
-  await row.getByRole("button", { name: "Refuse" }).click();
+  expect(await row.locator('[data-testid="organization-handover-approve"]').count() === 0, "staff are offered an approval while the owner can approve");
+  await shot(staff, "18-console-transfer");
+  await row.locator('[data-testid="organization-handover-end"]').click();
   await staff.waitForTimeout(3000);
   await open(staff, "/admin/events");
-  expect(await staffRow(staff).locator('[data-testid="organization-handover-row"]').count() === 0, "the console still lists the hand-over");
-  await shot(staff, "18-console-handover-refused");
-  await noLongerAsked("refused by staff");
+  expect(await staffRow(staff).locator('[data-testid="organization-handover-row"]').count() === 0, "the console still lists the request");
+  await shot(staff, "18-console-transfer-ended");
+  await noLongerAsked("ended by staff");
 });
-await check("staff agree in place of the owner; the account goes back to Ann once she accepts", async () => {
-  await ask(A.ann.username);
-  const staff = await open(people.staff, "/admin/events");
-  const row = staffRow(staff);
-  await row.locator('[data-testid="organization-handover-row"]').waitFor();
-  await shot(staff, "18-console-handover");
-  await row.getByRole("button", { name: "Approve for the owner" }).click();
-  await staff.waitForTimeout(3000);
-  expect((await ownerShown()).includes(A.bob.username), "the owner changed on staff's answer alone");
-  const ann = await open(people.ann, `/organizations/${ORG}`);
-  await tid(ann, "owner-handover").waitFor();
+/** The organization's account at the login page, with a password. Returns its page, wherever that landed. */
+const logInAccount = async (password) => {
+  const page = await open(people.org, "/login");
+  expect(path(page) === "/login", `the account's browser was not asked to log in: it is at ${path(page)}`);
+  await page.fill("#email", signInAddress);
+  await page.fill("#password", password);
+  await page.locator("button[type=submit]").first().click();
+  await page.waitForTimeout(3000);
+  return page;
+};
+/**
+ * After a change of owner: the account is closed, and its new owner opens it as a person would. The browser it was
+ * signed in on is at the login page and the password it had is refused; a new password is chosen on the reset page
+ * (reached by a one-time address from the account tool: what a "Forgot password" email links to, without the email);
+ * logging in with it shows the closed panel, which gives a code for that password; the owner types the code with
+ * their own password on the organization's page (a wrong code first); the account's password once more opens it.
+ */
+const openAccount = async (ownerKey, shots) => {
+  // The browser the account was signed in on: its session ended with the change.
+  const old = await logInAccount(accountPassword);
+  expect(path(old) === "/login" && /don't match|not right|Invalid|incorrect/i.test(await text(old)), `the password it had was not refused: ${path(old)}`);
+  if (shots) await shot(old, `${shots}-old-password`);
+  const owning = await open(await as(ownerKey), orgPage);
+  await tid(owning, "organization-account-to-open").waitFor();
+  expect(await tid(owning, "owner-transfer-open").count() === 0, "the owner is offered a new change of owner while the account is closed");
+  if (shots) await shot(owning, `${shots}-owner-card`);
+  // A new password, on the reset page.
+  const password = `Ob-${S.run}-${++resets}-${Math.random().toString(36).slice(2, 8)}!`;
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const reset = await ctx.newPage();
+  reset.setDefaultTimeout(45000);
+  reset.on("request", (r) => { if (r.url().includes(PRODUCTION)) production++; });
+  await reset.goto(tool("recover", BASE), { waitUntil: "load" });
+  await reset.waitForURL((u) => u.pathname === "/reset-password", { timeout: 30000 });
+  await reset.locator("#password").waitFor({ timeout: 30000 });
+  await reset.fill("#password", password);
+  await reset.fill("#confirm", password);
+  await reset.locator("button[type=submit]").first().click();
+  await reset.getByText("Your password is changed.").waitFor({ timeout: 30000 });
+  // The link's own session is not the account either: its page is the closed panel.
+  await open(reset, "/");
+  expect(path(reset) === "/organization", `the reset link's session landed on ${path(reset)}`);
+  await tid(reset, "organization-account-closed").waitFor();
+  await ctx.close();
+  // Logging in with the new password: the closed panel, never the account.
+  const page = await logInAccount(password);
+  await open(page, "/");
+  expect(path(page) === "/organization", `with a new password alone the account landed on ${path(page)}`);
+  const panel = tid(page, "organization-account-closed");
+  await panel.waitFor();
+  expect(await tid(page, "organization-handover").count() === 0 && await tid(page, "organization-email").count() === 0, "the closed account is offered its forms");
+  if (shots) await shot(page, `${shots}-closed`);
+  await page.fill("#account-closed-password", `not-${password}`);
+  await tid(page, "organization-account-closed-submit").click();
+  await tid(page, "organization-account-closed-said").getByText("That password is not right").waitFor();
+  expect(await tid(page, "organization-account-code").count() === 0, "a wrong password was given a code");
+  await page.fill("#account-closed-password", password);
+  await tid(page, "organization-account-closed-submit").click();
+  await tid(page, "organization-account-code").waitFor();
+  const code = (await tid(page, "organization-account-code").innerText()).replace(/\D/g, "");
+  expect(code.length === 8, `the code shown has ${code.length} digits`);
+  // The owner approves it from their own account: a wrong code first, then the right one.
+  await open(owning, orgPage);
+  await owning.fill("#account-open-code", String((Number(code) + 1) % 1e8).padStart(8, "0"));
+  await owning.fill("#account-open-password", A[ownerKey].password);
+  await tid(owning, "organization-account-approve").click();
+  await tid(owning, "transfer-said").getByText("That code is not right").waitFor();
+  await owning.fill("#account-open-code", code);
+  await owning.fill("#account-open-password", A[ownerKey].password);
+  await tid(owning, "organization-account-approve").click();
+  // The form goes with the approval; what it said stays on the page until it is opened again.
+  await tid(owning, "organization-account-to-open").waitFor({ state: "detached" });
+  await tid(owning, "organization-account-opened").getByText("Approved").waitFor();
+  if (shots) await shot(owning, `${shots}-approved`);
+  // The account's browser is from before the approval: the password once more, and it is the account again.
+  await open(page, "/");
+  expect(path(page) === "/organization" && (await tid(page, "organization-account-closed").getAttribute("data-why")) === "sign_in", "the browser that showed the code is the account without typing the approved password");
+  await page.fill("#account-closed-password", password);
+  await tid(page, "organization-account-closed-submit").click();
+  await tid(page, "organization-open").waitFor();
+  if (shots) await shot(page, `${shots}-open`);
+  await open(page, "/");
+  expect(path(page) === "/", `the opened account landed on ${path(page)}`);
+  accountPassword = password;
+};
+// A whole change of owner needs the code Auth emails to the organization's sign-in address: one email each.
+const WHOLE = "the three confirmations in order: the owner's password, the emailed code, then Bob accepts and is the owner at once";
+const BACK = "the new owner hands it back from his own account: asking with his password is his approval, the organization confirms a second code, and Ann accepts";
+const wholeTurn = mail.ok ? await mailTurn() : mail;
+if (!wholeTurn.ok) skip(WHOLE, wholeTurn.why);
+else await check(WHOLE, async () => {
+  await ask(A.bob.username);
+  await approve();
+  const page = await confirmCode();
+  await shot(page, "19-transfer-code-confirmed");
+  expect((await ownerShown()).includes(A.ann.username), "the owner changed before the new owner accepted");
+  const bob = await open(people.bob, orgPage);
+  await tid(bob, "owner-accept").click();
+  await bob.waitForTimeout(3000);
+  expect((await ownerShown()).includes(A.bob.username), "Bob is not shown as the owner");
+  owner = "bob";
+  const ann = await open(people.ann, orgPage);
+  expect(await tid(ann, "owner-step-down").count() === 0 && await tid(ann, "owner-transfer-open").count() === 0 && await tid(ann, "organization-account-to-open").count() === 0, "the previous owner still has an owner's buttons");
+  await shot(people.cara, "19-transfer-done");
+});
+const OPENED = "the change closed the organization's account: its browser is sent to log in and the password it had is refused; a new password alone shows the closed panel and a code; the new owner approves it with the code and his own password; the password once more opens the account";
+if (owner !== "bob") skip(OPENED, "the change of owner before it did not happen");
+else await check(OPENED, async () => {
+  await openAccount("bob", "19-account");
+  expect((await ownerShown()).includes(A.bob.username), "the owner changed while the account was opened");
+});
+const backTurn = owner === "bob" ? (mail.ok ? await mailTurn() : mail) : { ok: false, why: "the change of owner before it did not happen" };
+if (!backTurn.ok) skip(BACK, backTurn.why);
+else await check(BACK, async () => {
+  tool("hour");
+  const bob = await open(people.bob, orgPage);
+  await tid(bob, "owner-transfer-open").click();
+  await bob.fill("#owner-transfer-username", `@${A.ann.username}`);
+  await bob.fill("#owner-transfer-password", A.bob.password);
+  await tid(bob, "owner-transfer-ask").click();
+  await bob.locator('[data-testid="owner-release"][data-step="code"]').waitFor();
+  await shot(bob, "19-transfer-back-asked");
+  await confirmCode();
+  const ann = await open(people.ann, orgPage);
   await tid(ann, "owner-accept").click();
   await ann.waitForTimeout(3000);
   expect((await ownerShown()).includes(A.ann.username), "Ann is not the owner again");
-  await shot(people.cara, "18-handover-by-staff-done");
+  owner = "ann";
+  await shot(people.cara, "19-transfer-back-done");
+  // Closed again by this change: Ann opens it, so the account is there for what follows.
+  await openAccount("ann", null);
 });
 
 // --- Tabs a student keeps open from before the closing ------------------------------------------------------------------------
@@ -615,11 +778,11 @@ await check("before the closing, a student has Home, the organization's post and
 
 // --- The owner steps down ----------------------------------------------------------------------------------------------------
 await check("the owner steps down: the account is closed again, its event and its profile gone for students", async () => {
-  const ann = await open(people.ann, `/organizations/${ORG}`);
-  await tid(ann, "owner-step-down").click();
+  const owning = await open(people[owner], orgPage);
+  await tid(owning, "owner-step-down").click();
   closingAt = Date.now();
-  await tid(ann, "owner-step-down-confirm").click();
-  await ann.waitForTimeout(3000);
+  await tid(owning, "owner-step-down-confirm").click();
+  await owning.waitForTimeout(3000);
   const page = await open(people.org, "/");
   expect(path(page) === "/organization", `the organization landed on ${path(page)}`);
   await tid(page, "organization-waiting").waitFor();
@@ -644,8 +807,8 @@ await check("…and what it posted closes with it: a student's Home and the post
   await open(cara, orgPost);
   expect(await gone(cara) && !(await text(cara)).includes(POST_WORDS), "its own post still opens for a student");
   // The person it named still reads it, as they still read its profile.
-  await open(people.ann, orgPost);
-  expect((await text(people.ann)).includes(POST_WORDS) && !(await errorScreen(people.ann)), "the person it named no longer reads its post");
+  await open(people[owner], orgPost);
+  expect((await text(people[owner])).includes(POST_WORDS) && !(await errorScreen(people[owner])), "the person it named no longer reads its post");
 });
 await check("…and the tabs that heard the closing lost it by themselves: Home is without the post, the post's page and the profile say it is no longer available, with no reload and no second read of the feed", async () => {
   // None of the three was reloaded or touched: the database's one announcement did it.
@@ -714,8 +877,8 @@ await check("…and a save from such a tab likewise: the notice, and no bookmark
   await open(page, "/saved");
   expect(!(await errorScreen(page)) && !(await text(page)).includes(POST_WORDS), "the refused save is on the student's Saved page");
   await page.close();
-  await open(people.ann, orgPost);
-  const forAnn = await text(people.ann);
+  await open(people[owner], orgPost);
+  const forAnn = await text(people[owner]);
   expect(forAnn.includes(POST_WORDS) && !forAnn.includes(STALE_WORDS), "the comment sent from the deaf tab was written");
 });
 

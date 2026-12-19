@@ -2248,6 +2248,42 @@ export type Database = {
         Args: { p_org: string; p_accept: boolean };
         Returns: Json;
       };
+      organization_transfer_start: {
+        Args: { p_org: string; p_username: string };
+        Returns: Json;
+      };
+      organization_transfer_approve: {
+        Args: { p_org: string };
+        Returns: Json;
+      };
+      organization_transfer_code_request: {
+        Args: Record<string, never>;
+        Returns: Json;
+      };
+      organization_transfer_code_confirm: {
+        Args: { p_code: string };
+        Returns: Json;
+      };
+      organization_transfer_accept: {
+        Args: { p_org: string };
+        Returns: Json;
+      };
+      organization_transfer_cancel: {
+        Args: { p_org: string };
+        Returns: Json;
+      };
+      organization_account_code: {
+        Args: Record<string, never>;
+        Returns: Json;
+      };
+      organization_account_approve: {
+        Args: { p_org: string; p_code: string };
+        Returns: Json;
+      };
+      organization_accounts_to_open: {
+        Args: Record<string, never>;
+        Returns: Json;
+      };
       start_listing_inquiry: {
         Args: { p_target_type: string; p_target_id: string };
         Returns: string;

@@ -43,9 +43,29 @@ migration's production status is in [docs/migrations.md](../docs/migrations.md).
   **Orbit by address:** an organization posts and interacts on Orbit only while its account's confirmed address is at
   its own campus's domain (`organization_orbit_ok()`); otherwise it reads. A new table that holds an Orbit post or
   interaction takes the `*_block_organization_orbit` trigger (`block_organization_orbit_writes()`; events' likes and
-  comments pass). A hand-over waiting for its two people (the person asked, and the owner in place or staff for them)
-  lives in `organization_handovers`, closed to the API; its one request an hour is counted in
-  `organization_handover_asks`, closed too, and never in `owner_invited_at` (the owner's first invitation). An
+  comments pass). A change of owner that is waiting lives in `organization_handovers`, closed to the API; its one
+  request an hour is counted in `organization_handover_asks`, closed too, and never in `owner_invited_at` (the
+  owner's first invitation). **It takes three confirmations in order (migration 89):** the owner in place with a
+  password given in the last ten minutes (`organization_recent_password()`, from the session's `amr` claim), the
+  organization account with the code of Auth's reauthentication email (checked against
+  `auth.users.reauthentication_token`, only for a code the request counted), and the person asked, who must pass
+  `organization_transfer_may_own()` when they accept. Ownership moves in `organization_transfer_accept()` alone: a
+  new way to change `organizations.owner_id` of an open organization must not go around the three, and staff approve
+  the first only where `organization_owner_cannot_approve()` says the owner cannot, with a reason. A step that ends a
+  request answers with a status instead of raising, so the ending is kept. PGlite has neither the claim nor Auth's
+  code: the suite stands both in (`as(uid, fn, { amr })`, a hash written to `auth.users`).
+  **The change closes the account (migration 89):** `organization_account_shut()` removes its password, deletes
+  Auth's sessions and second factors for it and its push tokens, and keeps a row in `organization_account_access`
+  (closed to the API). For such an account a session counts only while `organization_session_shut()` is false: the
+  owner approved a password from their own account (`organization_account_approve()`, with their own password again
+  and the code `organization_account_code()` gave a session that typed that password), the password is still that
+  one (a fingerprint of Auth's hash), and the session typed it after the approval. `student_side_ok()` asks it, so a
+  table that asks `student_side_ok()` is covered; **a new function or policy that lets an organization account read
+  or change something of its own outside that (its organization, its notices, its files, a change of owner) must ask
+  `organization_session_shut()` too**, and nothing but the owner's approval may write `approved_password`. Sessions
+  and the password live in Auth's tables, which the definer functions reach; a trigger on `auth.users` keeps when the
+  password last changed (it swallows its own errors: Auth must never fail on it) and another refuses a closed
+  session deleting the account. PGlite has neither `encrypted_password` nor `auth.sessions`: the suite adds both. An
   organization's university address never moves to another kind (`organization_email_guard()` on `auth.users`): to
   change one by hand, set `app.organization_email` to `on` in the same transaction.
   **A closed account finds its owner through one function (migration 87):** `organization_owner_search(text)` is the
@@ -188,14 +208,21 @@ Supabase's `auth` and `storage` schemas.
   and applies nothing); `organization-accounts.mjs`, migration 82 the same way, on top of 83 when staging has it
   (apply 83 alone first to rehearse production's order, and roll it back afterwards): an organization from sign-up
   to an open account, Orbit by its address and the address kept, what it posted read through the apps' queries open
-  and closed, a hand-over by its two people and by staff, Buzz refused (`--restore`); `organization-e2e-accounts.mjs`, the staging accounts for the website's
-  `apps/web/e2e/organization-accounts.mjs` and a look at the app (`create`, `env`, `codes`, `hour`, `delete`; it needs
-  82 on staging and applies nothing); `organization-owner-search.mjs`, migration 87 the same way (needs 82): who an
+  and closed, a hand-over by its two people and by staff (82's rule: skipped where 89 is applied), Buzz refused (`--restore`; roll 89 back before 82); `organization-e2e-accounts.mjs`, the staging accounts for the website's
+  `apps/web/e2e/organization-accounts.mjs` and a look at the app (`create`, `env`, `codes`, `hour`, `recover`,
+  `password`, `delete`; it needs 82 on staging and applies nothing); `organization-owner-search.mjs`, migration 87 the same way (needs 82): who an
   organization account finds and what a match carries, nobody outside its campus by name, whose photo opens and for
   how long, thirty searches really made, the pick and the step kept in its metadata, naming the owner (`--restore`);
   `organization-photo-upload.mjs`, migration 88 the same way (needs 82): a closed organization account's picture
   through the apps' upload code and Storage's own policies, no other folder or bucket, nobody else reading it
-  (`--restore`); `admin-authority.mjs`, migration 67 applied, checked through Auth and the REST API, rolled back and applied again
+  (`--restore`); `organization-ownership-transfer.mjs`, migration 89 the same way (needs 82; apply 83, 82 and 84 to
+  88 for production's order): the three confirmations through real sessions and Auth's own reauthentication email
+  (one email, while staging's mail is caught; the later requests are given Auth's record of a code by hand), a
+  one-time-link session approving nothing, the address held on Auth's own table, the account closed by the change
+  through Auth itself (the password it had and its session's renewal refused, the token it still holds answered
+  nothing, a recovery link's session and password opening nothing until the owner approves, a later reset closing it
+  again), cancelling, running out, a new owner no longer verified, a deleted owner approved by staff with a reason,
+  the audit feed (`--restore`); `admin-authority.mjs`, migration 67 applied, checked through Auth and the REST API, rolled back and applied again
   (`--restore` leaves it rolled back); `event-engagement.mjs`, events' likes, comments and who is going (migration 69,
   applied when missing) through the app's own code (`--restore` rolls it back); and
   `release-rehearsal.mjs`, which rehearses a release step by step (see its header) and expects every

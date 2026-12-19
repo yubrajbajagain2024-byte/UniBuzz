@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, BadgeCheck, Building2, Inbox, Scale } from "lucide-react";
-import { organizationReviewStep } from "@apartment-book/shared";
+import { organizationReviewStep, ownershipStaffLine } from "@apartment-book/shared";
 import { requireStaff, hasRole } from "@/lib/admin";
 import { fetchBusinessOpsOverview, fetchConsoleOrganizations, fetchQueueCounts, hasBusinessRole, maybeDeployed } from "@/lib/console/server";
 import { plural } from "@/lib/utils";
@@ -64,7 +64,7 @@ export default async function SupportPage() {
       {handovers.length > 0 ? (
         <Card>
           <CardHeader>
-            <CardTitle>Organizations handing their account over</CardTitle>
+            <CardTitle>Organizations changing their owner</CardTitle>
           </CardHeader>
           <ul className="divide-y divide-gray-100">
             {handovers.map((o) => (
@@ -74,13 +74,15 @@ export default async function SupportPage() {
                   <Pill tone="gray">{o.kind}</Pill>
                   <span className="text-xs text-gray-600">{o.university_name}</span>
                 </div>
-                <p className="text-xs text-gray-700">
-                  From {o.owner_username ? `${o.owner_name || "unnamed"} @${o.owner_username}` : "an owner whose account is gone"} to @{o.next_owner_username}. Two people must agree: @{o.next_owner_username}{" "}
-                  <Pill tone={o.handover_accepted ? "green" : "amber"}>{o.handover_accepted ? "accepted" : "has not answered"}</Pill> and the owner{" "}
-                  <Pill tone={o.handover_released ? "green" : "amber"}>{o.handover_released ? "agreed" : "has not agreed"}</Pill>
+                <p className="text-xs text-gray-700" data-step={o.handover_step ?? "owner"}>
+                  From {o.owner_username ? `${o.owner_name || "unnamed"} @${o.owner_username}` : "an owner whose account is gone"}. {ownershipStaffLine(o)?.text}{" "}
+                  <Pill tone={o.handover_owner_unable ? "amber" : "gray"}>{o.handover_owner_unable ? `owner: ${o.handover_owner_unable}` : "owner can approve"}</Pill>
                 </p>
-                <p className="text-xs text-gray-500">Approve only when the owner cannot be reached (graduated, the account lost, gone) and the organization has shown who runs it now.</p>
-                <HandoverReview id={o.id} released={Boolean(o.handover_released)} />
+                <p className="text-xs text-gray-500">
+                  It takes three confirmations: the owner&apos;s approval with their password, a code emailed to the organization&apos;s sign-in address, and the new owner&apos;s acceptance. Approve the first only for an owner
+                  whose account is deleted, deactivated or no longer verified, once the organization has shown who runs it now; the reason you write is kept in the audit log.
+                </p>
+                <HandoverReview id={o.id} mayApprove={ownershipStaffLine(o)?.mayApprove === true} />
               </li>
             ))}
           </ul>

@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { isBusinessRole, isOrganizationRole } from "@apartment-book/shared";
-import { getCurrentProfile, getOrganizationAccountState, getSignedInUserId, ORGANIZATION_ACCOUNT_PATH } from "@/lib/auth";
+import { getCurrentProfile, getCurrentUser, getOrganizationAccountState, getSignedInUserId, ORGANIZATION_ACCOUNT_PATH, sessionEndedPath } from "@/lib/auth";
 import { getBusinessSiteUrl } from "@/lib/env";
 import { Navbar } from "@/components/layout/navbar";
 import { ChatDock, ChatDockProvider } from "@/components/messages/chat-dock";
@@ -14,6 +14,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // login page with the page they asked for; this checks again on the server, in case a request ever gets past it.
   if (!(await getSignedInUserId())) redirect("/login");
   const profile = await getCurrentProfile();
+  // The token checks out, but Supabase Auth no longer knows the session (ended on the server: an organization's
+  // account after its owner changed, a deleted account): forget it in this browser, then the login page.
+  if (!profile && !(await getCurrentUser())) redirect(sessionEndedPath());
   // A business account has no place on the student side: its home is the portal.
   if (profile && isBusinessRole(profile.role)) redirect(getBusinessSiteUrl());
   // An organization account opens once its owner accepted and staff approved it (migration 82). Until then the

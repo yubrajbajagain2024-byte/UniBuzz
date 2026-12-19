@@ -39,6 +39,9 @@
 // through Realtime's REST endpoint, on a public channel of the same name) reaches no listener.
 //
 // A hand-over takes two people: the person asked and the owner in place, or staff for an owner who cannot be reached.
+// That is migration 82's rule, which this rehearses on a database from 82 to 88. Migration 89 replaced it with a change
+// of owner in three confirmations: where staging has 89, the three hand-over checks are reported as skipped (the
+// request's own hour is still checked), and the change of owner is 89's to rehearse.
 import fs from "node:fs";
 import { register } from "node:module";
 import { createClient } from "@supabase/supabase-js";
@@ -75,7 +78,7 @@ const ROLLBACK = "supabase/rollbacks/20261216000000_organization_accounts.down.s
 // Buzz is students' own (migration 83): later in the file order, live on production before 82.
 const BUZZ = "20261217000000_buzz_students.sql";
 const S = (rel) => import(new URL(`packages/shared/src/${rel}`, ROOT));
-const { createEvent, getEvent, getOrganizationAccount, getOrganizationWithOwner, listEvents, listForYouEvents, listOwnerInvitations, listHandoverInvitations, listSavedEvents, respondToOrganizationHandover, respondToOrganizationOwnership, saveOrganizationAccount, setOrganizationAccountOwner, toggleEventSave, withdrawOrganizationHandover } = await S("queries/events.ts");
+const { createEvent, getEvent, getOrganizationAccount, getOrganizationWithOwner, listEvents, listForYouEvents, listOwnerInvitations, listHandoverInvitations, listSavedEvents, respondToOrganizationOwnership, saveOrganizationAccount, setOrganizationAccountOwner, toggleEventSave, withdrawOrganizationHandover } = await S("queries/events.ts");
 const { getProfile } = await S("queries/profiles.ts");
 const { getFeedPost, listFeedPosts, listReels } = await S("queries/feed.ts");
 const { addComment, getPostPreviewsMany, likePost, listComments, unlikePost, voteComment } = await S("queries/engagement.ts");
@@ -125,6 +128,8 @@ async function check(name, fn) { try { await fn(); ok(name); } catch (e) { fail(
 const expect = (cond, message) => { if (!cond) throw new Error(message); };
 const rejects = async (p, pattern) => { try { await p; } catch (e) { expect(new RegExp(pattern, "i").test(String(e?.message ?? e)), `other error: ${e?.message ?? e}`); return; } throw new Error("it was allowed"); };
 const rpc = async (c, fn, args) => { const { data, error } = await c.rpc(fn, args); if (error) throw new Error(error.message); return data; };
+/** Migration 82's answer to a hand-over, asked of the database itself: the apps no longer call it since migration 89. */
+const respondToOrganizationHandover = async (c, organizationId, accept) => (await rpc(c, "organization_handover_respond", { p_org: organizationId, p_accept: accept })).status;
 async function counts() {
   const tables = (await sql("select relname from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r' order by 1")).map((r) => r.relname);
   return Object.fromEntries((await sql(`select ${tables.map((t) => `(select count(*)::int from public."${t}") as "${t}"`).join(", ")}`)).map((r) => Object.entries(r))[0]);
@@ -162,7 +167,7 @@ await check("the objects are there: the role, the organization's new columns, ev
     (select has_function_privilege('authenticated', 'public.organization_handovers_mine()', 'execute') and not has_table_privilege('authenticated', 'public.organization_handovers', 'select')
         and has_function_privilege('authenticated', 'public.organization_handover_respond(uuid, boolean)', 'execute')
         and has_function_privilege('authenticated', 'public.events_console_handover(uuid, boolean, text)', 'execute')
-        and not has_function_privilege('authenticated', 'public.organization_handover_settle(uuid)', 'execute')) as handovers,
+        and coalesce(not has_function_privilege('authenticated', to_regprocedure('public.organization_handover_settle(uuid)'), 'execute'), true)) as handovers,
     (select count(*)::int from pg_trigger where tgrelid = 'auth.users'::regclass and tgname in ('organization_email_guard', 'organization_email_change_guard')) as email_guards`))[0];
   expect(o.role && o.org_columns === 8 && o.author === 1 && o.functions === 4 && o.scopes === 2 && o.orbit_triggers === 6 && o.handovers === true, JSON.stringify(o));
   // Supabase's auth.users has the pending address's column, so both guards are expected on a real project.
@@ -694,7 +699,10 @@ await check("the hand-over's hour is a clock of its own: a first request inside 
   await withdrawOrganizationHandover(org.c);
   expect((await ownerSeen()) === ann.id && (await clocks()).owner_invited_at === before.owner_invited_at, "the owner or the invitation's clock changed");
 });
-await check("it asks another student to take the account over: the owner stays, its two people read it, one answer changes nothing, and it can be taken back", async () => {
+// Migration 89's change of owner replaced the rule the next three checks describe.
+const TRANSFER_RULES = (await val(`select to_regprocedure('public.organization_transfer_accept(uuid)') is not null`)) === true;
+if (TRANSFER_RULES) skip("it asks another student to take the account over: the owner stays, its two people read it, one answer changes nothing, and it can be taken back", "migration 89 is applied: a change of owner takes three confirmations, rehearsed apart");
+else await check("it asks another student to take the account over: the owner stays, its two people read it, one answer changes nothing, and it can be taken back", async () => {
   const bobName = await val(`select username from public.profiles where id = ${lit(bob.id)}`);
   await hourPassed();
   const asked = await setOrganizationAccountOwner(org.c, bobName);
@@ -718,7 +726,8 @@ await check("it asks another student to take the account over: the owner stays, 
   expect((await listHandoverInvitations(bob.c)).length === 0 && (await listHandoverInvitations(ann.c)).length === 0, "still asked after it was taken back");
   await rejects(respondToOrganizationHandover(bob.c, orgId, true), "not available");
 });
-await check("the owner in place and the person asked both agree: the new owner is on its page and its event at once, and it stays verified", async () => {
+if (TRANSFER_RULES) skip("the owner in place and the person asked both agree: the new owner is on its page and its event at once, and it stays verified", "migration 89 is applied: a change of owner takes three confirmations, rehearsed apart");
+else await check("the owner in place and the person asked both agree: the new owner is on its page and its event at once, and it stays verified", async () => {
   const bobName = await val(`select username from public.profiles where id = ${lit(bob.id)}`);
   await hourPassed();
   await setOrganizationAccountOwner(org.c, bobName);
@@ -730,7 +739,8 @@ await check("the owner in place and the person asked both agree: the new owner i
   expect(eventHost(await getEvent(cara.c, ev.org)).runBy?.id === bob.id, "its event still names the owner before");
   expect((await getOrganizationAccount(org.c)).open === true, "the account closed");
 });
-await check("staff agree in place of an owner who cannot be reached: the account goes back once the person asked accepts", async () => {
+if (TRANSFER_RULES) skip("staff agree in place of an owner who cannot be reached: the account goes back once the person asked accepts", "migration 89 is applied: a change of owner takes three confirmations, rehearsed apart");
+else await check("staff agree in place of an owner who cannot be reached: the account goes back once the person asked accepts", async () => {
   await hourPassed();
   await setOrganizationAccountOwner(org.c, annName);
   const listed = await rpc(staff.c, "events_console_organizations", { p_filter: { handover: true } });
