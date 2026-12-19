@@ -96,12 +96,21 @@ export function OwnershipRequest({ organizationId, name, request, endsIn }: { or
  * code the account shows for that password, and their own password typed again. A password they did not set is one
  * they do not approve; the account then stays closed, and nothing of the organization's is lost.
  */
-export function OrganizationAccountToOpenCard({ account }: { account: OrganizationAccountToOpen }) {
+export function OrganizationAccountToOpenCard({ account }: { account: OrganizationAccountToOpen | null }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [said, setSaid] = useState<TransferActionResult | null>(null);
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
+  // Approved, the account waits no longer and the form goes with it. What was said stays: it is the owner's only word
+  // that it worked and what to do next, and the page is refreshed in the same moment the answer arrives.
+  if (!account) {
+    return said?.ok ? (
+      <div className="rounded-2xl bg-green-50 px-4 py-3 ring-1 ring-green-200" data-testid="organization-account-opened">
+        <Said said={said} />
+      </div>
+    ) : null;
+  }
   const card = organizationAccountToOpenCard(account);
   return (
     <form

@@ -675,8 +675,9 @@ const openAccount = async (ownerKey, shots) => {
   await owning.fill("#account-open-code", code);
   await owning.fill("#account-open-password", A[ownerKey].password);
   await tid(owning, "organization-account-approve").click();
-  await tid(owning, "transfer-said").getByText("Approved").waitFor();
+  // The form goes with the approval; what it said stays on the page until it is opened again.
   await tid(owning, "organization-account-to-open").waitFor({ state: "detached" });
+  await tid(owning, "organization-account-opened").getByText("Approved").waitFor();
   if (shots) await shot(owning, `${shots}-approved`);
   // The account's browser is from before the approval: the password once more, and it is the account again.
   await open(page, "/");

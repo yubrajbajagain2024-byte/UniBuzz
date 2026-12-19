@@ -78,7 +78,9 @@ and untouched. An organization that never changed its owner is as before.
   and Auth's own email; the browser walk `apps/web/e2e/organization-accounts.mjs` with the three confirmations on
   the real pages; the whole change once through the app on the iOS Simulator. Then the walk's accounts were deleted
   and all eight migrations rolled back, newest first: staging's schema, accounts, jobs and migrations are as before
-  (append-only audit rows of the runs stay).
+  (append-only audit rows of the runs stay). **Done a second time with the account's lock, the same day:** the
+  rehearsal (21 passed), the walk (30 passed, 1 failed: below), the two new screens in the app, and the same
+  restore, compared with a snapshot taken before.
 
 ## What staging showed
 
@@ -93,6 +95,17 @@ and untouched. An organization that never changed its owner is as before.
 - Auth sends one reauthentication email a minute to an address, which is also the request's own spacing.
 - Staging's "Reauthentication" email prints the code (`{{ .Token }}`). **Production's template is unread** (it needs a
   production token): it must print the code, or step 2 cannot be done there.
+- **The lock through Auth itself.** The migration's function removes the account's password and deletes Auth's
+  sessions for it inside the change of owner's transaction. Auth then refuses the password the account had and the
+  renewal of its session; the token that session still holds answers nothing of the account's and changes nothing;
+  the trigger on `auth.users` fires under Auth's own role; a session from a "Forgot password" link, and a login with
+  the password it set, get the closed panel and a code, never the account; only the owner's approval, with the code
+  and their own password, opens it, and a later reset closes it again.
+- **The owner's "Approved" line vanished with the card on the website** (the walk's one failure): the page was
+  refreshed in the same moment the answer arrived, so the line showed for an instant or not at all, though the
+  approval was kept. Fixed: the line stays in the card's place until the page is opened again. The app always kept it.
+- In the app the number pad covers "Your password" and the button on the owner's card until the page is scrolled or
+  the keyboard closed, as on the code's other screens: left as it is.
 - In the app, a tap on Approve while the keyboard was up only closed the keyboard: fixed on the organization's page.
   The number pad covers most of "Confirm code" until the screen is scrolled, like the address change's code beside
   it: left as it is.
@@ -100,7 +113,11 @@ and untouched. An organization that never changed its owner is as before.
 ## Not checked, and why
 
 - **Nothing on production**, its Reauthentication template and Auth settings included.
-- A real phone, Android, dark mode. In the app: the owner's own form to start a request, a cancellation, a refusal.
+- A real phone, Android, dark mode. In the app: the owner's own form to start a request, a cancellation, a refusal;
+  the account closed by a change of owner itself (the app's look at the closed screen started from a changed
+  password) and a wrong code on the owner's card.
+- **The walk's hand-back check as one check with the lock**: its hand-back passed and its reopening failed on the
+  vanished line; after the fix the reopening passed alone, and the whole walk was not run again.
 - **The Master Admin Portal's Support card in a browser** (typechecked, linted and built only), and **staff approving
   in the place of an owner who cannot through a browser** (the database suite and the staging rehearsal hold the
   rule; the walk checks that the approval is not offered for an owner who can).

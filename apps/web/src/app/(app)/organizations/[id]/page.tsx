@@ -85,7 +85,8 @@ export default async function OrganizationPage({ params }: Props) {
         </div>
         {namedOwner && org.owner_status === "invited" ? <OwnerResponse organizationId={org.id} name={org.name} status="invited" /> : null}
         {handover ? <OwnershipRequest organizationId={org.id} name={org.name} request={handover} endsIn={ownershipEndsIn(handover.expires_at, nowMs)} /> : null}
-        {accountToOpen ? <OrganizationAccountToOpenCard account={accountToOpen} /> : null}
+        {/* Kept in place for the owner once the account is open, so that what the approval said stays on the page. */}
+        {namedOwner ? <OrganizationAccountToOpenCard account={accountToOpen} /> : null}
         {!org.verified ? <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800">Awaiting verification by UniBuzz staff: its events show to its members only until then.</p> : null}
         {org.description ? <p className="whitespace-pre-line break-words text-[15px] leading-relaxed text-gray-800">{org.description}</p> : null}
         <OrganizationInfo organization={org} nowMs={nowMs} />
