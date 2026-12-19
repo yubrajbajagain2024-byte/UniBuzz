@@ -696,3 +696,59 @@ its file in `branches/`.
   there is due on 2027-01-01 at 09:15 UTC; what ran for real is the same function for the day after a semester, on
   staging (one far semester) and in PGlite. Running it on production would delete students' chats or need test
   accounts there, so it was not done.
+- **2026-12-19 05:15 UTC (2026-12-18 23:15 CST):** migration 89
+  (`20261223000000_organization_ownership_transfer.sql`: an organization's owner changes only after three
+  confirmations, and the change closes the organization's account until the new owner approves a password for it)
+  applied on production with the owner's approval of the whole release, alone, after a full backup
+  (`~/CampConnect-backups/2026-12-19-before-migration-89/`) and ahead of PR #167's merge. Read first: 88 the last
+  migration there, no change of owner waiting and none ever made under migration 82's rule, and Auth's
+  "Reauthentication" email printing the code in its subject and body. No data changed: it adds an empty table,
+  functions, three triggers, three policies and a job that ends requests after 48 hours. The reads before and
+  after: [migrations.md](migrations.md), row 89. No rollback.
+- **2026-12-19 05:17 UTC:** PR #167 (`organization-ownership-transfer`; Sunil, written by an AI session) merged on
+  that approval (merge `c0da1b7`), deploying the website and the Master Admin Portal: Vercel reported both
+  production builds complete by 05:20 UTC. Signed out, the website's Log in, Sign up and `/privacy` answered 200,
+  `/` and `/organization` sent a visitor to Log in, and the new `/auth/ended` to Log in as well (keeping a path
+  inside the site, dropping an address outside it); the portal's Log in answered 200. No account was signed in or
+  made on production, and no change of owner asked for there. What it brought, the owner's brief of 2026-12-18 and
+  nothing else: a change of an organization account's owner started from the organization account or by the owner
+  from their own; **three confirmations in order** (the owner in place with their password typed again; the
+  organization account with a single-use code from Auth's reauthentication email, four codes a request, a minute
+  apart, ten minutes each, five wrong tries; the person asked, who must be a verified student or staff member in
+  good standing when they accept); cancelled by the account or either person, ended after 48 hours, one at a time
+  and one an hour, none while the organization is not open, its sign-in address held meanwhile; staff approving the
+  first step only for an owner who is deleted, deactivated or no longer verified, with a written reason; ownership
+  moved in one transaction, the previous owner out of its people and its content, followers, events and editors
+  kept; every step in the audit log and both people told; on the website, in the app, in the website's staff
+  console and in the Master Admin Portal. It replaces migration 82's two-person hand-over. **By the owner's
+  instruction of 2026-12-18, before the release, the change also closes the organization's account:** its password
+  is removed, its sessions, second factors and push tokens go, and it opens only with a new password that the new
+  owner approves from their own account (a code the account shows for that password, and the owner's own password
+  again); every later password needs the same approval, so a reset through the organization's mailbox opens
+  nothing by itself ([decisions.md](decisions.md)). The website also forgets a session Auth has ended
+  (`/auth/ended`), where such a browser used to go back and forth between a page and Log in. Rehearsed on staging
+  twice before the merge (the second time with the lock), on production's order of migrations and with everything
+  put back and compared with a snapshot after: the API rehearsal through real sessions and Auth's own email (21
+  passed, 0 failed, 1 skipped), the website's walk (30 passed, 1 failed, 1 skipped), the three confirmations and
+  then the closed screen, the owner's approval and the opened account in the app on the simulator. The walk's one
+  failure was the owner's "Approved" line leaving the website's page with the card as the approval landed (the
+  approval was kept): fixed before the merge, and that part passed run alone; the whole walk was not run again.
+  Offline: `db:test` (87 suites, 3,646 checks), the shared units (421), `npm run check`
+  ([testing.md](testing.md)). Not checked: a change of owner on production, a real phone, Android, the portal's
+  Support card and staff approving in an owner's place in a browser ([status.md](status.md)). What staging showed
+  and stays true: Auth's session claim (`amr`) carries a password entry only for a typed password, and Auth keeps
+  the reauthentication code as SHA-224 of the address and the code, which is what the migration reads (a later Auth
+  that stored it differently would make every code read as wrong, never as right); Auth sends an address change's
+  emails before it writes the row, so the database's refusal of a change while a request waits comes after them.
+  The branch was retired with this record; its helpers (`supabase/tests/staging/organization-ownership-transfer.mjs`,
+  the walk's change-of-owner checks, the account tool's `recover` and `password`) stay for the next change to the rule.
+- **2026-12-19 05:22 UTC:** the app's update "An organization's owner changes by three confirmations; its account
+  stays closed until the new owner approves its password (PR #167)" published to the `preview` channel from the
+  owner's Mac at `c0da1b7`, by the same approval: iOS group `3bb818e2` on runtime `13d1b42f…`, Android group
+  `6260442b` on runtime `cfe89d97…`, the runtimes of the testers' builds (`fingerprint:compare` matched the iPhone
+  build `02f69997` and the Android build `d3fb7af7` at the merge commit). EAS loaded its `preview` environment's
+  public values, no local override file or variable was set, and the bundler's cache was cleared first (Metro had
+  served staging's keys that evening). **The exported bundles were read before the folder was removed:** each
+  platform's names production's Supabase host and no other project's, and carries the closed screen's title, the
+  owner's "Approve the password" and the new functions' names. Published from the packages installed on the Mac,
+  as the updates before it; PR #142 itself was not touched. Not looked at on a tester's phone.

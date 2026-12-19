@@ -54,29 +54,27 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
 
 ## Open work, in priority order
 
-- **A secure change of an organization's owner: written, tested and rehearsed on staging; waits for the release**
-  (as of 2026-12-19 UTC; branch `organization-ownership-transfer`, **PR #167 open, not merged**; migration 89
-  not on production; [branches/organization-ownership-transfer.md](branches/organization-ownership-transfer.md)). The owner's brief of
-  2026-12-18: started from the organization account or by the owner from their own account; three confirmations in
-  order (the owner's approval with their password again, a single-use code emailed to the organization's registered
-  address, the new owner's acceptance, checked for a verified student or staff account at that moment); cancelled by
-  either side, gone after 48 hours, one at a time and one an hour, none while the organization awaits approval, its
-  address held meanwhile; staff approving in the place of an owner who cannot, with the reason; ownership moved in
-  one transaction with the previous owner's rights removed and everything else kept; every step in the audit log; on
-  the website, in the app and in both staff views. **The change also closes the organization's account** (the
-  owner's instruction of 2026-12-18): its password is removed and it is signed out everywhere, and it opens only
-  with a new password that the new owner approves from their own account; a reset through the organization's
-  mailbox opens nothing by itself. How it works: [technical-reference.md](technical-reference.md),
-  "Organization accounts"; results: [testing.md](testing.md).
-  **Rehearsed on staging 2026-12-19 UTC**, through real sessions and Auth's own email, in a browser and through
-  the app, the account's lock included, and rolled back there. **Open, in order:** (1) the release the owner
-  approved on 2026-12-18, migration and code together (between them the old screens cannot approve): a backup,
-  production's "Reauthentication" email template read (it must print the code), migration 89, the merge, the app's
-  update; (2) not seen anywhere: the Master Admin Portal's Support card and staff approving in an owner's place in
-  a browser, a real phone, anything on production; (3) for the owner to decide: someone who reads an organization's
-  mailbox cannot open its account, but can still lock its owner out through Auth (a reset, a moved address, a second
-  factor) until staff put it right by hand ([branches/organization-ownership-transfer.md](branches/organization-ownership-transfer.md),
-  "Judgment calls").
+- **A secure change of an organization's owner: released** (2026-12-19 05:15 to 05:22 UTC: migration 89 on
+  production, PR #167 merged as `c0da1b7`, both sites deployed, the app's update on `preview`;
+  [history.md](history.md)). The owner's brief of 2026-12-18: started from the organization account or by the owner
+  from their own account; three confirmations in order (the owner's approval with their password again, a
+  single-use code emailed to the organization's registered address, the new owner's acceptance, checked for a
+  verified student or staff account at that moment); cancelled by either side, gone after 48 hours, one at a time
+  and one an hour, none while the organization awaits approval, its address held meanwhile; staff approving in the
+  place of an owner who cannot, with the reason; ownership moved in one transaction with the previous owner's rights
+  removed and everything else kept; every step in the audit log; on the website, in the app and in both staff views.
+  **The change also closes the organization's account** (the owner's instruction of 2026-12-18): its password is
+  removed and it is signed out everywhere, and it opens only with a new password that the new owner approves from
+  their own account; a reset through the organization's mailbox opens nothing by itself. How it works:
+  [technical-reference.md](technical-reference.md), "Organization accounts"; why: [decisions.md](decisions.md);
+  results: [testing.md](testing.md). **Open:** (1) not seen anywhere: a change of owner on production (none has
+  been asked for there; nothing was signed in), a real phone, Android, the Master Admin Portal's Support card and
+  staff approving in an owner's place in a browser, the website walk's hand-back check as one check with the lock
+  (its two halves passed apart), in the app the account closed by a change of owner itself and a wrong code;
+  (2) for the owner to decide: someone who reads an organization's mailbox cannot open its account, but can still
+  lock its owner out through Auth (a reset, a moved address, a second factor) until staff put it right by hand, and
+  no staff screen or function opens a stuck account; (3) for the owner: revoke the production token and the staging
+  token used for this release (the staging one is the token of the first rehearsal, used again for the second).
 - **Sign-up's course step is the profile's "Add a class" form: released**
   (2026-12-18 UTC; branch `signup-courses-like-add-class`, **merged as PR #164 on the owner's approval of the
   release**, which deployed both sites at 23:33 UTC; the app's update on `preview` since 23:37 UTC; no migration;
