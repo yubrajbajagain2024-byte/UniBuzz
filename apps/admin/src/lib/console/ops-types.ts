@@ -423,11 +423,19 @@ export interface ConsoleOrganization {
   owner_name?: string | null;
   /** Whether the account posts on Orbit (registered with a confirmed address at its campus's domain) or only reads it. */
   account_orbit?: boolean | null;
-  /** Who a verified organization asked to take its account over, until the hand-over happens. */
+  /** Who a verified organization asked to become its owner, while that request waits (migration 89). */
   next_owner_username?: string | null;
-  /** Of that hand-over: whether the person asked accepted, and whether the owner (or staff for them) agreed. */
+  /** Kept from migration 82: the person asked never accepts before the last step now, so this is always false. */
   handover_accepted?: boolean | null;
+  /** Whether the owner's side approved: the owner themselves, or staff in their place (`handover_approved_as`). */
   handover_released?: boolean | null;
+  /** The confirmation the request waits for, when it ends, and who started it. */
+  handover_step?: "owner" | "code" | "new_owner" | null;
+  handover_expires_at?: string | null;
+  handover_started_as?: "account" | "owner" | null;
+  handover_approved_as?: "owner" | "staff" | null;
+  /** Why the owner cannot approve, when they cannot: the one case staff approve for, with a written reason. */
+  handover_owner_unable?: "deleted" | "deactivated" | "unverified" | null;
 }
 
 export interface ConsoleEvent {

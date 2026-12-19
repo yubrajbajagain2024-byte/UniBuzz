@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, BadgeCheck, CalendarX2, Users } from "lucide-react";
-import { getOrganization, getOrganizationWithOwner, getSavedEventIds, getUniversityTimeZone, listEvents, listFollowedOrganizationIds, listHandoverInvitations, listOrganizationMembers, organizationKindLabel } from "@apartment-book/shared";
+import { getOrganization, getOrganizationWithOwner, getSavedEventIds, getUniversityTimeZone, listEvents, listFollowedOrganizationIds, listHandoverInvitations, listOrganizationMembers, organizationKindLabel, ownershipEndsIn } from "@apartment-book/shared";
 import { getCurrentUser } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { requestNow } from "@/lib/utils";
@@ -12,6 +12,7 @@ import { EventCard } from "@/components/events/event-card";
 import { OrganizationFollowButton } from "@/components/events/organization-follow-button";
 import { OrganizationInfo } from "@/components/organization/organization-info";
 import { OwnerResponse } from "@/components/organization/owner-response";
+import { OwnershipRequest, OwnershipStart } from "@/components/organization/ownership-request";
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -51,7 +52,7 @@ export default async function OrganizationPage({ params }: Props) {
   // An organization with an account: the person it named answers here, and its profile is the account's.
   const namedOwner = Boolean(user && org.account_id && org.owner_id === user.id);
   const open = Boolean(org.account_id && org.verified && org.owner_status === "accepted");
-  // A hand-over this person has a say in: asked to take the account over, or its owner asked to hand it on.
+  // A change of owner this person has a part in (migration 89): asked to become the owner, or the owner in place.
   const handover = handovers.find((h) => h.id === org.id) ?? null;
 
   return (
@@ -80,15 +81,15 @@ export default async function OrganizationPage({ params }: Props) {
           <OrganizationFollowButton organizationId={org.id} following={followedIds.has(org.id)} signedIn={signedIn} size="md" />
         </div>
         {namedOwner && org.owner_status === "invited" ? <OwnerResponse organizationId={org.id} name={org.name} status="invited" /> : null}
-        {handover?.side === "incoming" ? <OwnerResponse organizationId={org.id} name={org.name} status="handover" answered={handover.accepted} /> : null}
-        {handover?.side === "current" ? (
-          <OwnerResponse organizationId={org.id} name={org.name} status="release" answered={handover.released} other={handover.next_owner?.username ?? null} />
-        ) : null}
+        {handover ? <OwnershipRequest organizationId={org.id} name={org.name} request={handover} endsIn={ownershipEndsIn(handover.expires_at, nowMs)} /> : null}
         {!org.verified ? <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800">Awaiting verification by UniBuzz staff: its events show to its members only until then.</p> : null}
         {org.description ? <p className="whitespace-pre-line break-words text-[15px] leading-relaxed text-gray-800">{org.description}</p> : null}
         <OrganizationInfo organization={org} nowMs={nowMs} />
         {namedOwner && org.owner_status === "accepted" ? (
-          <OwnerResponse organizationId={org.id} name={org.name} status="accepted" />
+          <>
+            <OwnerResponse organizationId={org.id} name={org.name} status="accepted" />
+            {open && org.status === "active" && !handover ? <OwnershipStart organizationId={org.id} name={org.name} /> : null}
+          </>
         ) : isMember ? (
           <p className="text-xs text-gray-500">You are a member. Publish and manage events, and the team, in the UniBuzz app.</p>
         ) : null}

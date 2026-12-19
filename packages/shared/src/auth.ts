@@ -92,6 +92,10 @@ export const PASSWORD_CHANGED = "Your password is changed.";
 
 /** What a wrong or stale code from an email is answered with. */
 export const CODE_REFUSED = "That code is wrong or has expired. Check it, or ask for a new one.";
+/** What a password typed again is refused with (confirmPasswordAgain): nothing changed, and the session in place stays. */
+export const PASSWORD_AGAIN_REFUSED = "That password is not right. Nothing changed.";
+/** What the database says while an organization's change of owner waits and its sign-in address is asked to change (migration 89). */
+export const ORGANIZATION_EMAIL_HELD = "Your organization's email address cannot change while a change of owner is waiting. Finish or cancel that first.";
 /** Migration 82's rule on auth.users: an organization registered with a university address keeps one. */
 export const ORGANIZATION_EMAIL_REFUSED = "Your organization is registered with a university address, so the new one must be at your own university's domain too.";
 
@@ -110,6 +114,7 @@ export function authErrorMessage(message: string): string {
   if (/already been registered|already registered|email.*exists/i.test(message)) return "That address already has a UniBuzz account.";
   if (/token has expired or is invalid|otp.*(expired|invalid)/i.test(message)) return CODE_REFUSED;
   if (/university email can only change/i.test(message)) return ORGANIZATION_EMAIL_REFUSED;
+  if (/change of owner is waiting/i.test(message)) return ORGANIZATION_EMAIL_HELD;
   if (/auth session missing|session.*(expired|missing)|not authenticated|invalid.*token/i.test(message)) return RESET_LINK_EXPIRED;
   return message;
 }

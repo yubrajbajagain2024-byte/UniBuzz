@@ -38,6 +38,7 @@ const CALLS = [
   [/\.auth\.resend\s*\(/, "auth.resend()"],
   [/\binviteUserByEmail\s*\(/, "inviteUserByEmail()"],
   [/\.auth\.reauthenticate\s*\(/, "auth.reauthenticate()"],
+  [/\brequestOwnershipTransferCode\s*\(/, "requestOwnershipTransferCode()"],
   [/\/auth\/v1\/(signup|recover|otp|invite|resend|magiclink)\b/, "Auth's mail endpoints"],
 ];
 /** A page whose form sends one: a script that names it either submits the form or says it does not. */
@@ -47,7 +48,7 @@ const PAGES = [
   [/#new-email\b/, "the change-of-address field"],
 ];
 /** A button in the app that sends one: by its words, or by its id where the screen's title says the same (sign-up's). */
-const TAPS = [/tapOn:\s*["']?(Send reset link|Create account|Sign up|Send code|Resend)/i, /\bid:\s*["']?(signup-create|organization-create)\b/];
+const TAPS = [/tapOn:\s*["']?(Send reset link|Create account|Sign up|Send code|Resend|Email me the code|Send another code)/i, /\bid:\s*["']?(signup-create|organization-create)\b/];
 
 const files = [];
 const walk = (dir) => {

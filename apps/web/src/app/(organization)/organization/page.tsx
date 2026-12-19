@@ -2,10 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Check, Clock, CircleAlert } from "lucide-react";
-import { isOrganizationRole, listUniversities, organizationKindLabel, parseBusinessHours } from "@apartment-book/shared";
+import { isOrganizationRole, listUniversities, organizationKindLabel, ownershipEndsIn, parseBusinessHours } from "@apartment-book/shared";
 import { getCurrentProfile, getOrganizationAccountState, requireUser } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { cn } from "@/lib/utils";
+import { cn, requestNow } from "@/lib/utils";
 import { OrganizationDetailsForm, OrganizationEmailForm, OrganizationHandoverForm, OrganizationOwnerForm } from "@/components/organization/account-forms";
 
 export const metadata: Metadata = { title: "Your organization" };
@@ -91,8 +91,19 @@ export default async function OrganizationAccountPage() {
       )}
 
       {org && !org.verified ? <OrganizationOwnerForm current={owner?.username ?? null} status={ownerStatus} /> : null}
-      {org?.verified && org.owner_status === "accepted" ? <OrganizationHandoverForm owner={owner ?? null} next={account?.next_owner ?? null} /> : null}
-      {org && user.email ? <OrganizationEmailForm email={user.email} contactEmail={org.contact_email ?? null} orbit={account?.orbit === true} pendingEmail={user.new_email ?? null} domain={domain} /> : null}
+      {org?.verified && org.owner_status === "accepted" ? (
+        <OrganizationHandoverForm owner={owner ?? null} next={account?.next_owner ?? null} endsIn={ownershipEndsIn(account?.next_owner?.expires_at, requestNow())} />
+      ) : null}
+      {org && user.email ? (
+        <OrganizationEmailForm
+          email={user.email}
+          contactEmail={org.contact_email ?? null}
+          orbit={account?.orbit === true}
+          pendingEmail={user.new_email ?? null}
+          domain={domain}
+          held={Boolean(account?.next_owner)}
+        />
+      ) : null}
 
       <OrganizationDetailsForm
         userId={user.id}

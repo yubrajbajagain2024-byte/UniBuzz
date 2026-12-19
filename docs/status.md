@@ -54,6 +54,23 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
 
 ## Open work, in priority order
 
+- **A secure change of an organization's owner: written and tested offline, local only** (as of 2026-12-18; branch
+  `organization-ownership-transfer`, **not pushed, no PR**; migration 89 applied nowhere;
+  [branches/organization-ownership-transfer.md](branches/organization-ownership-transfer.md)). The owner's brief of
+  2026-12-18: started from the organization account or by the owner from their own account; three confirmations in
+  order (the owner's approval with their password again, a single-use code emailed to the organization's registered
+  address, the new owner's acceptance, checked for a verified student or staff account at that moment); cancelled by
+  either side, gone after 48 hours, one at a time and one an hour, none while the organization awaits approval, its
+  address held meanwhile; staff approving in the place of an owner who cannot, with the reason; ownership moved in
+  one transaction with the previous owner's rights removed and everything else kept; every step in the audit log; on
+  the website, in the app and in both staff views. How it works: [technical-reference.md](technical-reference.md),
+  "Organization accounts"; results: [testing.md](testing.md).
+  **Open, in order:** (1) the owner's word to push and open the PR; (2) **a staging rehearsal**, which is the only
+  place the two things PGlite cannot hold are proven: Auth's `amr` password claim and its reauthentication code
+  (its stored form was read from Auth's source, not seen on a project), with one or two sandbox emails and a fresh
+  staging token; its script is not written; (3) a look at the screens, which nobody has seen (typechecked, linted and
+  built only); (4) the wording of the project's "Reauthentication" email template, Auth's default unless set;
+  (5) production on the owner's approval, migration and code together: between them the old screens cannot approve.
 - **Sign-up's course step is the profile's "Add a class" form: released**
   (2026-12-18 UTC; branch `signup-courses-like-add-class`, **merged as PR #164 on the owner's approval of the
   release**, which deployed both sites at 23:33 UTC; the app's update on `preview` since 23:37 UTC; no migration;

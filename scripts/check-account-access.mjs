@@ -105,12 +105,13 @@ for (const file of ["apps/admin/src/app/(admin)/support/page.tsx", "apps/admin/s
 }
 
 // --- 5. The organization's own screens ------------------------------------------------------------------------------
-// The answers to an invitation or a hand-over are stacked: side by side, "Keep the account" was cut short on a small iPhone.
+// The answers to an invitation or a change of owner (migration 89: Approve, Accept, Cancel the request, Decline, Ask
+// them) are stacked: side by side, a longer title was cut short on a small iPhone.
 rule(`${APP}/app/organizations/[id].tsx`, (t) => {
-  const answers = t.split("\n").filter((line) => /onPress=\{\(\) => void answer\(/.test(line));
+  const answers = t.split("\n").filter((line) => /onPress=\{\(\) => void (answer|transfer)\(/.test(line));
   const style = /answers:\s*\{([^}]*)\}/.exec(t)?.[1] ?? "row";
   return answers.length >= 6 && answers.every((line) => !/flex:\s*1/.test(line)) && !/flexDirection:\s*"row"/.test(style) && (t.match(/<View style=\{styles\.answers\}>/g) ?? []).length === 3;
-}, "the Accept / Decline, Hand it over / Keep the account buttons must sit in the stacked `answers` column at full width");
+}, "the answers to an invitation and to a change of owner must sit in the stacked `answers` column at full width");
 // Closed, the account's screens (its sign-up's steps, then what it waits for) have no bar: the status bar's height is
 // kept clear outside the scroll view.
 for (const file of [`${APP}/components/organization/signup/flow.tsx`, `${APP}/components/organization/organization-pending.tsx`]) {

@@ -1,0 +1,226 @@
+import { APP_NAME } from "./constants";
+
+/**
+ * Changing an organization's owner (migration 89): what a request waits for, and the words the website, the app and
+ * the staff screens show for each step and each answer. The database decides everything (the order of the three
+ * confirmations, who may do which, the limits); this only names it, so every screen says the same thing.
+ *
+ * The three confirmations, in order: the owner in place approves from their own account with their password typed
+ * again; the organization account confirms a code emailed to the address it is registered with; the person asked
+ * accepts from their own account. Staff approve the first step only for an owner who cannot.
+ */
+
+/** Which confirmation a request waits for. */
+export type OwnershipTransferStep = "owner" | "code" | "new_owner";
+
+/** Why an owner cannot approve: the one case where staff approve in their place. */
+export type OwnerUnableCause = "deleted" | "deactivated" | "unverified";
+
+/** The limits the database holds, for the words that mention them (changing one here changes no rule). */
+export const OWNERSHIP_TRANSFER_LIMITS = { hours: 48, codes: 4, tries: 5, passwordMinutes: 10, codeMinutes: 10, reasonMin: 10 } as const;
+
+/** What a step answered. `none`, `expired` and `voided` all mean no request waits any more. */
+export type OwnershipTransferStatus =
+  | "started"
+  | "approved"
+  | "send"
+  | "wait"
+  | "no_more"
+  | "confirmed"
+  | "wrong"
+  | "no_code"
+  | "completed"
+  | "cancelled"
+  | "not_ready"
+  | "not_eligible"
+  | "none"
+  | "expired"
+  | "voided";
+
+export type OwnershipTransferResult = {
+  status: OwnershipTransferStatus;
+  /** The step the request waits for now (or, for `not_ready`, the one still owed). */
+  step?: OwnershipTransferStep;
+  /** Codes left to ask for (`send`), or tries left (`wrong`). */
+  left?: number;
+  /** Seconds until another code may be asked for (`wait`). */
+  seconds?: number;
+  by?: "account" | "owner" | "new_owner";
+  next_owner_id?: string;
+  expires_at?: string;
+  owner_id?: string;
+};
+
+const ORDER: OwnershipTransferStep[] = ["owner", "code", "new_owner"];
+
+export const OWNERSHIP_TRANSFER_STEPS: readonly { step: OwnershipTransferStep; title: string }[] = [
+  { step: "owner", title: "The owner approves" },
+  { step: "code", title: "The organization confirms a code" },
+  { step: "new_owner", title: "The new owner accepts" },
+];
+
+/** Where one step stands when the request waits for `waiting`. A request without a step (an older database) waits for the first. */
+export function ownershipStepState(waiting: OwnershipTransferStep | null | undefined, step: OwnershipTransferStep): "done" | "now" | "later" {
+  const at = ORDER.indexOf(waiting ?? "owner");
+  const i = ORDER.indexOf(step);
+  return i < at ? "done" : i === at ? "now" : "later";
+}
+
+/** What the organization account reads before it asks. */
+export const OWNERSHIP_TRANSFER_INTRO = `Changing the owner takes three confirmations, in this order: your owner approves from their own ${APP_NAME} account with their password, you confirm a code we email to your organization's sign-in address, and the new owner accepts. Nothing changes until all three are done. One request at a time, one an hour, and a request ends by itself after ${OWNERSHIP_TRANSFER_LIMITS.hours} hours.`;
+
+/** What an owner reads before they ask from their own account. */
+export const OWNERSHIP_TRANSFER_OWNER_INTRO = `Hand this organization to another verified student or staff member. Asking with your password is your approval; the organization then confirms a code emailed to its sign-in address, and the new owner accepts. You are its owner until they do.`;
+
+/** Why the owner cannot approve, as the organization account reads it. */
+export function ownerUnableLine(cause: OwnerUnableCause): string {
+  if (cause === "deleted") return `Your owner's ${APP_NAME} account is gone.`;
+  if (cause === "deactivated") return `Your owner's ${APP_NAME} account is deactivated.`;
+  return "Your owner is no longer a verified student or staff member.";
+}
+
+/** The same, as staff read it beside a request. */
+export function ownerUnableLabel(cause: OwnerUnableCause): string {
+  if (cause === "deleted") return "the owner's account is deleted";
+  if (cause === "deactivated") return "the owner's account is deactivated";
+  return "the owner is no longer verified";
+}
+
+/** What the organization account reads under each step of its request. `owner` and `newOwner` are "@username"s. */
+export function ownershipStepNote(
+  step: OwnershipTransferStep,
+  request: { step?: OwnershipTransferStep | null; owner_unable?: OwnerUnableCause | null; approved_as?: "owner" | "staff" | null },
+  people: { owner: string | null; newOwner: string },
+): string {
+  const state = ownershipStepState(request.step, step);
+  if (step === "owner") {
+    if (state === "done") return request.approved_as === "staff" ? `${APP_NAME} staff approved in your owner's place.` : `${people.owner ?? "Your owner"} approved.`;
+    if (request.owner_unable) return `${ownerUnableLine(request.owner_unable)} ${APP_NAME} staff can approve in their place: write to ${APP_NAME} support and say why the owner is changing.`;
+    return `Waiting for ${people.owner ?? "your owner"} to approve from their own ${APP_NAME} account, with their password.`;
+  }
+  if (step === "code") {
+    if (state === "done") return "Confirmed.";
+    if (state === "now") return "We email a code to your organization's sign-in address. Enter it here.";
+    return "After the approval, we email a code to your organization's sign-in address.";
+  }
+  return state === "now" ? `Waiting for ${people.newOwner} to accept from their own ${APP_NAME} account.` : `${people.newOwner} accepts last.`;
+}
+
+/** What one of a request's two people reads on the organization's page, and what they can do there right now. */
+export type OwnershipRequestCard = { title: string; body: string; action: "approve" | "accept" | null; canCancel: boolean };
+
+/** For the owner in place. `newOwner` is an "@username". */
+export function ownershipCardForOwner(name: string, request: { step?: OwnershipTransferStep | null; can_act?: boolean }, newOwner: string): OwnershipRequestCard {
+  const title = `${name} asks to make ${newOwner} its owner`;
+  const able = request.can_act !== false;
+  const step = request.step ?? "owner";
+  if (step === "owner") {
+    if (!able) return { title, body: `Your account cannot approve this right now, so ${APP_NAME} staff decide in your place. Write to ${APP_NAME} support if this is wrong.`, action: null, canCancel: false };
+    return {
+      title,
+      body: `Nothing changes unless you approve. Approve only if they now run this organization: once it confirms a code and they accept, their name replaces yours on its profile and events, and you are no longer among its people. Enter your password to approve.`,
+      action: "approve",
+      canCancel: true,
+    };
+  }
+  return {
+    title,
+    body:
+      step === "code"
+        ? `Approved. The organization now confirms a code sent to its email address, and ${newOwner} accepts after that. You are its owner until then.`
+        : `Approved, and the organization confirmed its code. It changes hands when ${newOwner} accepts. You are its owner until then.`,
+    action: null,
+    canCancel: able,
+  };
+}
+
+/** For the person asked to become the owner. */
+export function ownershipCardForNewOwner(name: string, request: { step?: OwnershipTransferStep | null; can_act?: boolean }): OwnershipRequestCard {
+  const title = `${name} asks you to become its owner`;
+  const step = request.step ?? "owner";
+  if (step === "owner") return { title, body: "Nothing to do yet. Its owner approves first, then the organization confirms a code. We tell you when it is your turn.", action: null, canCancel: true };
+  if (step === "code") return { title, body: "Its owner's side approved. The organization confirms a code next. We tell you when it is your turn.", action: null, canCancel: true };
+  if (request.can_act === false) {
+    return { title, body: "Only a verified student or staff account in good standing can own an organization, so you cannot accept right now.", action: null, canCancel: true };
+  }
+  return {
+    title,
+    body: `Its owner's side approved and the organization confirmed its code. Accept only if you now run this organization on ${APP_NAME}: your name replaces the owner's on its profile and events, and you answer for its account.`,
+    action: "accept",
+    canCancel: true,
+  };
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** A step's answer in words. `ok` is false when what was asked did not happen. */
+export function ownershipTransferMessage(result: OwnershipTransferResult): { ok: boolean; text: string } {
+  switch (result.status) {
+    case "started":
+      return { ok: true, text: result.step === "code" ? "Asked, and approved by you. The organization now confirms a code sent to its email address." : "Asked. Your owner approves first." };
+    case "approved":
+      return { ok: true, text: "Approved. The organization now confirms a code sent to its email address." };
+    case "send":
+      return { ok: true, text: `We emailed a code to your organization's sign-in address. ${(result.left ?? 0) > 0 ? `You can ask for ${plural(result.left ?? 0, "more code", "more codes")}.` : "That was the last one for this request."}` };
+    case "wait":
+      return { ok: false, text: `Wait ${plural(result.seconds ?? 60, "second", "seconds")} before asking for another code.` };
+    case "no_more":
+      return { ok: false, text: "No more codes for this request. Cancel it and ask again." };
+    case "confirmed":
+      return { ok: true, text: "Code confirmed. The new owner accepts next." };
+    case "wrong":
+      return { ok: false, text: `That code is not right. ${plural(result.left ?? 0, "try", "tries")} left before the request ends.` };
+    case "no_code":
+      return { ok: false, text: "That code has run out, or none was sent for this request. Send a new code." };
+    case "completed":
+      return { ok: true, text: "Done. The organization has its new owner." };
+    case "cancelled":
+      return { ok: true, text: "The request was cancelled. Nothing changed." };
+    case "not_ready":
+      return { ok: false, text: result.step === "owner" ? "The owner has not approved yet." : "The organization has not confirmed its code yet." };
+    case "not_eligible":
+      return { ok: false, text: "Only a verified student or staff account in good standing can own an organization. The request has ended, and nothing changed." };
+    case "expired":
+      return { ok: false, text: `The request ran out after ${OWNERSHIP_TRANSFER_LIMITS.hours} hours. Nothing changed.` };
+    case "voided":
+      return { ok: false, text: "The request has ended. Nothing changed." };
+    default:
+      return { ok: false, text: "No change of owner is waiting any more." };
+  }
+}
+
+/** "Ends in 47 hours", for a request's own line. */
+export function ownershipEndsIn(expiresAt: string | null | undefined, nowMs: number): string | null {
+  const at = expiresAt ? Date.parse(expiresAt) : NaN;
+  if (Number.isNaN(at)) return null;
+  const minutes = Math.floor((at - nowMs) / 60000);
+  if (minutes < 0) return "This request has run out.";
+  if (minutes < 1) return "Ends in less than a minute.";
+  if (minutes < 60) return `Ends in ${plural(minutes, "minute", "minutes")}.`;
+  return `Ends in ${plural(Math.floor(minutes / 60), "hour", "hours")}.`;
+}
+
+/** A refusal that asks for the password again (the database's hint): the screen shows the field, not an error. */
+export function isPasswordNeededAgain(error: unknown): boolean {
+  return typeof error === "object" && error !== null && (error as { hint?: unknown }).hint === "reauthenticate";
+}
+
+/** What staff read beside a request, and whether they may approve it: only for an owner who cannot, at the first step. */
+export function ownershipStaffLine(o: {
+  next_owner_username?: string | null;
+  handover_step?: OwnershipTransferStep | null;
+  handover_started_as?: "account" | "owner" | null;
+  handover_approved_as?: "owner" | "staff" | null;
+  handover_owner_unable?: OwnerUnableCause | null;
+}): { text: string; mayApprove: boolean } | null {
+  if (!o.next_owner_username) return null;
+  const to = `Change of owner to @${o.next_owner_username}`;
+  const step = o.handover_step ?? "owner";
+  if (step === "owner") {
+    return o.handover_owner_unable
+      ? { text: `${to}: waits for approval, and ${ownerUnableLabel(o.handover_owner_unable)}. Staff may approve in the owner's place, with the reason.`, mayApprove: true }
+      : { text: `${to}: waits for the owner to approve with their password. The owner can approve, so staff do not.`, mayApprove: false };
+  }
+  const approved = o.handover_approved_as === "staff" ? "approved by staff in the owner's place" : "approved by the owner";
+  return { text: `${to}: ${approved}; waits for ${step === "code" ? "the organization to confirm its code" : "the new owner to accept"}.`, mayApprove: false };
+}

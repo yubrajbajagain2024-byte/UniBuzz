@@ -1,5 +1,5 @@
 import type { Client } from "../types/models";
-import { authErrorMessage, CODE_REFUSED, RESET_LINK_EXPIRED, type RecoveryLanding } from "../auth";
+import { authErrorMessage, CODE_REFUSED, PASSWORD_AGAIN_REFUSED, RESET_LINK_EXPIRED, type RecoveryLanding } from "../auth";
 
 /*
  * Password recovery through Supabase Auth (see ../auth.ts for how the pieces fit). Every error comes back in the
@@ -26,6 +26,23 @@ export async function enterRecoverySession(supabase: Client, landing: Extract<Re
 export async function setNewPassword(supabase: Client, password: string): Promise<void> {
   const { error } = await supabase.auth.updateUser({ password });
   if (error) throw new Error(authErrorMessage(error.message));
+}
+
+/**
+ * The signed-in person types their password again, before something that must be theirs to do (approving a change of
+ * an organization's owner: migration 89). It signs in again with the account's own address, so the new session's
+ * token says the password was given just now, which is what the database reads. A wrong password changes nothing: the
+ * session in place stays.
+ */
+export async function confirmPasswordAgain(supabase: Client, password: string): Promise<void> {
+  const { data, error } = await supabase.auth.getUser();
+  const email = data.user?.email;
+  if (error || !email) throw new Error("Log in again to continue.");
+  if (!password) throw new Error(PASSWORD_AGAIN_REFUSED);
+  const signedIn = await supabase.auth.signInWithPassword({ email, password });
+  if (signedIn.error) {
+    throw new Error(signedIn.error.code === "invalid_credentials" || /invalid login credentials/i.test(signedIn.error.message) ? PASSWORD_AGAIN_REFUSED : authErrorMessage(signedIn.error.message));
+  }
 }
 
 /*
