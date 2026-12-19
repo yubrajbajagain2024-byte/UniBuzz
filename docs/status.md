@@ -54,7 +54,7 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
 
 ## Open work, in priority order
 
-- **Sign-up's course step is the profile's "Add a class" form: released; production's expiry job not yet read**
+- **Sign-up's course step is the profile's "Add a class" form: released**
   (2026-12-18 UTC; branch `signup-courses-like-add-class`, **merged as PR #164 on the owner's approval of the
   release**, which deployed both sites at 23:33 UTC; the app's update on `preview` since 23:37 UTC; no migration;
   [history.md](history.md)). The owner's request: the step identical to "Add a class" (subject, course number,
@@ -68,22 +68,22 @@ details in [branches/](branches/README.md). Refer to an item below by its title.
   and deletes the chats the day after a semester ends (migrations 24 and 25). A student reads the notice above the
   form, word for word; a professor (whose section joins its chat too) reads it in the step's own words. A catalog,
   once a university has one, is searched above the form and fills in the subject, number and name.
-  **Open, in this order:**
-  1. **Read production's `cron.job` for `course-groups-rollover`** (`15 9 * * *`,
-     `select public.course_groups_rollover()`, active), and schedule it as migration 24 does only if it is missing:
-     approved by the owner with the release, waiting for a fresh production token (none reached the Mac on
-     2026-12-18; the merge went first by his choice). Until it is read, that the chats end on production rests on
-     migration 24 having scheduled it there in October and on staging having it from the same migration. No chat
-     can end before 2027-01-01 (Fall 2026).
-  2. Classes added at sign-up before this release (a code without a section) are in no chat until their owner edits
+  **The expiry job on production, read on 2026-12-19 00:14 UTC (read only):** `course-groups-rollover` is scheduled
+  and active (`15 9 * * *`, `select public.course_groups_rollover()`), its last five daily runs succeeded, and the
+  function it calls is migration 25's text for text; a chat's members and messages go with it and the class stays
+  ([history.md](history.md)). Nothing had to be scheduled. **Its first deletion on production is due on 2027-01-01
+  at 09:15 UTC** (Fall 2026; no semester has ended since course chats went live on 2026-10-17): worth one look at `cron.job_run_details`
+  and `course_groups` that day.
+  **Open:**
+  1. Classes added at sign-up before this release (a code without a section) are in no chat until their owner edits
      the class in the app, or removes and adds it again on the website, with a section.
-  3. The course catalog import, still the sign-up flow's one outstanding piece (below).
+  2. The course catalog import, still the sign-up flow's one outstanding piece (below).
   **Limits, as they are:** a semester ends when the database says so (Spring on 31 May, Summer on 31 July, Fall on
   31 December, `term_end()`), not on a university's own last day; members are told a week before. The semesters
   offered are the Classes tab's (this one, the next, the last); a class added to an ended semester, or without a
   section, joins no chat.
-  **Not checked:** anything signed in on production; the daily job deleting a chat on a real day after a semester
-  (what ran is the function it calls, for that day, on staging for one far semester and in PGlite); days, times or
+  **Not checked:** anything signed in on production; the daily job deleting a chat on a real day after a semester,
+  on any project (what ran is the function it calls, for that day, on staging for one far semester and in PGlite); days, times or
   a room picked on a screen (saved and read back through the apps' queries); the app's flow 11 as one file; a real
   phone, VoiceOver, a tester's phone.
 - **The app's organization sign-up in steps: released** (2026-12-18 UTC; branch `organization-signup-steps`,

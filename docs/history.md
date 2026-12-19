@@ -668,11 +668,9 @@ its file in `branches/`.
   messages gone the day after, the classes kept; the job scheduled there, its last runs succeeded), the website's
   walk 12 of 12, the app's flows 10 and 11 on the simulator (flow 11 in two pieces, one selector of the flow's
   corrected between them). Offline: the new `signup-class-chats.test.mjs` 11 of 11, the shared units 409,
-  `npm run check` ([testing.md](testing.md)). **Not done with the release: production's `cron.job` was not read**,
-  so that the daily job `course-groups-rollover` is scheduled on production is not confirmed (the owner's approval
-  covers reading it and scheduling it as migration 24 does only if it is missing; no fresh production token reached
-  the Mac that evening, and by the owner's choice the merge went ahead of the look; no chat can end before
-  2027-01-01). Also not checked: anything signed in on production, a real phone, VoiceOver, days, times or a room
+  `npm run check` ([testing.md](testing.md)). Production's `cron.job` was not read before the merge (no fresh
+  production token had reached the Mac, and by the owner's choice the merge went ahead of the look); it was read
+  41 minutes later, the entry of 2026-12-19 00:14 UTC below. Also not checked: anything signed in on production, a real phone, VoiceOver, days, times or a room
   picked on a screen ([status.md](status.md)). The branch was retired with the merge; the suite, the staging
   suite's class-chat checks and the walks stay for the next change to the step.
 - **2026-12-18 23:37 UTC:** the app's update "Sign-up's course step is the profile's Add a class form, with the
@@ -685,3 +683,16 @@ its file in `branches/`.
   platform's names production's Supabase host and no other project's, carries the notice's sentence and no longer
   the old step's words. Published from the packages installed on the Mac, as the updates before it; PR #142 itself
   was not touched. Not looked at on a tester's phone.
+- **2026-12-19 00:14 UTC (2026-12-18 18:14 CST):** production's scheduled jobs read, with a fresh token and the
+  owner's approval, as the last step of PR #164's release; **read only, nothing written** (the approval allowed
+  scheduling the job only if it was missing, and it was not). pg_cron 1.6.4 holds `course-groups-rollover` as
+  migration 24 scheduled it: `15 9 * * *` (09:15 UTC every day), `select public.course_groups_rollover()`, active,
+  as `postgres`; its last five daily runs (14 to 18 December) succeeded. The function it calls is, text for text,
+  migration 25's on production, and `term_end()` migration 24's: it removes the chat of every course group whose
+  semester ended before the day, and production's foreign keys take the chat's members, messages and group row
+  with it and leave the class on the profile with its chat emptied. No API role may run it. Production had three
+  course chats, all of Fall 2026, and none of an ended semester. **Not seen, and not seeable yet:** a chat deleted
+  on production. No semester has ended since course chats went live there (2026-10-17), so the job's first deletion
+  there is due on 2027-01-01 at 09:15 UTC; what ran for real is the same function for the day after a semester, on
+  staging (one far semester) and in PGlite. Running it on production would delete students' chats or need test
+  accounts there, so it was not done.
